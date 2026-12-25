@@ -1,0 +1,603 @@
+{
+  "tag": "brutal",
+  "pageUrl": "file:///mnt/D/DSH/LogisticWeb/redesigned/index.html",
+  "views": {
+    "390": {
+      "overflow": {
+        "dashboard": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "shipment-table",
+              "right": 955,
+              "w": 940
+            },
+            {
+              "cls": "THEAD",
+              "right": 955,
+              "w": 940
+            },
+            {
+              "cls": "TR",
+              "right": 955,
+              "w": 940
+            },
+            {
+              "cls": "TH",
+              "right": 529,
+              "w": 140
+            },
+            {
+              "cls": "TH",
+              "right": 642,
+              "w": 113
+            },
+            {
+              "cls": "TH",
+              "right": 861,
+              "w": 219
+            },
+            {
+              "cls": "TH",
+              "right": 955,
+              "w": 94
+            },
+            {
+              "cls": "TBODY",
+              "right": 955,
+              "w": 940
+            }
+          ],
+          "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
+          "htmlLength": 23057,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-dashboard-390.png",
+          "size": {
+            "width": 390,
+            "height": 3563
+          }
+        },
+        "docs": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "alloc-table alloc-container-table",
+              "right": 616,
+              "w": 587
+            },
+            {
+              "cls": "THEAD",
+              "right": 616,
+              "w": 587
+            },
+            {
+              "cls": "TR",
+              "right": 616,
+              "w": 587
+            },
+            {
+              "cls": "TH",
+              "right": 425,
+              "w": 133
+            },
+            {
+              "cls": "TH",
+              "right": 507,
+              "w": 82
+            },
+            {
+              "cls": "TH",
+              "right": 616,
+              "w": 110
+            },
+            {
+              "cls": "TBODY",
+              "right": 616,
+              "w": 587
+            },
+            {
+              "cls": "TR",
+              "right": 616,
+              "w": 587
+            }
+          ],
+          "heading": "Chứng từ XNK & Tracking lô hàng",
+          "htmlLength": 25015,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-docs-390.png",
+          "size": {
+            "width": 390,
+            "height": 4266
+          }
+        },
+        "audit": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "TABLE",
+              "right": 705,
+              "w": 676
+            },
+            {
+              "cls": "THEAD",
+              "right": 705,
+              "w": 676
+            },
+            {
+              "cls": "TR",
+              "right": 705,
+              "w": 676
+            },
+            {
+              "cls": "TH",
+              "right": 496,
+              "w": 114
+            },
+            {
+              "cls": "TH",
+              "right": 578,
+              "w": 82
+            },
+            {
+              "cls": "TH",
+              "right": 705,
+              "w": 127
+            },
+            {
+              "cls": "TBODY",
+              "right": 705,
+              "w": 676
+            },
+            {
+              "cls": "TR",
+              "right": 705,
+              "w": 676
+            }
+          ],
+          "heading": "Kiểm soát bảng giá cước & Đối soát Debit Note",
+          "htmlLength": 7009,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-audit-390.png",
+          "size": {
+            "width": 390,
+            "height": 1550
+          }
+        },
+        "carriers": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "TABLE",
+              "right": 852,
+              "w": 837
+            },
+            {
+              "cls": "THEAD",
+              "right": 852,
+              "w": 837
+            },
+            {
+              "cls": "TR",
+              "right": 852,
+              "w": 837
+            },
+            {
+              "cls": "TH",
+              "right": 509,
+              "w": 146
+            },
+            {
+              "cls": "TH",
+              "right": 579,
+              "w": 69
+            },
+            {
+              "cls": "TH",
+              "right": 680,
+              "w": 101
+            },
+            {
+              "cls": "TH",
+              "right": 762,
+              "w": 82
+            },
+            {
+              "cls": "TH",
+              "right": 852,
+              "w": 90
+            }
+          ],
+          "heading": "Đánh giá Hãng tàu, Nhà xe & Đối tác 3PL",
+          "htmlLength": 13261,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-carriers-390.png",
+          "size": {
+            "width": 390,
+            "height": 1541
+          }
+        },
+        "contacts": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "contact-table",
+              "right": 863,
+              "w": 848
+            },
+            {
+              "cls": "THEAD",
+              "right": 863,
+              "w": 848
+            },
+            {
+              "cls": "TR",
+              "right": 863,
+              "w": 848
+            },
+            {
+              "cls": "TH",
+              "right": 457,
+              "w": 168
+            },
+            {
+              "cls": "TH",
+              "right": 583,
+              "w": 127
+            },
+            {
+              "cls": "TH",
+              "right": 651,
+              "w": 67
+            },
+            {
+              "cls": "TH",
+              "right": 863,
+              "w": 212
+            },
+            {
+              "cls": "TBODY",
+              "right": 863,
+              "w": 848
+            }
+          ],
+          "heading": "Danh bạ liên hệ",
+          "htmlLength": 25193,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-contacts-390.png",
+          "size": {
+            "width": 390,
+            "height": 3090
+          }
+        },
+        "vision": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "TABLE",
+              "right": 871,
+              "w": 856
+            },
+            {
+              "cls": "THEAD",
+              "right": 871,
+              "w": 856
+            },
+            {
+              "cls": "TR",
+              "right": 871,
+              "w": 856
+            },
+            {
+              "cls": "TH",
+              "right": 395,
+              "w": 172
+            },
+            {
+              "cls": "TH",
+              "right": 471,
+              "w": 76
+            },
+            {
+              "cls": "TH",
+              "right": 559,
+              "w": 88
+            },
+            {
+              "cls": "TH",
+              "right": 686,
+              "w": 127
+            },
+            {
+              "cls": "TH",
+              "right": 768,
+              "w": 82
+            }
+          ],
+          "heading": "POD, Container/Seal & Quản lý Claims",
+          "htmlLength": 9495,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-vision-390.png",
+          "size": {
+            "width": 390,
+            "height": 2284
+          }
+        },
+        "workflows": {
+          "docScrollWidth": 390,
+          "innerWidth": 390,
+          "horizontalOverflow": false,
+          "overflowing": [
+            {
+              "cls": "wf-arrow",
+              "right": 421,
+              "w": 20
+            },
+            {
+              "cls": "wf-node",
+              "right": 591,
+              "w": 160
+            },
+            {
+              "cls": "wf-node-step",
+              "right": 576,
+              "w": 130
+            },
+            {
+              "cls": "wf-node-title",
+              "right": 576,
+              "w": 130
+            },
+            {
+              "cls": "wf-node-sub",
+              "right": 576,
+              "w": 130
+            },
+            {
+              "cls": "wf-arrow",
+              "right": 621,
+              "w": 20
+            },
+            {
+              "cls": "wf-node",
+              "right": 791,
+              "w": 160
+            },
+            {
+              "cls": "wf-node-step",
+              "right": 776,
+              "w": 130
+            }
+          ],
+          "heading": "Quy trình tự động hóa Logistics & XNK",
+          "htmlLength": 17982,
+          "sidebarVisible": false,
+          "screenshot": "assets/qa/brutal-workflows-390.png",
+          "size": {
+            "width": 390,
+            "height": 2676
+          }
+        }
+      },
+      "title": "LogiAI OS — Điều hành logistics & chứng từ XNK"
+    },
+    "1280": {
+      "overflow": {
+        "dashboard": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
+          "htmlLength": 23057,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-dashboard-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 2380
+          }
+        },
+        "docs": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Chứng từ XNK & Tracking lô hàng",
+          "htmlLength": 25015,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-docs-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 2670
+          }
+        },
+        "audit": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Kiểm soát bảng giá cước & Đối soát Debit Note",
+          "htmlLength": 7009,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-audit-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 934
+          }
+        },
+        "carriers": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Đánh giá Hãng tàu, Nhà xe & Đối tác 3PL",
+          "htmlLength": 13261,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-carriers-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 1054
+          }
+        },
+        "contacts": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Danh bạ liên hệ",
+          "htmlLength": 25193,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-contacts-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 2196
+          }
+        },
+        "vision": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "POD, Container/Seal & Quản lý Claims",
+          "htmlLength": 9495,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-vision-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 1298
+          }
+        },
+        "workflows": {
+          "docScrollWidth": 1280,
+          "innerWidth": 1280,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Quy trình tự động hóa Logistics & XNK",
+          "htmlLength": 17982,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-workflows-1280.png",
+          "size": {
+            "width": 1280,
+            "height": 1907
+          }
+        }
+      },
+      "title": "LogiAI OS — Điều hành logistics & chứng từ XNK"
+    },
+    "1440": {
+      "overflow": {
+        "dashboard": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
+          "htmlLength": 23057,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-dashboard-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 1905
+          }
+        },
+        "docs": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Chứng từ XNK & Tracking lô hàng",
+          "htmlLength": 25015,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-docs-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 2502
+          }
+        },
+        "audit": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Kiểm soát bảng giá cước & Đối soát Debit Note",
+          "htmlLength": 7009,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-audit-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "carriers": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Đánh giá Hãng tàu, Nhà xe & Đối tác 3PL",
+          "htmlLength": 13261,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-carriers-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "contacts": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Danh bạ liên hệ",
+          "htmlLength": 25193,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-contacts-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 1930
+          }
+        },
+        "vision": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "POD, Container/Seal & Quản lý Claims",
+          "htmlLength": 9495,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-vision-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 1099
+          }
+        },
+        "workflows": {
+          "docScrollWidth": 1440,
+          "innerWidth": 1440,
+          "horizontalOverflow": false,
+          "overflowing": [],
+          "heading": "Quy trình tự động hóa Logistics & XNK",
+          "htmlLength": 17982,
+          "sidebarVisible": true,
+          "screenshot": "assets/qa/brutal-workflows-1440.png",
+          "size": {
+            "width": 1440,
+            "height": 1687
+          }
+        }
+      },
+      "title": "LogiAI OS — Điều hành logistics & chứng từ XNK"
+    }
+  },
+  "issues": []
+}

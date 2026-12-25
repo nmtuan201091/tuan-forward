@@ -1,0 +1,160 @@
+# Handoff — LogiAI OS demo (giai đoạn 1 + Phase 1.2 → 1.13)
+
+Ngày đóng gói: **24/12/2026** — bàn giao máy nhà (sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 tự sinh số chứng từ, in báo giá/hóa đơn, xuất CSV, lịch sử thao tác; **chưa commit/push**)
+
+- Nguồn gốc tham khảo (bản demo gốc — **không phải của bạn**): https://sunlight3d.github.io/ColeVN/logiai-demo/
+- Repo đích: **chưa cấu hình** — dùng repo GitHub của riêng bạn (thư mục tuỳ chọn, ví dụ `logiai-demo/`). **Không đẩy lên `sunlight3d/ColeVN`**.
+- Trạng thái: **Phase 1, 1.2 → 1.13 đã làm xong trên bản local**; **chưa commit/push GitHub**. Giao diện hiện tại: **Glassmorphism xanh dương nhạt** (`glass.css`, nạp sau `theme.css`; `brutal.css` giữ lại để rollback nhưng **không còn nạp**). Mới nhất (Phase 1.13): **hoàn thiện hồ sơ lô hàng** — tự sinh số booking/báo giá/tờ khai/hóa đơn khi để trống, xem trước & in/Lưu PDF báo giá & hóa đơn, xuất CSV danh sách lô hàng (theo bộ lọc), tab **Lịch sử** ghi thao tác theo người dùng. Trước đó (Phase 1.12): phân quyền mô phỏng Quản trị / Nhân viên. Trước đó (Phase 1.11): màn **Lô hàng & Booking** (màn thứ 8) với CRUD lô hàng, booking, báo giá, tờ khai hải quan, hóa đơn & thanh toán, công việc & yêu cầu duyệt, chuyển chặng có kiểm tra điều kiện. Trước đó nữa: tính cước theo khối lượng thực vs thể tích quy đổi, soát giấy tờ kiểm dịch/kiểm định/giấy phép, cảnh báo cut-off CFS/SI. Kiểm thử mới nhất: smoke PASS, E2E **33/33 PASS**, `glass-audit` **PASS 11/11**, visual QA `--tag glass` `issues: none`.
+- Gói mang về máy nhà: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp thư mục này).
+- Gói này không chứa token, API key hay tài khoản GitHub nào.
+
+## Mở nhanh
+
+- Xem bản đã sửa: mở `redesigned/index.html` bằng Chrome/Edge (double-click là chạy, không cần server).
+- Hoặc chạy: `scripts\preview.cmd` (Windows) / `scripts/preview.sh` (macOS/Linux).
+- Bản gốc để so sánh: `baseline/index.html`.
+- Kiểm tra nhanh sau khi sửa:
+  - `node scripts/smoke-test.cjs` — smoke test DOM giả, không cần trình duyệt.
+  - `node scripts/visual-qa.cjs --tag glass` — chụp 8 màn × 1440/1280/390 vào `assets/qa/`, báo lỗi console/tràn ngang (cần Chromium + Node ≥ 22).
+  - `node scripts/e2e-test.cjs` — 33 kiểm tra tương tác thật trong Chromium headless (cần Chromium).
+  - `node scripts/qa-states.cjs --tag glass` — chụp ảnh trạng thái modal/drawer/Copilot/menu mobile/workflow/allocation.
+  - `node scripts/glass-audit.cjs` — audit computed style theo checklist skill glassmorphism (gradient, blur ≥15px, card kính trắng mờ, viền sáng 1px, chữ không đen thuần, shadow mềm, không còn dấu vết brutal).
+  - `node scripts/contrast-audit.cjs` — đo contrast chữ/nền xấp xỉ từ ảnh render (WCAG; sau chỉnh: 0 phần tử dưới 3:1 trên 8 màn; 39/1.515 nhãn nhỏ dưới AA, đều ≥4.03:1).
+  - `node scripts/brutal-audit.cjs` — chỉ còn là audit lịch sử cho lớp Brutalism (không dùng làm nghiệm thu hiện tại).
+- Ảnh before/after + checklist: `assets/qa/` và `QA-CHECKLIST.md`.
+- Muốn quay lại theme ERP trung tính trước Phase 1.6: bỏ dòng `<link rel="stylesheet" href="glass.css" />` trong `redesigned/index.html` (theme cũ vẫn nằm trong `theme.css`). Muốn quay lại Brutalism: đổi link đó thành `brutal.css` (file còn nguyên trong `redesigned/`).
+
+## Trong gói có gì
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `redesigned/` | Bản giao diện hoàn thiện: `index.html`, `data.js`, `app.js`, `styles.css`, `theme.css`, **`glass.css`** (theme Glassmorphism hiện tại), `brutal.css` (lớp Brutalism cũ, giữ để rollback) |
+| `baseline/` | 4 file gốc tải từ GitHub Pages (để đối chiếu, không sửa) |
+| `assets/live-dashboard.png`, `assets/rea-evidence.json` | Ảnh chụp baseline và evidence phân tích |
+| `assets/qa/` | Ảnh `glass-*` (theme hiện tại), `brutal-*`/`after-*`/`before-*` (lịch sử theme), báo cáo `qa-report-*.json` |
+| `scripts/` | `preview.cmd`, `preview.sh`, `smoke-test.cjs`, `visual-qa.cjs`, `e2e-test.cjs`, `qa-states.cjs`, `glass-audit.cjs`, `contrast-audit.cjs`, `brutal-audit.cjs`, `cdp-utils.cjs` |
+| `PHAN-TICH-WEBAPP.md` | Tóm tắt phân tích webapp gốc |
+| `HANDOFF.md` | Đã làm gì, kiểm thử, giới hạn, cách đưa lên GitHub |
+| `NEXT-STEPS.md` | Checklist Phase 1.2 (đã xong), lộ trình Phase 2/3, bộ công cụ |
+| `QA-CHECKLIST.md` | Phát hiện visual QA trước → sửa, 17 kiểm tra E2E, ảnh, giới hạn còn lại |
+| `HUONG-DAN-THAO-TAC.md` | Hướng dẫn thao tác 1 quy trình đơn hàng mẫu (SHP-261201) qua 10 bước, thật vs mô phỏng, FAQ |
+| `TRANG-THAI-BAN-GIAO.md` | **Đọc trước tiên khi về máy nhà**: tóm tắt đã làm (mới nhất: Phase 1.8 Glassmorphism), việc cần làm tiếp, cách test, nợ kỹ thuật, bản đồ file |
+| `references/glassmorphism-SKILL.md` | Bản nội dung skill `glassmorphism` (dsh-design-skills) để làm Phase 1.8 kể cả khi máy nhà chưa cài skill |
+| `AGENT-BRIEF.md` | Brief ngắn để đưa cho AI/đồng nghiệp ở máy khác |
+| `PROMPT-TIEP-THEO.txt` | Prompt sẵn để dán vào phiên làm việc mới (A/B/C đã xong + **D: duyệt, dọn kỹ thuật & commit/push**) |
+| `MANIFEST.txt` | Danh sách file + SHA-256 để kiểm tra khi chuyển máy |
+
+## Đã xong — Phase 1.8: Glassmorphism xanh dương nhạt
+
+- Đã tạo `redesigned/glass.css` (~1.000 dòng) nạp sau `theme.css`; **bỏ link `brutal.css`** khỏi `index.html` (brutal.css có global reset `border-radius:0` / `background-image:none` / `backdrop-filter:none` sẽ phá glass) và **thêm link `glass.css`**.
+- Nền gradient xanh dương nhạt `linear-gradient(135deg, #1a4f9c → #2a6cc0 → #4a8ad6 → #6aa3e6)` + 2 blob sáng; card kính `rgba(255,255,255,0.14)` + `backdrop-filter: blur(20px)` + viền sáng `1px rgba(255,255,255,0.28)` + bo góc 20px + shadow mềm `0 8px 32px rgba(8,32,76,0.28)`; thêm lớp tint xanh đậm để chữ trắng đọc tốt trên nền nhạt; chữ trắng/hệ trắng, không chữ đen thuần.
+- Phủ toàn bộ 7 màn + sidebar/topbar/KPI/bảng/nút/badge/form/modal/drawer/Copilot/toast/upload/mailbox/tracking/allocation/contacts/vision/workflow; đồng bộ `.legend-swatch`; đổi màu SVG biểu đồ OTIF + đường xu hướng drawer + icon inline sang palette glass.
+- Sửa nhỏ: badge phân bổ container không còn hiện `undefined` (dùng `statusLabel || stageLabel || "Đang theo dõi"`).
+- `scripts/smoke-test.cjs` cập nhật assert `glass.css` sau `theme.css`, không nạp `brutal.css`, token glass, không còn màu chart brutal; thêm `scripts/glass-audit.cjs` → **PASS 10/10 states**.
+- Kiểm thử: smoke PASS, E2E **24/24 PASS**, visual QA `--tag glass` `issues: none`, `qa-states --tag glass` 15 ảnh; tổng 34 ảnh `glass-*` unique (21 ảnh view + 15 ảnh trạng thái; 2 ảnh contacts-1440/390 trùng tên được state ghi đè). Ảnh `brutal-*` giữ nguyên lịch sử.
+- Chi tiết: `TRANG-THAI-BAN-GIAO.md` mục 3, `QA-CHECKLIST.md` mục 11, `NEXT-STEPS.md` mục 1.6.
+
+## Đã hoàn thiện ở Phase 1.2
+
+- Sửa lỗi mobile: thêm nút menu hamburger + sidebar trượt + backdrop (trước đây không mở được menu trên mobile).
+- Sửa bảng queue dashboard bị cắt cột ở 1280px; hàng dưới dashboard xếp 1 cột dưới 1360px.
+- Dọn toàn bộ copy “AI” chung chung trong giao diện/dữ liệu mẫu sang ngôn ngữ nghiệp vụ (giữ thương hiệu LogiAI).
+- Thêm badge **“Bản mô phỏng”** ở topbar, nút “Mô phỏng gửi…”, toast `[Mô phỏng]`, ghi chú trong modal.
+- Bỏ gradient/emoji/ký hiệu trang trí; inline style trong `app.js` 143 → 3 (dữ liệu động).
+- Accessibility: aria-label, label sr-only, role dialog, aria-expanded/aria-hidden/aria-live, focus-visible, Esc đóng lớp phủ, bàn phím cho card debit note.
+- Kiểm thử: smoke test, visual QA, E2E 17/17 PASS; ảnh before/after.
+
+## Đã bổ sung ở Phase 1.3 (24/12/2026)
+
+- **Upload hóa đơn/chứng từ trực tiếp trên web** (màn Chứng từ XNK & Tracking): kéo-thả hoặc chọn nhiều tệp PDF/ảnh/XML/Excel/Word/CSV/TXT, tối đa 10 MB/tệp; xem danh sách, xem trước, xoá, xoá tất cả; đưa tệp vào ô đối chiếu (text đọc nội dung thật; PDF/ảnh/email chèn khối **mô phỏng bóc tách**). Tệp chỉ lưu trong RAM trình duyệt, tải lại trang sẽ mất, chưa upload lên máy chủ.
+- **Hộp thư chứng từ (mô phỏng):** 3 email mẫu với 5 tệp đính kèm; “Lấy tệp” từng email hoặc “Quét hộp thư”; tệp vào chung danh sách upload. Đây là dữ liệu mẫu — muốn lấy hóa đơn từ Gmail/Outlook/IMAP thật cần backend + API/OAuth (Phase 2).
+- Kiểm thử E2E tăng lên **19/19 PASS**; ảnh trạng thái mới `assets/qa/after-doc-intake-1440.png`.
+
+## Đã bổ sung ở Phase 1.4 (24/12/2026)
+
+- **Tra cứu hành trình tàu theo số tàu / số chuyến**: ô nhập nhận tên tàu, IMO, MMSI, số chuyến, số B/L hoặc mã lô; kết quả hiển thị vị trí, tốc độ/hướng, lịch trình cảng (POL → trung chuyển → POD), mốc hành trình, trạng thái, block “Mô phỏng”.
+- Chip ví dụ 4 chuyến mẫu; bảng tracking lô hàng có link “Tàu … • chuyến …” bấm để tra cứu; link ngoài **MarineTraffic / VesselFinder** theo IMO (mở tab mới).
+- Dữ liệu tracking hiện là **mẫu/mô phỏng** (`DATA.vesselTracking`). Có sẵn điểm nối API thật: điền `DATA.trackingApiBase` → app gọi `GET {base}/tracking?q=…`; cần backend proxy + provider AIS/hãng tàu/aggregator (CORS/API key). Bảng nguồn thật xem `QA-CHECKLIST.md` mục 7.2.
+- Kiểm thử E2E tăng lên **21/21 PASS**; ảnh `assets/qa/after-vessel-tracking-1440.png`, `after-vessel-tracking-390.png`.
+
+## Đã bổ sung ở Phase 1.5 (24/12/2026)
+
+- **Tab “Danh bạ”** mới trong sidebar (nhóm “Danh mục & Liên hệ”) — tổng **7 màn**: danh bạ 17 liên hệ mẫu (khách hàng, hãng tàu, nhà xe, đại lý/kho bãi, nội bộ).
+- KPI tổng/khách hàng/đối tác; **tìm kiếm** đa trường; **lọc nhóm** (Tất cả / Khách hàng / Hãng tàu & Nhà xe / Đại lý & Kho / Nội bộ); bảng liên hệ với link `tel:`/`mailto:`; modal **Chi tiết**; **Thêm/Sửa** có validate; **Xoá**; **Xuất CSV** thật phía trình duyệt (`danh-ba-lien-he.csv`). Dữ liệu thêm/sửa/xoá lưu trong RAM, tải lại trang sẽ mất.
+- Kiểm thử E2E tăng lên **23/23 PASS**; ảnh `assets/qa/after-contacts-1440.png`, `after-contact-form-1440.png`, `after-contacts-390.png`.
+
+## Đã bổ sung ở Phase 1.6 (24/12/2026) — Giao diện Brutalism
+
+- Áp dụng skill **`brutalism`** (bộ `dsh-design-skills`): thêm `redesigned/brutal.css` nạp sau `theme.css`.
+- Đen/trắng + 2 màu nhấn **vàng `#ffde00`** và **cam `#ff4d00`**; vuông góc (border-radius 0 toàn trang), viền đen 2–4px, hard offset shadow `4px 4px 0 #000` (hover tăng lên 6–8px), không gradient/blur/soft shadow.
+- Tiêu đề trang khối vàng chữ đen Arial Black 900 uppercase; sidebar/bảng/modal/workflow/toast đảo màu đen; KPI trắng→vàng→cam→đen; biểu đồ OTIF nền vàng; camera màu vàng.
+- `node scripts/brutal-audit.cjs` → **PASS 10/10 states**; E2E **23/23 PASS**; visual QA `--tag brutal` issues: none; ảnh `assets/qa/brutal-*` (32 ảnh).
+
+## Đã bổ sung ở Phase 1.7 (24/12/2026) — Phân bổ Container / Seal / Chuyến (FCL & LCL)
+
+- Card **“Phân bổ Container / Seal & Chuyến tàu”** trong màn Chứng từ XNK & Tracking:
+  - **FCL** (mẫu `SHP-261201`): Booking, B/L, bảng 2 container `40'HC` (`MSKU9042189` / `MSKU9042194`) kèm seal shipper, VGM, gate-in, chuyến Maersk Stralsund 461S, trạng thái; nút **“Thêm container”**, **“Tra cứu tàu”**, **“Sửa”**, **“Xoá”**.
+  - **LCL** (mẫu `IMP-261198`, chọn mảng Nhập khẩu): HBL `SITC26LCL0712`, MBL/Consol `SITC26128855` / `CONS-2612-07`, CFS cut-off/nhận hàng, bảng 3 HBL ghép (đánh dấu “Lô của bạn”), container ghép `SITU9042180` + CFS seal `HQ-889201` + seal hải quan, chuyến SITC Qingdao 2611N; nút **“Thêm container ghép”**.
+  - Form validate **ISO 6346** (check digit), chống trùng số container, bắt buộc seal, VGM dương; chọn chuyến từ danh sách mẫu; lưu RAM; xoá được container.
+- Thêm lô LCL `IMP-261198` vào mảng Nhập khẩu và chuyến mẫu thứ 5 `SITC Qingdao • 2611N` vào `vesselTracking` (Tổng 5 chuyến mẫu).
+- Kiểm thử E2E tăng lên **24/24 PASS**; ảnh `assets/qa/brutal-allocation-1440.png` (FCL), `assets/qa/brutal-allocation-lcl-1440.png` (LCL).
+
+## Đã bổ sung ở Phase 1.8 (24/12/2026) — Giao diện Glassmorphism xanh dương nhạt
+
+- Lớp theme mới `redesigned/glass.css` nạp sau `theme.css`; `index.html` không còn nạp `brutal.css` (giữ file để rollback).
+- Nền gradient xanh dương nhạt + 2 blob sáng; card/kính trắng mờ `rgba(255,255,255,0.14)` + `backdrop-filter: blur(20px)` + viền sáng 1px + bo góc 20px + shadow mềm; nút/badge/input/nav/topbar/card KPI/bảng/modal/drawer/Copilot/toast đều theo ngôn ngữ kính; chữ trắng/hệ trắng.
+- Biểu đồ OTIF + đường xu hướng drawer + icon inline trong `app.js` đổi sang palette trắng/xanh nhạt; `.legend-swatch` đồng bộ trong `glass.css`.
+- `node scripts/glass-audit.cjs`: **PASS 10/10 states** (gradient nền, blur ≥15px, card kính trắng alpha <1, viền sáng 1px, chữ không pure black, không panel đặc, không viền đen dày, shadow mềm); độ phủ kính đo tự động 47–71% (≤80% ngưỡng audit).
+- Smoke PASS, E2E **24/24 PASS**, visual QA `--tag glass` `issues: none`, `qa-states --tag glass` 15 ảnh; ảnh `glass-*` mới, giữ `brutal-*` cũ.
+
+## Đã bổ sung ở Phase 1.9 (24/12/2026) — Tính cước theo khối lượng/thể tích & soát giấy tờ đặc biệt
+
+- **Card “Tính cước: khối lượng vs thể tích quy đổi”** (`#cargoCalcCard`): 4 chế độ quy đổi (biển LCL 1 CBM = 1.000 kg; hàng không 6.000 cm³/kg ≈ 166,67 kg/CBM; đường bộ 1 CBM = 333 kg; chuyển phát nhanh 5.000 cm³/kg = 200 kg/CBM). Chọn khách đã có **CBM** hoặc nhập **D×R×C (cm/kiện)** để tự tính thể tích (`D×R×C×số kiện/1.000.000`); nút **“Lấy số liệu từ Packing List”** bóc `Total Cartons` / `Gross Weight` / `Volume CBM` / `D×R×C` từ ô chứng từ hiện tại; nút **“Điền số mẫu”**. Tự so sánh khối lượng thực vs trọng lượng thể tích; bên lớn hơn quyết định cách tính cước (`kg × đơn giá/kg` hoặc `CBM × đơn giá/CBM`), đơn giá nhập tay; hiển thị tổng kiện, CBM, khối lượng thực, trọng lượng thể tích, trọng lượng tính cước, cước ước tính.
+- **Card “Soát kiểm dịch / kiểm định / giấy phép đặc biệt”** (`#complianceCard`): 13 nhóm hàng (động vật sống, động vật & sản phẩm động vật, gỗ, thực vật/nông sản, thực phẩm, thiết bị y tế, thuốc, hóa chất, dệt may, điện tử, đồ chơi, sắt thép, hàng thường) với 17 loại giấy tờ (kiểm dịch thực vật/động vật, hun trùng, CITES, giấy phép nhập khẩu/lưu hành, CFS, SDS/MSDS, hợp quy, kiểm định, ATTP, kiểm nghiệm, C/O, hóa đơn, packing list, vận đơn…). Tự nhận diện nhóm hàng theo từ khóa trong chứng từ/tên tệp, tự dò giấy tờ đã có, cảnh báo giấy tờ còn thiếu; tick tay được giấy tờ khách đã có.
+- Kiểm thử: smoke PASS (data 4 modes / 13 profiles / 17 doc types + code/class), E2E **26/26 PASS** (thêm 2 kịch bản parse Packing List / D×R×C / so sánh cơ sở tính cước và soát giấy tờ thiếu), `glass-audit` 10/10, visual QA `--tag glass` `issues: none`; ảnh trạng thái mới `glass-cargo-calc-1440.png`; tổng 35 ảnh `glass-*`.
+- Lưu ý: công thức, đơn giá mặc định, nhóm hàng/giấy tờ là **mô phỏng**, chưa nối biểu giá thật/quy định hải quan thật/mã HS thật; dữ liệu lưu RAM, F5 mất.
+
+## Đã bổ sung ở Phase 1.10 (24/12/2026) — Cảnh báo cut-off CFS / SI
+
+- **Card “Cảnh báo cut-off CFS / SI — hàng hoá & chứng từ”** (`#cutOffCard`) trong màn Chứng từ: theo dõi 5 lô mẫu — `SHP-261201`, `SHP-261204`, `SHP-261211` (xuất khẩu) và `IMP-261198`, `IMP-261202` (nhập khẩu). Mỗi dòng hiển thị hạn **CFS cut-off** và **SI cut-off** kèm đếm ngược theo mốc giờ mô phỏng `DATA.cutOffDemoNow = 10/12/2026 10:30`, trạng thái **Hàng hoá** / **Chứng từ** (Đã cập nhật / Chưa cập nhật), danh sách cảnh báo, nút **“Ghi nhận hàng hoá”** / **“Ghi nhận chứng từ”**.
+- Cách xác định: hàng hoá đã cập nhật nếu lô có phân bổ container (hoặc bấm ghi nhận); chứng từ theo trạng thái ghi nhận của từng lô (dữ liệu mẫu + nút bấm). Quá hạn cut-off → cảnh báo đỏ “Quá hạn CFS/SI cut-off…: chưa cập nhật hàng hoá/chứng từ”; còn ≤24 giờ → cảnh báo vàng “Sắp đến … cut-off: chưa cập nhật …”; còn xa → “Chưa cập nhật … (hạn …)”; đầy đủ → “Đã cập nhật trước cut-off.” Cảnh báo tự cập nhật khi bấm ghi nhận hoặc khi thêm container vào phân bổ.
+- Kiểm thử: smoke PASS (5 cut-off entries, code/class), E2E **27/27 PASS** (thêm kịch bản: export 3 dòng, SHP-261201 thiếu chứng từ → cảnh báo SI, SHP-261204 thiếu cả hàng hoá + chứng từ → cảnh báo CFS+SI; bấm ghi nhận chứng từ/hàng hoá → cảnh báo tương ứng biến mất; chuyển nhập khẩu → IMP-261202 quá hạn, IMP-261198 không cảnh báo), `glass-audit` 10/10, visual QA `--tag glass` `issues: none`; ảnh `glass-cargo-calc-1440.png` (full page) đã có card cut-off; tổng 35 ảnh `glass-*`.
+- Lưu ý: mốc giờ là mốc mô phỏng, không phải giờ hệ thống thật; trạng thái chứng từ của từng lô là dữ liệu mẫu + ghi nhận tay (chưa tự suy từ chứng từ thật); lưu RAM, F5 về mặc định.
+
+## Rà soát contrast chữ/nền (24/12/2026)
+
+- Thêm `scripts/contrast-audit.cjs`: chụp render 7 màn, lấy mẫu màu nền thật, composite màu chữ CSS lên nền và tính tỉ lệ WCAG.
+- Phát hiện chữ bị chìm ở vài chỗ: nút primary ~2.1–2.4:1, tab-pill lọc ~2.2–2.6:1, header bảng ~2.7–2.9:1, nhãn nhóm sidebar ~2.85:1, mũi tên workflow ~2.4:1, chữ phụ 10–11px ~2.7–3.8:1.
+- Đã chỉnh trong `glass.css`: tăng lớp tint kính (`--glass-tint 0.36 → 0.54`, sidebar/topbar/active nav tối hơn), làm tối nút primary/outline/soft-danger, tab-pill, header bảng, badge, contact-tag, score-pill, copilot FAB; nâng alpha toàn bộ chữ phụ/nhãn lên 0.80–0.98 (`--text-muted 0.9`, `--text-subtle 0.8`, `cell-sub 0.98`); chữ chart SVG `0.9`; gradient giữ tông xanh dương nhạt (`#1a4f9c → #2a6cc0 → #4384d2 → #4f8bd8`).
+- Đo lại (lúc đó 7 màn): **0 phần tử chữ dưới 3:1**; 22/1.255 phần tử còn 4.09–4.49:1 (nhãn 10–11px, sát dưới AA 4.5:1). Sau khi thêm màn Lô hàng & Booking (Phase 1.11) đo lại 8 màn: 0 dưới 3:1, 31/1.483 dưới AA (đều ≥4.03:1). Chi tiết: `QA-CHECKLIST.md` mục 14, `TRANG-THAI-BAN-GIAO.md` mục 3.5.
+
+## Đã bổ sung ở Phase 1.11 (24/12/2026) — Nghiệp vụ lõi: lô hàng, booking, báo giá, hải quan, hóa đơn, công việc & duyệt
+
+- **Màn thứ 8 — “Lô hàng & Booking”** (`data-view="shipments"`, badge `#navShipmentCount`): danh sách 5 lô mẫu (SHP-261201/204/211, IMP-261198/205), 4 KPI (tổng lô, đang xử lý, yêu cầu chờ duyệt, công nợ phải thu), tìm kiếm + lọc theo 8 chặng, bảng trạng thái Booking/Báo giá/Hải quan/Hóa đơn/Công việc.
+- **CRUD lô hàng** (RAM): nút “+ Thêm lô hàng”, form thêm/sửa có validate (khách, tuyến, ETD/ETA dd/mm/yyyy, số kiện/khối lượng/CBM ≥ 0), mã tự sinh theo mảng (SHP-/IMP-/DOM-), xoá lô; lô mới cũng được thêm vào bảng queue Dashboard và đồng bộ khi sửa/xoá.
+- **Hồ sơ chi tiết 6 tab**: Tổng quan (meta, ghi chú, tóm tắt trạng thái); **Booking** (trạng thái, hãng tàu, số booking, tàu/chuyến, ETD/ETA, SI/CFS cut-off, container dự kiến, ghi chú); **Báo giá** (số, trạng thái, hiệu lực, bảng dòng phí thêm/xoá/sửa, tính tổng VNĐ); **Tờ khai hải quan** (số tờ khai, loại, chi cục, trạng thái, ngày nộp/thông quan); **Hóa đơn & thanh toán** (số HĐ, ngày, hạn, giá trị, trạng thái tự suy Chưa phát hành/Chưa thanh toán/Một phần/Đã thanh toán, lịch sử thanh toán thêm/xoá, nút “Thu đủ”); **Công việc & duyệt** (thêm/tick/xoá task, gửi yêu cầu duyệt, Duyệt/Từ chối — duyệt/từ chối báo giá hoặc tờ khai tự cập nhật trạng thái tương ứng).
+- **Chuyển chặng 8 bước** (Mới tạo → Booking → Chuẩn bị chứng từ → Hải quan → Đang vận chuyển → Đã giao hàng → Đã xuất hóa đơn → Đã đóng lô) có kiểm tra điều kiện: booking phải “Đã xác nhận”; có số tờ khai mới vào Hải quan; tờ khai “Đã thông quan” mới sang Vận chuyển; có số HĐ + giá trị mới xuất HĐ; thu đủ mới đóng lô; có nút “Lùi chặng” và toast lý do khi bị chặn.
+- Kiểm thử: smoke PASS; E2E **30/30 PASS** (thêm 3 kịch bản: list/search/filter/CRUD; sửa booking/quote/customs/invoice/payment/task/approval; chặn chuyển chặng + happy path đủ 8 bước rồi dọn dữ liệu); `glass-audit` **11/11 states**; visual QA `issues: none` (8 màn); `qa-states` 17 trạng thái; ảnh mới `glass-shipments-1440/1280/390.png` + `glass-shipments-1440.png` (trạng thái, ghi đè ảnh view 1440); tổng 38 ảnh `glass-*`.
+- Lưu ý: toàn bộ dữ liệu lưu RAM, xoá/tải lại trang mất; chưa có DB/auth/RBAC/audit log thật; “người duyệt” là nhãn “Điều phối viên”, chưa có đăng nhập; duyệt chưa có lịch sử bất biến; chưa xuất PDF hóa đơn/báo giá.
+
+## Đã bổ sung ở Phase 1.12 (24/12/2026) — Phân quyền mô phỏng: Quản trị / Nhân viên
+
+- **Người dùng & vai trò mô phỏng** (`DATA.authRoles`, `DATA.authUsers`, `DATA.authPermissions`): Quản trị (wildcard `*`) và Nhân viên (12 quyền giới hạn); 3 người dùng mẫu — Trần Minh Quân (Quản trị), Nguyễn Thu Hà / Vũ Thị Lan (Nhân viên). Chọn người dùng ở **sidebar → “Người dùng mô phỏng”** (`#authUserSelect`); badge vai trò hiện tại trên topbar (`#authRoleBadge`); nút **“Xem quyền”** (`#btnAuthInfo`) mở modal ma trận 20 quyền × 2 vai trò. Mặc định khi mở trang là Quản trị; F5 quay lại Quản trị.
+- **Quyền Nhân viên:** xem tất cả; tạo/sửa lô hàng, sửa booking/báo giá/tờ khai, thêm/sửa/xoá công việc, gửi yêu cầu duyệt, thêm/sửa liên hệ & container, ghi nhận cut-off, tick giấy tờ tuân thủ, chạy đối soát Debit Note & chạy thử workflow, upload/tra cứu.
+- **Chỉ Quản trị:** xoá lô hàng / liên hệ / container; sửa hóa đơn & ghi nhận/xoá thanh toán; duyệt/từ chối yêu cầu; chốt duyệt Debit Note; bật/tắt workflow.
+- **Thực thi phía UI + kiểm tra trong handler:** nút bị `disabled` kèm `title` giải thích; tab Hóa đơn hiện banner “Chỉ Quản trị được sửa hóa đơn & ghi nhận thanh toán”, các ô/nút bị khoá; tab Công việc & duyệt hiện nhãn “Chỉ Quản trị được duyệt”; các handler gọi `requirePermission(...)` để chặn cả khi bị gọi trực tiếp (toast nêu lý do). Người xử lý yêu cầu duyệt ghi theo tên người dùng hiện tại.
+- Kiểm thử: smoke PASS (roles/users/permissions + 8 guard); E2E **31/31 PASS** (thêm kịch bản RBAC: mặc định Quản trị, mở ma trận quyền, chuyển Nhân viên → nút xoá lô/liên hệ/container bị khoá, hóa đơn read-only, duyệt bị khoá, workflow toggle bị khoá, Debit approve bị khoá; vẫn thêm được task, sửa booking/báo giá/tờ khai, thêm liên hệ; chuyển lại Quản trị mở khoá; reload reset). `glass-audit` 11/11, visual QA `issues: none`, `qa-states` 18 ảnh (thêm `glass-permission-matrix-1440.png`), tổng 39 ảnh `glass-*`; contrast: 0 dưới 3:1, 39/1.515 nhãn nhỏ dưới AA (≥4.03:1).
+- Lưu ý: RBAC chỉ mô phỏng phía trình duyệt (client-side), **không phải đăng nhập/bảo mật thật**; chưa có backend/DB; đổi vai trò chỉ ẩn/khoá UI và chặn handler, không bảo vệ dữ liệu; trạng thái người dùng lưu RAM.
+
+## Đã bổ sung ở Phase 1.13 (25/12/2026) — Hoàn thiện hồ sơ lô hàng: số chứng từ tự động, in PDF, xuất CSV, lịch sử thao tác
+
+- **Tự sinh số chứng từ** khi để trống lúc lưu: booking `BKG-2612-xxx`, báo giá `QT-2612-xxx`, tờ khai `TK-2612-xxx`, hóa đơn `INV-2612-xxx` (chỉ sinh khi giá trị hóa đơn > 0); bộ đếm dùng chung `state.nextDocSeq` bắt đầu 101, bỏ qua số đã tồn tại; vẫn cho nhập số thật (không ghi đè nếu đã có). Ô nhập có placeholder “Để trống sẽ tự sinh”; ghi chú trong từng tab.
+- **In / Lưu PDF báo giá & hóa đơn**: nút “In / Lưu PDF” trong tab Báo giá (`#btnPrintQuote`) và Hóa đơn (`#btnPrintInvoice`, bị khoá khi chưa có số hóa đơn) mở modal xem trước phiếu trắng (`#printArea`, `.print-doc`) gồm tiêu đề, số chứng từ, khách hàng/tuyến, bảng dòng phí, tổng tiền (và với hóa đơn: trạng thái, đã thu/còn lại, lịch sử thanh toán); nút `#btnDoPrint` gọi `window.print()`; CSS `@media print` chỉ in vùng `#printArea`. In ấn thực tế dùng hộp thoại In của trình duyệt để lưu PDF.
+- **Xuất CSV danh sách lô hàng**: nút “Xuất CSV” ở toolbar (`#btnExportShipments`) xuất đúng các dòng đang lọc/tìm kiếm ra `lo-hang.csv` (UTF-8 BOM, 25 cột: mảng, khách, tuyến, mode, ETD/ETA, chặng, trạng thái & số booking/báo giá/tờ khai/hóa đơn, tổng báo giá, giá trị HĐ, đã thu, còn lại, công việc, chờ duyệt); dùng Blob + tải về như xuất CSV danh bạ.
+- **Lịch sử thao tác (audit log mô phỏng)**: `DATA.coreAuditLog` (6 mục mẫu) + `state.coreAuditLog`; mọi thao tác trên hồ sơ được ghi `time` thực, `user` + `role` theo người dùng mô phỏng hiện tại, `action`, `detail` (tạo/sửa/xoá lô, lưu booking/báo giá/tờ khai/hóa đơn, ghi nhận/xoá thanh toán, thêm/tick/xoá task, gửi yêu cầu duyệt, duyệt/từ chối, chuyển/lùi chặng). Tab **“Lịch sử”** (`data-ship-tab="history"`) liệt kê mới nhất ở trên kèm badge vai trò; giới hạn 500 mục, lưu RAM.
+- Kiểm thử: smoke PASS (seed audit log + code/style hooks); E2E **33/33 PASS** (thêm 2 kịch bản: tạo lô mới → lịch sử “Tạo lô hàng” → lưu booking/báo giá/tờ khai/hóa đơn để trống số → tự sinh đúng `BKG-/QT-/TK-/INV-2612-xxx`, lịch sử có đủ 4 thao tác, xoá dọn; mở SHP-261201 → xem trước in báo giá & hóa đơn (nội dung, tổng 101.500.000 VNĐ), kiểm tra `window.print()` được gọi, xuất CSV đọc lại blob có header “Mã lô” + SHP-261201 + IMP-261198). `glass-audit` 11/11, visual QA `issues: none`, `qa-states` thêm `glass-quote-print-1440.png` (19 state, 40 ảnh `glass-*`); contrast 0 dưới 3:1, 39/1.515 dưới AA (≥4.03:1).
+- Lưu ý: in PDF phụ thuộc hộp thoại In của trình duyệt (chưa có thư viện PDF); số chứng từ tự sinh chỉ mang tính demo, không thay số thật của hãng tàu/hải quan/kế toán; lịch sử lưu RAM, không bất biến, không thay audit log phía server; CSV xuất theo bộ lọc hiện tại, chưa import ngược.
+
+## Một câu tóm tắt
+
+Webapp gốc là demo tĩnh 100% (không backend, “AI” chỉ là rule-based + dữ liệu mẫu), chưa đủ cho một quy trình forwarder thật. Phase 1 + 1.2 → 1.11 đã hoàn thiện bản demo UI (hiện dùng giao diện **Glassmorphism xanh dương nhạt**), chạy tốt desktop/mobile, có nhãn mô phỏng rõ ràng, **8 màn** gồm nghiệp vụ lõi lô hàng (CRUD + booking + báo giá + tờ khai hải quan + hóa đơn/thanh toán + công việc/duyệt + chuyển chặng có kiểm tra), upload chứng từ (RAM), hộp thư mô phỏng, tra cứu hành trình tàu, phân bổ container/seal/chuyến FCL & LCL, danh bạ (CRUD + CSV), tính cước khối lượng vs thể tích, soát giấy tờ đặc biệt và cảnh báo cut-off CFS/SI, kèm phân quyền mô phỏng Quản trị/Nhân viên, tự sinh số chứng từ, in báo giá/hóa đơn, xuất CSV, lịch sử thao tác, bộ kiểm thử + ảnh before/after. **Việc tiếp theo:** duyệt giao diện → commit/push lên **repo GitHub của riêng bạn** (thư mục tuỳ chọn, copy thêm `glass.css`); dọn kỹ thuật tuỳ chọn; nếu làm sản phẩm thật thì chọn Phase 2 (backend/DB/auth/RBAC/audit log thật).

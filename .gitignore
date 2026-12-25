@@ -1,0 +1,13 @@
+# Gói bàn giao tải tay (tạo lại bằng zip; không cần đưa vào git)
+LogisticWeb-handoff-*.zip
+*.zip
+
+# Hệ điều hành / công cụ
+.DS_Store
+Thumbs.db
+desktop.ini
+node_modules/
+*.log
+
+# Thư mục cấu hình gh CLI (chứa token, không commit)
+.gh-config/
