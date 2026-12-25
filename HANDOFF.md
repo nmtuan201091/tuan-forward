@@ -1,20 +1,22 @@
 # HANDOFF — Đã làm gì & trạng thái hiện tại
 
-Cập nhật: **25/12/2026** (sau Phase 1.8 Glassmorphism + 1.9 tính cước/soát giấy tờ + 1.10 cảnh báo cut-off + 1.11 nghiệp vụ lõi lô hàng + 1.12 phân quyền Quản trị/Nhân viên + 1.13 số chứng từ/in PDF/CSV/lịch sử + 1.14 nhập CSV/rate card/xuất lịch sử/dọn dữ liệu mẫu + 1.15 nút đổi giao diện Sáng/Tối/Theo hệ thống; **đã push repo private `nmtuan201091/tuan-forward`, nhánh `main`**).
+Cập nhật: **25/12/2026** (sau Phase 1.8 Glassmorphism + 1.9 tính cước/soát giấy tờ + 1.10 cảnh báo cut-off + 1.11 nghiệp vụ lõi lô hàng + 1.12 phân quyền Quản trị/Nhân viên + 1.13 số chứng từ/in PDF/CSV/lịch sử + 1.14 nhập CSV/rate card/xuất lịch sử/dọn dữ liệu mẫu + 1.15 nút đổi giao diện Sáng/Tối/Theo hệ thống + 1.17 trải nghiệm vận hành & nền tảng (Phase 1.16 chưa làm); **đã push repo private `nmtuan201091/tuan-forward`, nhánh `main`**).
 
 ## 0. Bàn giao máy nhà — trạng thái hiện tại
 
 - Gói chuyển máy: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp thư mục `LogisticWeb/`).
   Tóm tắt bàn giao đầy đủ: **`TRANG-THAI-BAN-GIAO.md`** (đọc trước tiên).
-- Đã xong và push lên repo private `nmtuan201091/tuan-forward` (nhánh `main`): Phase 1 + 1.2 → **1.15** (commit đầu `bcd3987`; các commit docs/Phase 1.14/Phase 1.15 sau đó). Giao diện hiện tại là **Glassmorphism xanh dương
+- Đã xong và push lên repo private `nmtuan201091/tuan-forward` (nhánh `main`): Phase 1 + 1.2 → **1.15 và 1.17** (Phase 1.16 chưa làm; các commit docs/1.14/1.15/1.17 sau commit đầu `bcd3987`). Giao diện hiện tại là **Glassmorphism xanh dương
   nhạt** (`redesigned/glass.css`, nạp sau `theme.css`; `brutal.css` giữ để rollback nhưng **không nạp**).
-  Mới nhất (Phase 1.15): **nút đổi giao diện Sáng / Tối / Theo hệ thống** ở topbar — mặc định Sáng (xanh kính hiện
-  tại), Tối = đen kính, Theo hệ thống tự theo `prefers-color-scheme`; lưu `localStorage`, chống nháy FOUC, chart
-  SVG dùng token `--chart-*`, phiếu in luôn nền trắng. Trước đó: Phase 1.14 (nhập CSV + tải mẫu + báo lỗi theo
-  dòng, gợi ý báo giá từ rate card, xuất CSV lịch sử, dọn dữ liệu mẫu), Phase 1.13 (số chứng từ tự động, in PDF
-  báo giá/hóa đơn, xuất CSV, tab Lịch sử), RBAC, màn Lô hàng & Booking, tính cước/soát giấy tờ, cut-off.
-  Test mới nhất: smoke PASS, E2E **36/36 PASS**, visual QA `--tag glass` `issues: none` cả 2 theme, `glass-audit.cjs`
-  **11/11** cả 2 theme, MANIFEST OK; ảnh `glass-*` (69 ảnh unique).
+  Mới nhất (Phase 1.17): **trải nghiệm vận hành & nền tảng** — trung tâm thông báo (chuông + badge + panel, click
+  deep-link, đọc tất cả), duyệt 2 cấp cho “Duyệt thanh toán” + bình luận + rút yêu cầu, hash routing deep-link,
+  tự lưu localStorage (tuỳ chọn) + xuất/nhập JSON backup + khôi phục dữ liệu mẫu + màn Cài đặt, đăng nhập/đăng xuất
+  mô phỏng. Trước đó: Phase 1.15 (theme Sáng/Tối/Theo hệ thống), Phase 1.14 (nhập CSV, rate card, xuất lịch sử),
+  Phase 1.13 (số chứng từ, in PDF, lịch sử), RBAC, màn Lô hàng & Booking, tính cước/soát giấy tờ, cut-off.
+  (Phase 1.16 — nối hồ sơ lô: tab Tài liệu, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, xác nhận xoá/
+  xoá mềm/dirty-guard — **chưa làm**.)
+  Test mới nhất: smoke PASS, E2E **42/42 PASS**, visual QA `--tag glass` `issues: none` cả 2 theme, `glass-audit.cjs`
+  **11/11** cả 2 theme, MANIFEST OK; ảnh `glass-*` (73 ảnh unique).
 - **Việc tiếp theo:** làm việc qua repo private **`nmtuan201091/tuan-forward`** (`gh repo clone nmtuan201091/tuan-forward`); commit/push các thay đổi mới; dọn kỹ thuật tuỳ chọn (gộp CSS, test Firefox/Safari/Edge, contrast audit, dữ liệu mẫu lệch); nếu làm thật
   thì chọn Phase 2. Prompt gợi ý: **PROMPT D** trong `PROMPT-TIEP-THEO.txt`.
 - Rollback: đổi link `glass.css` trong `index.html` thành `brutal.css` (Brutalism) hoặc xoá link theme lớp cuối
@@ -139,8 +141,8 @@ Chi tiết checklist + bằng chứng trong **`QA-CHECKLIST.md`**. Tóm tắt th
 | `node scripts/smoke-test.cjs` | PASS |
 | `node scripts/glass-audit.cjs` | **PASS 10/10 states** (theme glassmorphism hiện tại) |
 | `node scripts/visual-qa.cjs --tag glass` | 7 màn × 3 viewport dưới theme glassmorphism, `issues: none` |
-| `node scripts/e2e-test.cjs` | **PASS 36/36** (gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + nhập CSV/rate card/lịch sử + **theme Sáng/Tối/Hệ thống** + danh bạ) |
-| `node scripts/qa-states.cjs --tag glass` | 24 ảnh trạng thái `glass-*` (gồm 4 ảnh dark-ui; **69 ảnh glass unique**: 24 view Sáng + 24 view Tối + 24 state − 3 ảnh trùng tên) |
+| `node scripts/e2e-test.cjs` | **PASS 42/42** (gồm 36 kịch bản trước + 6 kịch bản Phase 1.17: notifications, approvals 2 cấp/comment/rút, hash deep-links, settings export/import, persistence + reset, login/logout mô phỏng) |
+| `node scripts/qa-states.cjs --tag glass` | 28 ảnh trạng thái `glass-*` (gồm 4 ảnh dark-ui + 4 ảnh Phase 1.17: notifications, settings, ship-tasks, login; **73 ảnh glass unique**) |
 | `node scripts/brutal-audit.cjs` | Chỉ còn đúng cho lớp Brutalism cũ (không nạp) — không dùng nghiệm thu |
 
 Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
@@ -228,6 +230,18 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 - Lưu ý: theme lưu theo trình duyệt/máy (`localStorage`), không đồng bộ GitHub; theme Tối là override + token ở cuối `glass.css` (không tách file); “Theo hệ thống” chỉ theo `prefers-color-scheme`; chưa có tuỳ chỉnh màu nhấn/theme theo giờ; QA dark phải truyền `--theme dark` riêng; phiếu in luôn trắng.
 - Chi tiết: `QA-CHECKLIST.md` mục 19; `TRANG-THAI-BAN-GIAO.md` mục 3.10.
 
+### 2.20. Phase 1.17 — Trải nghiệm vận hành & nền tảng (25/12/2026)
+
+- **Trung tâm thông báo:** `#btnNotifications` + `#notifBadge` + `#notifPanel` (`#notifSummary`, `#notifList`, `#btnMarkAllNotifs`); `buildNotifications()` suy từ approvals pending + hóa đơn còn nợ + cut-off alerts; `updateNotificationUI`/`initNotificationUI`/`handleNotificationClick`/`openCoreShipmentTab`; đọc tất cả, Esc/click ngoài đóng; click điều hướng tới lô+tab hoặc card Cut-off.
+- **Duyệt nâng cao:** `approvalReqLevels` (2 cấp cho “Duyệt thanh toán”), `approvalDoneLevels`, `approvalStatusInfo`; UI tab Công việc & duyệt có badge cấp, nút “Duyệt cấp x/y”, “Rút yêu cầu”, khối bình luận + ô nhập/Gửi/Enter; handler duyệt 2 cấp ghi `levelLogs`, cấp 2 mới hoàn tất + side-effect; rút → `withdrawn`; comment lưu `comments` + lịch sử; seed `ap-201-2` (thanh toán 2 cấp) + comment mẫu ở `ap-204-1`.
+- **Hash deep-link:** `buildAppHash`/`syncHashToLocation`/`parseAppHash`/`applyHashStateFromLocation` + listener `hashchange` + `openCoreShipmentTab`; dạng `#/<view>/<ship>/<tab>?ops=&stage=&q=&group=`; khôi phục view/ops/lô/tab/lọc chặng/tìm kiếm lô/lọc nhóm+tìm kiếm danh bạ; hash lạ bỏ qua an toàn.
+- **Persistence/backup/settings:** prefs `logiai-prefs-v1` + state `logiai-state-v1` (mặc định tắt); `snapshotAppState`/`applyAppSnapshot`/`persistAppState`/`loadPreferencesAndSavedState`; `exportAppState`/`importAppStateFile`; `resetDemoState` từ `INITIAL_DATA_SNAPSHOT`; modal Cài đặt `#btnSettings` → `#prefPersistState`, `#btnExportState`, `#importStateInput`, `#btnResetDemoState` (confirm); thông tin ngôn ngữ/định dạng/múi giờ.
+- **Login mô phỏng:** `#btnLogout` + `#loginOverlay` (`#loginUserSelect`, `#btnLoginSubmit`); `logoutSimulated`/`loginSimulated`/`applyLoggedInUI`/`initLoginUI`; phiên RAM, F5 về Quản trị; đồng bộ select sidebar + badge vai trò.
+- **CSS:** `.notif-badge/.notif-panel/.notif-item*`, `.login-overlay/.login-card`, `.settings-section/.settings-check/.settings-actions/.settings-grid`, `.approval-comments/.approval-comment*`, `.auth-box-links`; dark overrides cho notif panel, login card, overlay.
+- **Kiểm thử:** smoke PASS; E2E **42/42 PASS** (6 kịch bản mới); `glass-audit` **11/11** cả 2 theme; visual QA 8 màn × 3 viewport × 2 theme `issues: none`; contrast Sáng 0 dưới 3:1 / 38/1.543 dưới AA (≥4.03:1), Tối 0 dưới AA (min 5.63:1); `qa-states` 28 state, tổng **73 ảnh `glass-*`** (thêm `glass-notifications-1440.png`, `glass-settings-1440.png`, `glass-ship-tasks-1440.png`, `glass-login-1440.png`).
+- **Lưu ý:** auth mô phỏng; hash dùng replaceState (Back trình duyệt không duyệt view trong app); localStorage không lưu File upload/claim/vision-state, không đồng bộ máy khác (dùng xuất/nhập JSON); Cài đặt chưa đổi ngôn ngữ/định dạng; notifications tính lại không lưu lịch sử; duyệt 2 cấp chỉ cho “Duyệt thanh toán”; **Phase 1.16 chưa làm** (tab Tài liệu trong hồ sơ lô, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, confirm/xoá mềm/dirty-guard/validate chéo).
+- Chi tiết: `QA-CHECKLIST.md` mục 20; `TRANG-THAI-BAN-GIAO.md` mục 3.11.
+
 ## 3. Trạng thái GitHub
 
 - **Đã cấu hình & push** repo private **`https://github.com/nmtuan201091/tuan-forward`** (nhánh `main`, remote `origin`, commit đầu `bcd3987`). Thư mục local đã là git repo; `gh` CLI đăng nhập tài khoản `nmtuan201091`, cấu hình lưu trong `.gh-config/` (đã gitignore, **không commit**).
@@ -243,7 +257,7 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 
 1. Trên máy mới: `gh repo clone nmtuan201091/tuan-forward` (cần đăng nhập GitHub của bạn; hoặc `git clone https://github.com/nmtuan201091/tuan-forward.git`). Repo private nên cần quyền tài khoản `nmtuan201091`.
 2. Cấu trúc repo = toàn bộ thư mục làm việc (trừ `LogisticWeb-handoff-*.zip` và `.gh-config/` đã gitignore): `redesigned/` (source demo), `baseline/`, `scripts/`, `assets/qa/` (ảnh QA), tài liệu. Không cần copy tay từng file — sửa trực tiếp rồi commit.
-3. Chạy thử: `node scripts/smoke-test.cjs`, `node scripts/e2e-test.cjs` (36/36), `node scripts/glass-audit.cjs` (11/11 Sáng) + `--theme dark` (11/11 Tối), `node scripts/visual-qa.cjs --tag glass` + `--theme dark` (cần Chromium), `node scripts/contrast-audit.cjs --theme dark`.
+3. Chạy thử: `node scripts/smoke-test.cjs`, `node scripts/e2e-test.cjs` (42/42), `node scripts/glass-audit.cjs` (11/11 Sáng) + `--theme dark` (11/11 Tối), `node scripts/visual-qa.cjs --tag glass` + `--theme dark` (cần Chromium), `node scripts/contrast-audit.cjs` + `--theme dark`, `node scripts/qa-states.cjs --tag glass` (28 ảnh trạng thái).
 4. `git add -A` → `git commit -m "..."` → `git push` (nhánh `main`, remote `origin`).
 5. Trạng thái live hiện **chưa bật GitHub Pages** (repo private; muốn xem live phải bật Pages hoặc chạy local `redesigned/index.html`).
 
@@ -261,6 +275,7 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 - **Nghiệp vụ lõi (Phase 1.11) chỉ lưu RAM**: lô hàng, booking, báo giá, tờ khai, hóa đơn/thanh toán, task, yêu cầu duyệt mất khi F5; chưa có DB/auth/RBAC/audit log thật, “Điều phối viên” chỉ là nhãn; chưa xuất PDF báo giá/hóa đơn; tạo/sửa/xoá lô đồng bộ dòng tóm tắt trong `DATA.shipments` nhưng chưa nối tự động sang phân bổ container/chứng từ; số lô mới bắt đầu từ 261231.
 - **Phân quyền (Phase 1.12) chỉ mô phỏng client-side**: không có đăng nhập/backend/session; người dùng đổi vai trò ở sidebar chỉ khoá UI + guard handler, không bảo vệ dữ liệu thật; F5 quay về Quản trị; chưa phân quyền theo bản ghi/owner, chưa audit log hành động.
 - **Phase 1.13 (in báo giá/hóa đơn, CSV, lịch sử):** in PDF phụ thuộc hộp thoại In của trình duyệt, chưa có thư viện PDF/phiếu có chữ ký số; số chứng từ tự sinh là demo; CSV xuất theo bộ lọc; đã có nhập CSV cơ bản từ Phase 1.14 (chưa import ngược booking/quote/customs/invoice/task); lịch sử thao tác lưu RAM, không bất biến, reset khi F5.
+- **Phase 1.17 (vận hành & nền tảng):** auth mô phỏng; hash dùng replaceState (Back trình duyệt không duyệt view trong app); localStorage không lưu File upload/claim/vision-state, không đồng bộ máy khác; Cài đặt chưa đổi ngôn ngữ/định dạng; notifications tính lại không lưu lịch sử; duyệt 2 cấp chỉ cho “Duyệt thanh toán”; **Phase 1.16 chưa làm**.
 - **Phase 1.15 (đổi giao diện):** theme lưu `localStorage` theo máy/trình duyệt, không đồng bộ giữa các máy; theme Tối dùng block override + token ở cuối `glass.css` (không tách file); chưa có tuỳ chỉnh màu nhấn/theme theo giờ; QA dark phải truyền `--theme dark`; ảnh dark dùng chung `assets/qa/`; phiếu in luôn trắng.
 - **Phase 1.14 (nhập CSV/rate card/lịch sử):** nhập CSV chỉ tạo hồ sơ cơ bản (chưa .xlsx, chưa sub-record/stage từ file); rate card 8 mẫu cố định, chưa theo tuyến/hãng tàu thực, chưa chỉnh trên UI; “Điền từ rate card” thay toàn bộ dòng phí không hỏi xác nhận; xuất lịch sử theo lô, chưa lưu localStorage; tracking ops vs queue vẫn lệch ở một số lô (mode/ngày), KPI tĩnh.
 - **Phân bổ container/seal lưu RAM**: chưa có DB, audit log, in phiếu đóng hàng/EIR, lịch sử chỉnh sửa, tách/đổi container; chưa tự động lấy sự kiện container từ hãng tàu (nút tra cứu tàu vẫn dùng dữ liệu mẫu).

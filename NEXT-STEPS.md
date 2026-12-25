@@ -193,6 +193,21 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ---
 
+### 1.14. Phase 1.17 — Trải nghiệm vận hành & nền tảng ✅ ĐÃ XONG (25/12/2026)
+
+> Yêu cầu: “Phase 1.17 — Trải nghiệm vận hành & nền tảng” (Phase 1.16 nối hồ sơ lô mới chuẩn bị sơ bộ và được gác lại).
+
+- [x] Trung tâm thông báo: chuông + badge + panel; nguồn tự tính (approval pending, hóa đơn còn nợ, cut-off alerts); click deep-link tới lô/tab hoặc card Cut-off; “Đọc tất cả”; Esc/click ngoài đóng.
+- [x] Duyệt 2 cấp cho “Duyệt thanh toán” (`requiredLevels`/`approvedLevel`/`levelLogs`) + bình luận (người, vai trò, thời gian, nội dung) + rút yêu cầu (người gửi/Quản trị); seed `ap-201-2` + comment mẫu.
+- [x] Hash deep-link `#/<view>/<ship>/<tab>?ops=&stage=&q=&group=` + hashchange; F5/share link giữ view/lô/tab/bộ lọc.
+- [x] Lưu localStorage (tuỳ chọn, mặc định tắt) + Xuất/Nhập JSON backup + Khôi phục dữ liệu mẫu (snapshot) + màn Cài đặt (data, hiển thị/định dạng cố định, tài khoản).
+- [x] Đăng nhập/đăng xuất mô phỏng bằng overlay + chọn tài khoản; phiên RAM, đồng bộ select sidebar + badge vai trò.
+- [x] Kiểm thử: smoke PASS; E2E **42/42 PASS**; `glass-audit` 11/11 cả 2 theme; visual QA 2 theme `issues: none`; contrast Sáng 38/1.543 dưới AA (0 dưới 3:1), Tối 0 dưới AA; `qa-states` 28 state, **73 ảnh `glass-*`**; cập nhật tài liệu, MANIFEST, zip, commit & push.
+- [ ] **Phase 1.16 (chưa làm — quay lại sau nếu muốn):** tab Tài liệu trong hồ sơ lô (upload/kéo thả, checklist theo loại lô, xoá/thay thế, kết quả đối chiếu); liên kết booking container ↔ phân bổ container ↔ cut-off ↔ compliance ↔ tracking; xác nhận trước khi xoá + xoá mềm/hoàn tác; dirty-guard; validate chéo ngày/số tiền/trùng số chứng từ; xác nhận trước khi “Điền từ rate card”.
+- [ ] Mở rộng Phase 1.17 (tuỳ chọn): Back/Forward đầy đủ bằng pushState/popstate; lưu theme + preferences theo tài khoản/backend; cấu hình ngôn ngữ/định dạng thật; lưu File upload bằng IndexedDB; thông báo có lịch sử/đánh dấu đã đọc lưu localStorage.
+
+---
+
 ---
 
 ## 2. Phase 2 — MVP thật cho 1 luồng forwarder
@@ -281,7 +296,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ## 5. Thứ tự ưu tiên gợi ý
 
-1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.15; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn (test trình duyệt thật, gộp CSS, đồng bộ dữ liệu mẫu).
+1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.17; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; ưu tiên tiếp theo: Phase 1.18 (bảng dữ liệu/tìm kiếm/a11y) hoặc làm nốt Phase 1.16 (nối hồ sơ lô).
 2. Chốt mục tiêu A/B/C; nếu B, chốt đúng 1 luồng hẹp + 1 khách hàng/đội vận hành thử nghiệm.
 3. Dựng backend + DB + auth/RBAC + CRUD lô hàng + audit log.
 4. Làm chứng từ: upload → OCR → đối chiếu → duyệt → xuất email/PDF thật.

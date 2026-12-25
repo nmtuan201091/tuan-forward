@@ -2269,3 +2269,150 @@ html[data-theme="dark"] .theme-option.is-active { background: rgba(255, 255, 255
 html[data-theme="dark"] .print-doc { background: #f7fbff !important; color: #16233d !important; }
 html[data-theme="dark"] .print-table th { background: #e8f1fb !important; color: #123a72 !important; border-bottom-color: #b7cbe3 !important; }
 html[data-theme="dark"] .print-table td { color: #16233d !important; border-bottom-color: #d7e3f0 !important; }
+
+/* ============================================================================
+   Phase 1.17 — Notification center, settings modal, login overlay, approval comments
+   ============================================================================ */
+.auth-box-head { flex-wrap: wrap; }
+.auth-box-links { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #ffcf6e;
+  color: #3a2600;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.notif-badge[hidden] { display: none !important; }
+#btnNotifications, #btnSettings { position: relative; }
+.notif-panel {
+  position: fixed;
+  right: clamp(10px, 2vw, 24px);
+  top: 72px;
+  z-index: 140;
+  width: 390px;
+  max-width: calc(100vw - 20px);
+  max-height: min(72vh, 560px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background-color: rgba(17, 46, 90, 0.96) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 16px 48px rgba(8, 32, 76, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #fff;
+  overflow: hidden;
+}
+.notif-panel[hidden] { display: none !important; }
+.notif-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.18); }
+.notif-title { font-size: 13.5px; font-weight: 700; }
+.notif-list { display: flex; flex-direction: column; gap: 4px; padding: 8px; overflow-y: auto; flex: 1 1 auto; }
+.notif-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  font-family: var(--font-sans);
+}
+.notif-item:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
+.notif-item.is-read { opacity: 0.72; }
+.notif-item-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; }
+.notif-item-top strong { font-size: 12px; line-height: 1.35; color: #fff; }
+.notif-dot { width: 7px; height: 7px; border-radius: 50%; background: #8fd0ff; flex: 0 0 auto; }
+.notif-foot { padding: 8px 12px; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+.notif-item .cell-sub { color: rgba(255, 255, 255, 0.86) !important; font-size: 11px; }
+.notif-head .cell-sub { color: rgba(255, 255, 255, 0.86) !important; }
+.notif-foot .cell-sub-11 { color: rgba(255, 255, 255, 0.8) !important; }
+
+/* Login overlay */
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 14, 30, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.login-overlay[hidden] { display: none !important; }
+.login-card {
+  width: min(390px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 20px;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03)), linear-gradient(var(--glass-tint), var(--glass-tint)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 24px 64px rgba(5, 20, 48, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.login-title { font-size: 16px; font-weight: 800; }
+.login-card label { font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+.login-card .form-input { width: 100%; }
+.login-submit { width: 100%; justify-content: center; margin-top: 2px; }
+.login-card .upload-note { margin: 0; }
+.login-card .cell-sub { color: rgba(255, 255, 255, 0.86) !important; }
+
+/* Settings modal */
+.settings-section { padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+.settings-section:last-child { border-bottom: none; padding-bottom: 0; }
+.settings-section .ship-section-title { margin-top: 0; }
+.settings-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #fff; cursor: pointer; padding: 4px 0; }
+.settings-check input { margin-top: 3px; accent-color: #9fd3ff; }
+.settings-check .cell-sub { color: rgba(255, 255, 255, 0.82) !important; }
+.settings-actions { margin-top: 8px; flex-wrap: wrap; }
+.settings-file-label { display: inline-flex; align-items: center; cursor: pointer; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; margin: 6px 0; }
+.settings-grid > div { display: flex; flex-direction: column; gap: 1px; }
+.settings-grid strong { font-size: 12px; color: #fff; }
+
+/* Approval comments */
+.ship-approval { flex-wrap: wrap; }
+.approval-comments { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px dashed rgba(255, 255, 255, 0.18); }
+.approval-comment { font-size: 11.5px; color: rgba(255, 255, 255, 0.94); padding: 6px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); }
+.approval-comment-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; font-size: 10.5px; }
+.approval-comment-meta strong { color: #fff; }
+.approval-comment-meta .mono { color: rgba(255, 255, 255, 0.76); font-size: 10px; }
+.approval-comment-form { display: flex; align-items: center; gap: 6px; }
+.approval-comment-form .form-input { flex: 1 1 auto; min-width: 0; padding: 6px 9px !important; font-size: 11.5px !important; }
+
+/* Dark theme overrides for the new components */
+html[data-theme="dark"] .notif-panel {
+  background-color: rgba(8, 17, 32, 0.96) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)) !important;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+html[data-theme="dark"] .notif-item:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); }
+html[data-theme="dark"] .login-card {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02)), linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.42)) !important;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+html[data-theme="dark"] .login-overlay { background: rgba(0, 0, 0, 0.68); }

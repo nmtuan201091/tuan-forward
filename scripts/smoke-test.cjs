@@ -371,6 +371,21 @@ data.rateCardTemplates.forEach((r) => {
   assert.ok(glass.includes(needle), `dark theme style missing: ${needle}`);
 });
 
+// Phase 1.17: notification center, approval 2 cấp/rút/comment, hash routing, persistence/settings, login mô phỏng
+["btnNotifications", "notifPanel", "notifBadge", "btnMarkAllNotifs", "btnSettings", "btnLogout", "loginOverlay", "loginUserSelect", "btnLoginSubmit"].forEach((needle) => {
+  assert.ok(index.includes(needle), `index missing phase 1.17 hook: ${needle}`);
+});
+const ship201 = data.coreShipments.find((x) => x.id === "SHP-261201");
+assert.ok(ship201 && Array.isArray(ship201.approvals) && ship201.approvals.some((a) => a.id === "ap-201-2" && a.type === "Duyệt thanh toán" && a.status === "pending" && a.requiredLevels === 2), "sample 2-level payment approval missing");
+const ship204 = data.coreShipments.find((x) => x.id === "SHP-261204");
+assert.ok(ship204 && ship204.approvals[0].comments && ship204.approvals[0].comments.length >= 1, "sample approval comment missing");
+["buildAppHash", "syncHashToLocation", "parseAppHash", "applyHashStateFromLocation", "openCoreShipmentTab", "approvalReqLevels", "approvalStatusInfo", "buildNotifications", "updateNotificationUI", "initNotificationUI", "handleNotificationClick", "snapshotAppState", "applyAppSnapshot", "persistAppState", "resetDemoState", "openSettingsModal", "initSettingsUI", "exportAppState", "importAppStateFile", "logoutSimulated", "loginSimulated", "initLoginUI", "confirmAction"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `phase 1.17 code missing: ${needle}`);
+});
+[".notif-panel", ".notif-item", ".login-overlay", ".login-card", ".settings-section", ".approval-comments", ".approval-comment-form"].forEach((needle) => {
+  assert.ok(glass.includes(needle), `phase 1.17 style missing: ${needle}`);
+});
+
 console.log("PASS: dashboard render, queue rows, data, theme link, phase 1.2 copy/labels");
 console.log("PASS: phase 1.3 document intake data/structure (3 mails, 5 attachments)");
 console.log("PASS: phase 1.4 vessel tracking samples/structure (5 voyages)");
@@ -384,5 +399,6 @@ console.log("PASS: phase 1.12 RBAC (admin wildcard, staff limited, auth users/pe
 console.log("PASS: phase 1.13 auto doc numbers, print docs, CSV export, audit history hooks");
 console.log("PASS: phase 1.14 CSV import/template, rate card quote suggestion, history CSV");
 console.log("PASS: phase 1.15 theme switch (light/dark/system), dark tokens + chart tokens");
+console.log("PASS: phase 1.17 notifications, approval 2 cấp/rút/comment, hash routing, persistence/settings, login");
 console.log("shipments:", data.shipments.length);
 console.log("dashboard html length:", html.length);

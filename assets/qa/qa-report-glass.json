@@ -6,8 +6,8 @@
     "390": {
       "overflow": {
         "dashboard": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -24,11 +24,6 @@
               "cls": "TR",
               "right": 954,
               "w": 940
-            },
-            {
-              "cls": "TH",
-              "right": 392,
-              "w": 147
             },
             {
               "cls": "TH",
@@ -49,6 +44,11 @@
               "cls": "TH",
               "right": 954,
               "w": 96
+            },
+            {
+              "cls": "TBODY",
+              "right": 954,
+              "w": 940
             }
           ],
           "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
@@ -56,13 +56,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dashboard-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 3326
           }
         },
         "shipments": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -107,17 +107,17 @@
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17136,
+          "htmlLength": 17145,
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-shipments-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 2416
           }
         },
         "docs": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -166,13 +166,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-docs-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 6002
           }
         },
         "audit": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -221,13 +221,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-audit-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 1430
           }
         },
         "carriers": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -276,13 +276,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-carriers-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 1438
           }
         },
         "contacts": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -331,13 +331,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-contacts-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 3020
           }
         },
         "vision": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -386,13 +386,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-vision-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 2177
           }
         },
         "workflows": {
-          "docScrollWidth": 390,
-          "innerWidth": 390,
+          "docScrollWidth": 391,
+          "innerWidth": 391,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -441,7 +441,7 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-workflows-390.png",
           "size": {
-            "width": 390,
+            "width": 391,
             "height": 2407
           }
         }
@@ -511,7 +511,7 @@
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17136,
+          "htmlLength": 17145,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-shipments-1280.png",
           "size": {
@@ -669,7 +669,7 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17136,
+          "htmlLength": 17145,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-shipments-1440.png",
           "size": {

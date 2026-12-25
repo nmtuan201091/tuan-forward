@@ -13,17 +13,17 @@ Bản `baseline/` giữ nguyên (không sửa). Chưa commit/push.
 | `node scripts/smoke-test.cjs` | PASS — render dashboard, 9 shipments, nhãn copy/label, theme link |
 | `node scripts/visual-qa.cjs --tag after` | 7 màn × 1440/1280/390, `issues: none`, không tràn ngang document (theme ERP trung tính trước Phase 1.6) |
 | `node scripts/visual-qa.cjs --tag brutal` | 7 màn × 1440/1280/390 dưới theme brutalism, `issues: none`, không tràn ngang |
-| `node scripts/e2e-test.cjs` | PASS **36/36** checks (desktop 1440, 1280, mobile 390; gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cảnh báo cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + nhập CSV/rate card/lịch sử + **theme Sáng/Tối/Hệ thống** + danh bạ) |
+| `node scripts/e2e-test.cjs` | PASS **42/42** checks (desktop 1440, 1280, mobile 390; gồm 36 kịch bản trước + 6 kịch bản Phase 1.17: notifications, approvals 2 cấp/comment/rút, hash deep-links, settings export/import, persistence/reset, login/logout) |
 | `node scripts/qa-states.cjs` | Chụp 13 ảnh trạng thái theme ERP (`after-*`) |
 | `node scripts/qa-states.cjs --tag brutal` | Chụp 15 ảnh trạng thái theme brutalism (`brutal-*`, thêm allocation + allocation LCL) |
 | `node scripts/brutal-audit.cjs` | **PASS 10/10 states** — audit computed style theo checklist skill `brutalism` |
 | `node scripts/visual-qa.cjs --tag glass` | 8 màn × 1440/1280/390 dưới theme Sáng hiện tại, `issues: none`, không tràn ngang; chạy thêm `--theme dark` (theme Tối) cũng `issues: none`, 24 ảnh Tối `glass-dark-*` |
-| `node scripts/qa-states.cjs --tag glass` | Chụp 24 ảnh trạng thái (`glass-*`, gồm allocation + allocation LCL + cargo calc + shipments + permission matrix + quote print + quote ratecard + 4 ảnh dark-ui) |
+| `node scripts/qa-states.cjs --tag glass` | Chụp 28 ảnh trạng thái (`glass-*`, gồm 24 ảnh trước + 4 ảnh Phase 1.17: notifications, settings, ship-tasks, login) |
 | `node scripts/glass-audit.cjs` | **PASS 11/11 states** theme Sáng + **PASS 11/11** theme Tối (`--theme dark`) — audit computed style theo checklist skill `glassmorphism` |
 
 Ảnh so sánh: `assets/qa/before-<view>-<width>.png` và
 `assets/qa/after-<view>-<width>.png` cho 7 màn × 3 độ rộng (màn contacts chưa có ảnh before vì thêm mới).
-Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 20 ảnh trạng thái Sáng + 4 ảnh trạng thái Tối `glass-dark-ui-*` + 24 ảnh view Tối `glass-dark-*` → tổng **69 ảnh `glass-*`** unique (3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
+Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 24 ảnh trạng thái Sáng (20 trước + 4 ảnh Phase 1.17) + 4 ảnh trạng thái Tối `glass-dark-ui-*` + 24 ảnh view Tối `glass-dark-*` → tổng **73 ảnh `glass-*`** unique (3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
 `brutal-*` (Phase 1.6–1.7) và `after-*` (theme ERP trung tính trước Phase 1.6) giữ lại làm lịch sử.
 Ảnh trạng thái: `assets/qa/after-docs-analyzed-1440.png`,
 `after-doc-intake-1440.png` (upload + hộp thư),
@@ -478,15 +478,15 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 
 | Màn | Số phần tử chữ | Dưới 3:1 | Dưới AA (4.5:1) | Thấp nhất |
 |---|---|---|---|---|
-| dashboard | 191 | **0** | 1 | 4.42:1 |
-| shipments | 222 | **0** | 14 (nhãn 11–12px trong bảng) | 4.03:1 |
-| docs | 310 | **0** | 18 (4.36–4.49, nhãn 10–11px) | 4.36:1 |
-| audit | 94 | **0** | 1 | 4.42:1 |
-| carriers | 155 | **0** | 1 | 4.42:1 |
-| contacts | 263 | **0** | 1 | 4.42:1 |
-| vision | 109 | **0** | 1 | 4.42:1 |
-| workflows | 175 | **0** | 2 | 4.42:1 |
-| **Tổng** | **1.519** | **0** | **39** (đều ≥4.03:1) | — |
+| dashboard | 194 | **0** | 1 | 4.40:1 |
+| shipments | 225 | **0** | 13 (nhãn 11–12px trong bảng) | 4.03:1 |
+| docs | 313 | **0** | 18 (4.36–4.49, nhãn 10–11px) | 4.36:1 |
+| audit | 97 | **0** | 1 | 4.40:1 |
+| carriers | 158 | **0** | 1 | 4.40:1 |
+| contacts | 266 | **0** | 1 | 4.40:1 |
+| vision | 112 | **0** | 1 | 4.40:1 |
+| workflows | 178 | **0** | 2 | 4.40:1 |
+| **Tổng** | **1.543** | **0** | **38** (đều ≥4.03:1) | — |
 
 - [x] `node scripts/smoke-test.cjs` PASS; `node scripts/glass-audit.cjs` **11/11**; `node scripts/e2e-test.cjs` **33/33**; `node scripts/visual-qa.cjs --tag glass` `issues: none`; `node scripts/qa-states.cjs --tag glass` 19 ảnh trạng thái (40 ảnh `glass-*`).
 - [x] Kiểm tra ảnh `glass-dashboard-1440.png`, `glass-cargo-calc-1440.png` sau chỉnh: chữ trắng rõ hơn, nút primary/tab/tiêu đề bảng không còn bị chìm; nền kính xanh đậm hơn nhẹ, vẫn giữ tông xanh dương nhạt ở nền/blob.
@@ -722,3 +722,34 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Ảnh dark dùng chung `assets/qa/`; scripts QA hỗ trợ `--theme dark` nhưng chưa tự chạy cả 2 theme trong một lệnh; contrast-audit có fallback sampling cho heading dài (đã kiểm lại không đổi kết quả Sáng).
 - [ ] Phiếu in luôn nền trắng ở cả 2 theme (không có bản in nền tối); modal in trong theme Tối vẫn dùng modal glass tối.
 - [ ] Chưa test Firefox/Safari/Edge thật; mới test Chromium headless; chưa test `color-scheme` native select trên từng OS.
+
+
+## 20. Phase 1.17 — Trải nghiệm vận hành & nền tảng (25/12/2026)
+
+### 20.1. Yêu cầu & triển khai
+
+- Yêu cầu người dùng: “Phase 1.17 — Trải nghiệm vận hành & nền tảng” (Phase 1.16 mới dựng khung sơ bộ, đã revert để code/test sạch và được gác lại).
+- **Trung tâm thông báo:** `#btnNotifications` (chuông, `aria-expanded`, aria-label “Thông báo — N chưa đọc”), badge `#notifBadge`; panel `#notifPanel[role=dialog]` fixed dưới topbar (`openNotificationPanel` tính top theo topbar), nền gần đục đọc rõ + dark override; `#notifSummary`, `#notifList`, `#btnMarkAllNotifs`; mục `.notif-item` có badge loại, dot chưa đọc, tiêu đề, chi tiết; click → `handleNotificationClick` (đánh dấu đã đọc vào `state.notifReadIds`, đóng panel, `openCoreShipmentTab(shipId, tab)` hoặc `switchView("docs")` + cuộn `#cutOffCard`); `buildNotifications` suy từ approval pending, hóa đơn đã phát hành còn nợ, cut-off alerts theo mảng; badge cập nhật ở cuối `renderView`; Esc/click ngoài đóng.
+- **Duyệt nâng cao:** `approvalReqLevels` (2 cấp cho “Duyệt thanh toán”, còn lại 1), `approvalDoneLevels`, `approvalStatusInfo`; UI tab Công việc & duyệt: badge “Chờ duyệt cấp 1/2”, “Chờ duyệt cấp 2/2”, “Đã duyệt”, “Từ chối”, “Đã rút”; nút “Duyệt cấp x/y”, “Từ chối”, “Rút yêu cầu” (người gửi hoặc Quản trị); khối `.approval-comments` hiển thị bình luận (tên + badge vai trò + thời gian thực + nội dung), ô `.approval-comment-input` + nút `.approval-comment-btn`/Enter; handler duyệt cấp 1 giữ pending + ghi `levelLogs`, cấp 2 mới hoàn tất + side-effect quote/customs; rút → `withdrawn`; comment ghi lịch sử “Bình luận yêu cầu duyệt”; tạo approval mới tự set `requiredLevels/approvedLevel/comments`. Seed: `ap-201-2` (Duyệt thanh toán 2 cấp, pending) SHP-261201; comment mẫu `ap-204-1`.
+- **Hash deep-link:** `buildAppHash` `#/<view>/<ship>/<tab>?ops=&stage=&q=&group=`; `syncHashToLocation` (history.replaceState cuối `renderView`); `parseAppHash`/`applyHashStateFromLocation`; listener `hashchange`; `openCoreShipmentTab`; hỗ trợ view, lô, tab, ops, lọc chặng + tìm kiếm lô, lọc nhóm + tìm kiếm liên hệ; hash lạ bị bỏ qua, không trắng app.
+- **Persistence/backup/settings:** `logiai-prefs-v1` + `logiai-state-v1` (mặc định tắt); `snapshotAppState` (lô hàng, audit log, liên hệ, phân bổ, counters, cut-off/compliance sets, DN audit/approved, notif đã đọc, queue `DATA.shipments`, workflow active); `applyAppSnapshot` (validate version 1, bỏ qua thiếu mảng, khôi phục Set, counters); `persistAppState` (cuối `renderView`), `loadPreferencesAndSavedState` (init); `exportAppState` (blob `logiai-backup-*.json`), `importAppStateFile` (validate, refresh UI), `resetDemoState` (từ `INITIAL_DATA_SNAPSHOT`, reset DATA/state/counters/UI, đóng modal, giữ theme), confirm trước reset; modal Cài đặt mở từ link `#btnSettings` trong hộp người dùng (sidebar): checkbox `#prefPersistState`, `#btnExportState`, `#importStateInput`, `#btnResetDemoState`; hiển thị Ngôn ngữ Tiếng Việt (VI), ngày dd/mm/yyyy, tiền VND, múi giờ Asia/Ho_Chi_Minh (GMT+7) — cố định.
+- **Đăng nhập/đăng xuất mô phỏng:** `#btnLogout` trong hộp người dùng → `state.loggedIn=false`, overlay `#loginOverlay` hiện, `#loginUserSelect` + `#btnLoginSubmit`; `loginSimulated` đặt `currentUserId`, ẩn overlay, cập nhật select sidebar/badge vai trò, render lại; phiên RAM, F5 về Quản trị; nút đổi “Đăng xuất”/“Đăng nhập”.
+- **Kiểm thử:** smoke PASS (data/hook/helper/CSS); E2E **42/42 PASS**, thêm 6 kịch bản:
+  1. Notifications: mặc định badge ≥1 + panel ẩn; mở panel ≥4 mục, mục đầu “Duyệt thanh toán…SHP-261201”; click → sang lô SHP-261201 tab Công việc & duyệt, hash `#/shipments/SHP-261201/tasks`, badge giảm 1; mở lại + Đọc tất cả → badge ẩn, summary “0 chưa đọc”, tất cả `.is-read`; Esc đóng.
+  2. Approvals: `ap-201-2` “Chờ duyệt cấp 1/2” + nút “Duyệt cấp 1/2” → cấp 1 vẫn “Chờ duyệt cấp 2/2” + nút “Duyệt cấp 2/2”; thêm comment → hiện tên/nội dung; duyệt cấp 2 → “Đã duyệt”, 0 nút, comment còn; lịch sử có “Duyệt cấp 1/2” + “Duyệt yêu cầu”; SHP-261204 rút yêu cầu → “Đã rút”, actor Trần Minh Quân, comment mẫu còn.
+  3. Hash deep-links: mở `#/shipments/SHP-261211/quote` chọn đúng lô/tab; hashchange `#/shipments/SHP-261204/tasks` đổi đúng; `#/docs?ops=ops-import` đổi mảng + view; `#/contacts?q=Maersk` lọc đúng; `#/contacts?group=internal` xoá search + lọc nhóm; hash lạ không làm trắng app.
+  4. Settings export/import: mở Cài đặt thấy thông tin định dạng; xuất JSON (>500 ký tự, `"version": 1`); thêm task “Việc cần bỏ khi import”; nhập lại JSON xuất → task biến mất, task seed còn.
+  5. Persistence + reset: bật tự lưu → có `logiai-state-v1` + prefs true; thêm task “Việc lưu localStorage”; F5 với hash tasks → task còn; tắt tự lưu → mất state key; Khôi phục dữ liệu mẫu → confirm → về dashboard, 5 lô, 17 liên hệ, hash `#/dashboard`, không còn saved key.
+  6. Login/logout: bấm Đăng xuất → overlay hiện, ≥3 tài khoản, nhãn nút “Đăng nhập”; đăng nhập Nhân viên → ẩn overlay, badge “Nhân viên”, select sidebar đúng; đăng xuất + đăng nhập Quản trị → badge “Quản trị”.
+- `glass-audit` **11/11** cả 2 theme; visual QA 8 màn × 3 viewport × 2 theme `issues: none`; contrast theme Sáng 0 dưới 3:1 / **38/1.543** nhãn nhỏ dưới AA (≥4.03:1), theme Tối **0 dưới AA** (thấp nhất 5.63:1, 0 dưới 3:1); `qa-states` thêm `glass-notifications-1440.png`, `glass-settings-1440.png`, `glass-ship-tasks-1440.png`, `glass-login-1440.png` → 28 ảnh trạng thái, tổng **73 ảnh `glass-*`**.
+
+### 20.2. Giới hạn / lưu ý
+
+- [ ] Đăng nhập/đăng xuất mô phỏng, phiên RAM; F5 quay lại Quản trị; không phải auth/backend thật.
+- [ ] Deep-link dùng `history.replaceState`; nút Back/Forward của trình duyệt không duyệt lịch sử view trong app (F5/share link/hashchange hoạt động).
+- [ ] localStorage không lưu tệp đã upload (File/Blob), trạng thái claim/vision, trạng thái chạy workflow; không đồng bộ giữa các máy — dùng Xuất/Nhập JSON để chuyển (kèm giới hạn trên).
+- [ ] Màn Cài đặt chỉ hiển thị ngôn ngữ/định dạng ngày/tiền tệ/múi giờ cố định; chưa đổi được.
+- [ ] Thông báo tính lại từ dữ liệu hiện tại, không lưu lịch sử; trạng thái đã đọc lưu Set RAM (chỉ đi kèm snapshot nếu bật tự lưu & xuất JSON).
+- [ ] Duyệt 2 cấp chỉ áp dụng loại “Duyệt thanh toán”; các loại khác 1 cấp. Rút yêu cầu cho người gửi/Quản trị; không có duyệt ủy quyền/chuyển cấp.
+- [ ] Phase 1.16 (nối hồ sơ lô: tab Tài liệu, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, confirm xoá/xoá mềm/hoàn tác, dirty-guard, validate chéo, xác nhận rate card) **chưa làm**.
+- [ ] Chưa test Firefox/Safari/Edge thật + screen reader; dark contrast/screenshot vẫn cần truyền `--theme dark`.

@@ -480,3 +480,16 @@ Card tự chọn lô đầu tiên đã có phân bổ trong mảng vận hành �
 4. **In báo giá / hóa đơn** (tab Báo giá/Hóa đơn → “In / Lưu PDF”) luôn hiện phiếu **nền trắng chữ navy** ở cả hai giao diện — kể cả khi đang dùng giao diện Tối.
 5. **Kiểm thử nhanh cho dev:** `node scripts/glass-audit.cjs --theme dark`, `node scripts/visual-qa.cjs --tag glass --theme dark`, `node scripts/contrast-audit.cjs --theme dark`, `node scripts/qa-states.cjs --tag glass` (tạo thêm 4 ảnh `glass-dark-ui-*`). E2E hiện có 36 kịch bản (gồm 1 kịch bản theme).
 6. **Lưu ý:** “Theo hệ thống” chỉ theo cài đặt sáng/tối của OS, không theo giờ; giao diện Tối không đồng bộ giữa các máy; ảnh QA dark dùng chung thư mục `assets/qa/`.
+
+
+## Thao tác nhanh Phase 1.17 — Trải nghiệm vận hành & nền tảng
+
+1. **Trung tâm thông báo:** bấm nút **chuông** trên topbar (có badge số chưa đọc). Panel liệt kê yêu cầu duyệt đang chờ (mục “Duyệt 2 cấp” cho thanh toán), công nợ hóa đơn chưa thu, cảnh báo cut-off. Bấm một thông báo → đánh dấu đã đọc và mở thẳng lô + tab (Công việc & duyệt / Hóa đơn) hoặc màn Chứng từ → Cut-off. Nút **“Đọc tất cả”** để đánh dấu toàn bộ; Esc/click ngoài để đóng.
+2. **Duyệt 2 cấp / bình luận / rút yêu cầu:** mở hồ sơ lô → tab **Công việc & duyệt** → mục “Yêu cầu duyệt”. Với yêu cầu “Duyệt thanh toán”: Quản trị bấm **“Duyệt cấp 1/2”** (vẫn chờ, badge “Chờ duyệt cấp 2/2”) rồi **“Duyệt cấp 2/2”** để hoàn tất; **Từ chối** ở bất kỳ cấp nào sẽ kết thúc. Người gửi hoặc Quản trị có nút **“Rút yêu cầu”** (trạng thái “Đã rút”). Mọi người dùng đã đăng nhập có thể viết **bình luận** vào ô dưới mỗi yêu cầu rồi bấm **Gửi** (hoặc Enter).
+3. **Liên kết chia sẻ (deep-link):** địa chỉ URL tự cập nhật dạng `#/shipments/SHP-261201/tasks?ops=...&stage=...&q=...` hay `#/contacts?q=Maersk`; copy URL gửi người khác hoặc F5 để mở đúng màn/lô/tab/bộ lọc. Có thể sửa hash tay (vd `#/docs?ops=ops-import`, `#/contacts?group=internal`).
+4. **Cài đặt & dữ liệu:** bấm **“Cài đặt”** trong hộp người dùng (sidebar):
+   - **Tự lưu dữ liệu demo vào localStorage**: bật để F5 không mất hồ sơ lô, liên hệ, phân bổ, lịch sử, trạng thái duyệt… (không lưu tệp upload/claim; mặc định tắt).
+   - **Xuất JSON sao lưu** → tải `logiai-backup-*.json`; **Nhập JSON sao lưu** → chọn tệp để khôi phục; **Khôi phục dữ liệu mẫu** → xác nhận để reset toàn bộ về 5 lô / 17 liên hệ ban đầu (giữ giao diện đang chọn).
+   - Xem thông tin Ngôn ngữ (Tiếng Việt), định dạng ngày dd/mm/yyyy, tiền VND, múi giờ GMT+7 (cố định trong demo).
+5. **Đăng nhập/đăng xuất mô phỏng:** bấm **“Đăng xuất”** trong hộp người dùng → màn chọn tài khoản hiện lên; chọn người dùng rồi bấm **“Đăng nhập”** để vào lại (đổi vai trò hiển thị trên topbar/sidebar). F5 quay về Quản trị; vẫn có thể đổi vai trò nhanh bằng ô chọn người dùng.
+6. **Lưu ý:** hash dùng replaceState nên nút Back của trình duyệt không duyệt lịch sử view trong app; dữ liệu lưu localStorage chỉ trên trình duyệt/máy đó, không tự đồng bộ sang máy khác (dùng Xuất/Nhập JSON).

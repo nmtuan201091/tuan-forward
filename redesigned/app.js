@@ -4,6 +4,8 @@
 
 (function () {
   const DATA = window.LOGI_DATA;
+  // Phase 1.17 — pristine snapshot for “Khôi phục dữ liệu mẫu”
+  const INITIAL_DATA_SNAPSHOT = JSON.parse(JSON.stringify(DATA));
 
   const state = {
     currentView: "dashboard",
@@ -43,6 +45,11 @@
     coreAuditLog: JSON.parse(JSON.stringify(DATA.coreAuditLog || [])),
     nextAuditId: 1,
     nextDocSeq: 101,
+    notifReadIds: new Set(),
+    loggedIn: true,
+    nextApprovalCommentId: 1,
+    prefs: { persistState: false },
+    applyingSnapshot: false,
     vesselTrackQuery: "",
     vesselTrackResult: null,
     vesselTrackMode: "mock",
@@ -184,6 +191,646 @@
     const infoBtn = $("#btnAuthInfo");
     if (infoBtn) infoBtn.addEventListener("click", openPermissionInfo);
     updateAuthUI();
+  }
+
+  // ==========================================================================
+  // Phase 1.17 — Trải nghiệm vận hành & nền tảng
+  // Hash deep-link · Notification center · Approval 2 cấp/rút/comment
+  // Persistence local · Backup JSON · Settings · Login mô phỏng
+  // ==========================================================================
+  const PREFS_KEY = "logiai-prefs-v1";
+  const SAVED_STATE_KEY = "logiai-state-v1";
+  const APP_VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts", "vision", "workflows"];
+  const SHIP_TABS = ["overview", "booking", "quote", "customs", "invoice", "tasks", "history"];
+
+  // ---------- Hash routing ----------
+  function buildAppHash() {
+    let base = "#/" + (APP_VIEWS.includes(state.currentView) ? state.currentView : "dashboard");
+    const params = new URLSearchParams();
+    if (state.currentOpsId && DATA.operations && DATA.operations[0] && state.currentOpsId !== DATA.operations[0].id) params.set("ops", state.currentOpsId);
+    if (state.currentView === "shipments") {
+      const sel = getSelectedCoreShipment();
+      if (sel) base += "/" + encodeURIComponent(sel.id);
+      if (SHIP_TABS.includes(state.shipTab) && state.shipTab !== "overview") base += "/" + encodeURIComponent(state.shipTab);
+      if (state.shipStageFilter && state.shipStageFilter !== "all") params.set("stage", state.shipStageFilter);
+      if (state.shipSearch) params.set("q", state.shipSearch);
+    } else if (state.currentView === "contacts") {
+      if (state.contactFilter && state.contactFilter !== "all") params.set("group", state.contactFilter);
+      if (state.contactSearch) params.set("q", state.contactSearch);
+    }
+    const qs = params.toString();
+    return base + (qs ? "?" + qs : "");
+  }
+
+  function syncHashToLocation() {
+    try {
+      const next = buildAppHash();
+      if (window.location.hash !== next) window.history.replaceState(null, "", next);
+    } catch (err) {}
+  }
+
+  function parseAppHash() {
+    try {
+      const raw = String(window.location.hash || "").replace(/^#\/?/, "");
+      if (!raw) return null;
+      const [pathPart, queryPart] = raw.split("?");
+      const segs = pathPart.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+      const view = segs[0];
+      if (!APP_VIEWS.includes(view)) return null;
+      const params = new URLSearchParams(queryPart || "");
+      return { view, ship: segs[1] || null, tab: segs[2] || null, ops: params.get("ops"), stage: params.get("stage"), q: params.get("q"), group: params.get("group") };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function applyHashStateFromLocation() {
+    const h = parseAppHash();
+    if (!h) return false;
+    state.currentView = h.view;
+    if (h.ops && (DATA.operations || []).some((o) => o.id === h.ops)) {
+      state.currentOpsId = h.ops;
+      state.allocationShipmentId = null;
+    }
+    if (h.view === "shipments") {
+      if (h.ship) {
+        const ship = (state.coreShipments || []).find((x) => x.id === h.ship);
+        if (ship) state.selectedShipId = ship.id;
+      }
+      state.shipTab = SHIP_TABS.includes(h.tab) ? h.tab : "overview";
+      state.shipStageFilter = h.stage || "all";
+      state.shipSearch = h.q || "";
+    } else if (h.view === "contacts") {
+      state.contactFilter = h.group || "all";
+      state.contactSearch = h.q || "";
+    }
+    const opsSel = $("#opsSelect");
+    if (opsSel) opsSel.value = state.currentOpsId;
+    $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === h.view));
+    return true;
+  }
+
+  function openCoreShipmentTab(shipId, tab) {
+    const ship = (state.coreShipments || []).find((x) => x.id === shipId);
+    if (!ship) return;
+    state.currentView = "shipments";
+    state.currentOpsId = ship.opsId;
+    const opsSel = $("#opsSelect");
+    if (opsSel) opsSel.value = ship.opsId;
+    state.selectedShipId = ship.id;
+    state.shipTab = SHIP_TABS.includes(tab) ? tab : "overview";
+    $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "shipments"));
+    setSidebarOpen(false);
+    updateTopbarBadge();
+    renderView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => {
+      const d = $("#shipDetailCard");
+      if (d && d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 100);
+  }
+
+  // ---------- Approval helpers (2 cấp / rút / comment) ----------
+  function approvalReqLevels(ap) {
+    return Math.max(1, Number(ap && ap.requiredLevels) || (ap && ap.type === "Duyệt thanh toán" ? 2 : 1));
+  }
+
+  function approvalDoneLevels(ap) {
+    return Math.max(0, Number(ap && ap.approvedLevel) || 0);
+  }
+
+  function approvalStatusInfo(ap) {
+    if (ap.status === "approved") return { label: "Đã duyệt", tone: "badge-success" };
+    if (ap.status === "rejected") return { label: "Từ chối", tone: "badge-danger" };
+    if (ap.status === "withdrawn") return { label: "Đã rút", tone: "badge-neutral" };
+    const req = approvalReqLevels(ap);
+    const done = approvalDoneLevels(ap);
+    if (req > 1) {
+      return { label: done > 0 ? `Chờ duyệt cấp ${Math.min(done + 1, req)}/${req}` : `Chờ duyệt cấp 1/${req}`, tone: "badge-warning" };
+    }
+    return { label: "Chờ duyệt", tone: "badge-warning" };
+  }
+
+  // ---------- Notification center ----------
+  function buildNotifications() {
+    const list = [];
+    (state.coreShipments || []).forEach((ship) => {
+      (ship.approvals || []).forEach((ap) => {
+        if (ap.status === "pending") {
+          const info = approvalStatusInfo(ap);
+          list.push({
+            id: "ap:" + ship.id + ":" + ap.id,
+            type: "approval",
+            tag: approvalReqLevels(ap) > 1 ? "Duyệt 2 cấp" : "Duyệt",
+            tone: "warning",
+            title: ap.title,
+            detail: `${ship.id} • ${ship.customer} • ${info.label}`,
+            shipId: ship.id,
+            tab: "tasks"
+          });
+        }
+      });
+      const inv = ship.invoice || {};
+      const amount = Number(inv.amount) || 0;
+      const paid = Number(inv.paidAmount) || 0;
+      if (inv.invoiceNo && amount > paid) {
+        list.push({
+          id: "inv:" + ship.id,
+          type: "invoice",
+          tag: "Công nợ",
+          tone: "info",
+          title: `Còn thu ${fmtVnd(amount - paid)} — ${inv.invoiceNo}`,
+          detail: `${ship.id} • ${ship.customer}${inv.dueDate ? " • hạn " + inv.dueDate : ""}`,
+          shipId: ship.id,
+          tab: "invoice"
+        });
+      }
+    });
+    try {
+      computeCutOffRows().forEach((row) => {
+        if (row.alerts && row.alerts.length) {
+          const danger = row.alerts.some((a) => a.type === "danger");
+          list.push({
+            id: "cut:" + row.entry.id,
+            type: "cutoff",
+            tag: "Cut-off",
+            tone: danger ? "danger" : "warning",
+            title: `Cut-off ${row.entry.shipmentId}`,
+            detail: row.alerts[0].text,
+            scrollCard: "cutOffCard"
+          });
+        }
+      });
+    } catch (err) {}
+    return list;
+  }
+
+  function updateNotificationUI() {
+    const btn = $("#btnNotifications");
+    const badge = $("#notifBadge");
+    if (!btn || !badge) return;
+    const items = buildNotifications();
+    const unread = items.filter((n) => !state.notifReadIds.has(n.id)).length;
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.hidden = unread === 0;
+    btn.setAttribute("aria-label", `Thông báo — ${unread} chưa đọc`);
+    btn.title = `Trung tâm thông báo — ${unread} chưa đọc`;
+  }
+
+  function renderNotificationPanel() {
+    const listEl = $("#notifList");
+    if (!listEl) return;
+    const items = buildNotifications();
+    const unread = items.filter((n) => !state.notifReadIds.has(n.id)).length;
+    const summary = $("#notifSummary");
+    if (summary) summary.textContent = `${unread} chưa đọc / ${items.length} thông báo`;
+    const markAll = $("#btnMarkAllNotifs");
+    if (markAll) markAll.disabled = unread === 0;
+    listEl.innerHTML = items.length
+      ? items.map((n) => {
+          const read = state.notifReadIds.has(n.id);
+          const badgeCls = n.tone === "danger" ? "badge-danger" : n.tone === "warning" ? "badge-warning" : "badge-info";
+          return `<button class="notif-item ${read ? "is-read" : ""}" type="button" data-notif-id="${escapeHtml(n.id)}">
+            <span class="notif-item-top"><span class="badge ${badgeCls}">${escapeHtml(n.tag)}</span>${read ? "" : '<span class="notif-dot" aria-label="Chưa đọc"></span>'}<strong>${escapeHtml(n.title)}</strong></span>
+            <span class="cell-sub">${escapeHtml(n.detail)}</span>
+          </button>`;
+        }).join("")
+      : '<div class="upload-empty">Không có thông báo nào.</div>';
+    $$(".notif-item").forEach((btn) => btn.addEventListener("click", () => handleNotificationClick(btn.dataset.notifId)));
+  }
+
+  function openNotificationPanel() {
+    const panel = $("#notifPanel");
+    const btn = $("#btnNotifications");
+    if (!panel || !btn) return;
+    renderNotificationPanel();
+    panel.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const topbar = document.querySelector(".topbar");
+    if (topbar) panel.style.top = Math.round(topbar.getBoundingClientRect().bottom + 8) + "px";
+  }
+
+  function closeNotificationPanel() {
+    const panel = $("#notifPanel");
+    const btn = $("#btnNotifications");
+    if (panel) panel.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function handleNotificationClick(id) {
+    const item = buildNotifications().find((n) => n.id === id);
+    if (!item) return;
+    state.notifReadIds.add(id);
+    closeNotificationPanel();
+    updateNotificationUI();
+    if (item.shipId) {
+      openCoreShipmentTab(item.shipId, item.tab || "overview");
+    } else if (item.scrollCard) {
+      switchView("docs");
+      setTimeout(() => {
+        const el = document.getElementById(item.scrollCard);
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
+    }
+  }
+
+  function initNotificationUI() {
+    const btn = $("#btnNotifications");
+    const panel = $("#notifPanel");
+    if (btn && panel) {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (panel.hidden) openNotificationPanel(); else closeNotificationPanel();
+      });
+      const markAll = $("#btnMarkAllNotifs");
+      if (markAll) markAll.addEventListener("click", () => {
+        buildNotifications().forEach((n) => state.notifReadIds.add(n.id));
+        renderNotificationPanel();
+        updateNotificationUI();
+        showToast("Đã đánh dấu tất cả thông báo là đã đọc.", "success");
+      });
+      document.addEventListener("click", (e) => {
+        if (!panel.hidden && !e.target.closest("#notifPanel") && !e.target.closest("#btnNotifications")) closeNotificationPanel();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !panel.hidden) closeNotificationPanel();
+      });
+    }
+    updateNotificationUI();
+  }
+
+  // ---------- Persistence, backup JSON, settings, reset ----------
+  function readPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      const obj = raw ? JSON.parse(raw) : null;
+      return { persistState: !!(obj && obj.persistState) };
+    } catch (err) {
+      return { persistState: false };
+    }
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ persistState: !!state.prefs.persistState }));
+    } catch (err) {}
+  }
+
+  function snapshotAppState() {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      currentOpsId: state.currentOpsId,
+      selectedShipId: state.selectedShipId,
+      shipTab: state.shipTab,
+      shipStageFilter: state.shipStageFilter,
+      shipSearch: state.shipSearch,
+      nextShipmentId: state.nextShipmentId,
+      nextCoreTaskId: state.nextCoreTaskId,
+      nextCoreApprovalId: state.nextCoreApprovalId,
+      nextPaymentId: state.nextPaymentId,
+      nextDocSeq: state.nextDocSeq,
+      nextAuditId: state.nextAuditId,
+      nextApprovalCommentId: state.nextApprovalCommentId,
+      currentUserId: state.currentUserId,
+      coreShipments: JSON.parse(JSON.stringify(state.coreShipments || [])),
+      coreAuditLog: JSON.parse(JSON.stringify(state.coreAuditLog || [])),
+      contacts: JSON.parse(JSON.stringify(state.contacts || [])),
+      nextContactId: state.nextContactId,
+      containerAllocations: JSON.parse(JSON.stringify(state.containerAllocations || [])),
+      nextContainerId: state.nextContainerId,
+      nextAllocId: state.nextAllocId,
+      cutOffCargoMarked: Array.from(state.cutOffCargoMarked || []),
+      cutOffDocsMarked: Array.from(state.cutOffDocsMarked || []),
+      complianceProfileId: state.complianceProfileId,
+      complianceChecked: Array.from(state.complianceChecked || []),
+      selectedDnId: state.selectedDnId,
+      auditedDnIds: Array.from(state.auditedDnIds || []),
+      approvedDnIds: Array.from(state.approvedDnIds || []),
+      notifReadIds: Array.from(state.notifReadIds || []),
+      allocationShipmentId: state.allocationShipmentId,
+      shipmentsQueue: JSON.parse(JSON.stringify(DATA.shipments || [])),
+      workflowsActive: (DATA.workflows || []).map((w) => ({ id: w.id, active: !!w.active }))
+    };
+  }
+
+  function applyAppSnapshot(snap) {
+    if (!snap || typeof snap !== "object" || Number(snap.version) !== 1) return false;
+    const isArr = Array.isArray;
+    if (!isArr(snap.coreShipments)) return false;
+    state.coreShipments = JSON.parse(JSON.stringify(snap.coreShipments));
+    state.coreAuditLog = isArr(snap.coreAuditLog) ? JSON.parse(JSON.stringify(snap.coreAuditLog)) : JSON.parse(JSON.stringify(DATA.coreAuditLog || []));
+    if (isArr(snap.contacts)) state.contacts = JSON.parse(JSON.stringify(snap.contacts));
+    if (isArr(snap.containerAllocations)) state.containerAllocations = JSON.parse(JSON.stringify(snap.containerAllocations));
+    if (isArr(snap.shipmentsQueue)) DATA.shipments = JSON.parse(JSON.stringify(snap.shipmentsQueue));
+    if (isArr(snap.workflowsActive)) {
+      (DATA.workflows || []).forEach((w) => {
+        const f = snap.workflowsActive.find((x) => x.id === w.id);
+        if (f) w.active = !!f.active;
+      });
+    }
+    if (snap.currentOpsId && (DATA.operations || []).some((o) => o.id === snap.currentOpsId)) state.currentOpsId = snap.currentOpsId;
+    if (snap.selectedShipId && state.coreShipments.some((s) => s.id === snap.selectedShipId)) state.selectedShipId = snap.selectedShipId;
+    else state.selectedShipId = state.coreShipments[0] ? state.coreShipments[0].id : null;
+    state.shipTab = SHIP_TABS.includes(snap.shipTab) ? snap.shipTab : "overview";
+    if (typeof snap.shipStageFilter === "string") state.shipStageFilter = snap.shipStageFilter;
+    if (typeof snap.shipSearch === "string") state.shipSearch = snap.shipSearch;
+    const nums = ["nextShipmentId", "nextCoreTaskId", "nextCoreApprovalId", "nextPaymentId", "nextDocSeq", "nextAuditId", "nextApprovalCommentId", "nextContactId", "nextContainerId", "nextAllocId"];
+    nums.forEach((k) => { if (Number.isFinite(Number(snap[k]))) state[k] = Number(snap[k]); });
+    if (snap.currentUserId && (DATA.authUsers || []).some((u) => u.id === snap.currentUserId)) state.currentUserId = snap.currentUserId;
+    state.cutOffCargoMarked = new Set(isArr(snap.cutOffCargoMarked) ? snap.cutOffCargoMarked : []);
+    state.cutOffDocsMarked = new Set(isArr(snap.cutOffDocsMarked) ? snap.cutOffDocsMarked : (DATA.cutOffDeadlines || []).filter((e) => e.docsUpdated).map((e) => e.id));
+    state.complianceProfileId = snap.complianceProfileId || "auto";
+    state.complianceChecked = new Set(isArr(snap.complianceChecked) ? snap.complianceChecked : []);
+    if (snap.selectedDnId && (DATA.debitNotes || []).some((d) => d.id === snap.selectedDnId)) state.selectedDnId = snap.selectedDnId;
+    state.auditedDnIds = new Set(isArr(snap.auditedDnIds) ? snap.auditedDnIds : ["DN-2026-095"]);
+    state.approvedDnIds = new Set(isArr(snap.approvedDnIds) ? snap.approvedDnIds : ["DN-2026-095"]);
+    state.notifReadIds = new Set(isArr(snap.notifReadIds) ? snap.notifReadIds : []);
+    state.allocationShipmentId = snap.allocationShipmentId || null;
+    return true;
+  }
+
+  function persistAppState() {
+    if (!state.prefs.persistState) return;
+    try {
+      localStorage.setItem(SAVED_STATE_KEY, JSON.stringify(snapshotAppState()));
+    } catch (err) {}
+  }
+
+  function loadPreferencesAndSavedState() {
+    state.prefs = readPrefs();
+    if (!state.prefs.persistState) return false;
+    try {
+      const raw = localStorage.getItem(SAVED_STATE_KEY);
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      const ok = applyAppSnapshot(snap);
+      if (ok) state.restoredFromStorage = true;
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function refreshAfterSnapshot() {
+    const opsSel = $("#opsSelect");
+    if (opsSel) opsSel.value = state.currentOpsId;
+    const authSel = $("#authUserSelect");
+    if (authSel) authSel.value = state.currentUserId;
+    updateTopbarBadge();
+    updateActiveAgentsCounter();
+    updateContactCount();
+    updateShipmentCount();
+    updateAuthUI();
+    renderView();
+  }
+
+  function exportAppState() {
+    const snapshot = snapshotAppState();
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    a.href = url;
+    a.download = `logiai-backup-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Đã xuất bản sao lưu dữ liệu demo ra tệp JSON (tải về máy).", "success");
+  }
+
+  async function importAppStateFile(file) {
+    if (!file) return;
+    if (!/\.json$/i.test(file.name || "")) {
+      showToast("Chỉ nhận tệp .json sao lưu.", "error");
+      return;
+    }
+    let snap;
+    try {
+      snap = JSON.parse(await file.text());
+    } catch (err) {
+      showToast("Tệp JSON không hợp lệ.", "error");
+      return;
+    }
+    if (!applyAppSnapshot(snap)) {
+      showToast("Tệp JSON không đúng định dạng sao lưu LogiAI (version 1).", "error");
+      return;
+    }
+    closeModal();
+    refreshAfterSnapshot();
+    persistAppState();
+    showToast(`Đã nhập bản sao lưu: ${state.coreShipments.length} lô hàng, ${state.contacts.length} liên hệ (lưu RAM).`, "success");
+  }
+
+  function setPersistState(on) {
+    state.prefs.persistState = !!on;
+    savePrefs();
+    if (state.prefs.persistState) {
+      persistAppState();
+      showToast("Đã bật tự lưu dữ liệu demo vào localStorage trên máy này.", "success");
+    } else {
+      try { localStorage.removeItem(SAVED_STATE_KEY); } catch (err) {}
+      showToast("Đã tắt tự lưu — dữ liệu chỉ còn trong RAM.", "info");
+    }
+  }
+
+  function resetDemoState() {
+    (state.uploadedDocs || []).forEach((d) => { if (d.url && URL.revokeObjectURL) URL.revokeObjectURL(d.url); });
+    Object.assign(DATA, JSON.parse(JSON.stringify(INITIAL_DATA_SNAPSHOT)));
+    state.currentView = "dashboard";
+    state.currentOpsId = DATA.operations[0].id;
+    state.currentUserId = "u-admin";
+    state.loggedIn = true;
+    state.selectedScenarioId = DATA.docCheckScenarios[0].id;
+    state.scenarioAnalyzed = false;
+    state.docRawOverride = null;
+    state.docRawLabel = null;
+    state.docRawDocId = null;
+    state.uploadedDocs = [];
+    state.nextUploadId = 1;
+    state.cargoCalc = Object.assign({ mode: DATA.cargoCalcOptions.defaultMode, volumeMode: "cbm", rateKg: DATA.cargoCalcOptions.defaultRateKg, rateCbm: DATA.cargoCalcOptions.defaultRateCbm }, DATA.cargoCalcSample);
+    state.complianceProfileId = "auto";
+    state.complianceChecked = new Set();
+    state.cutOffCargoMarked = new Set();
+    state.cutOffDocsMarked = new Set((DATA.cutOffDeadlines || []).filter((e) => e.docsUpdated).map((e) => e.id));
+    state.coreShipments = JSON.parse(JSON.stringify(DATA.coreShipments || []));
+    state.selectedShipId = state.coreShipments[0] ? state.coreShipments[0].id : null;
+    state.shipTab = "overview";
+    state.shipSearch = "";
+    state.shipStageFilter = "all";
+    state.nextShipmentId = 261231;
+    state.nextCoreTaskId = 1;
+    state.nextCoreApprovalId = 1;
+    state.nextPaymentId = 1;
+    state.coreAuditLog = JSON.parse(JSON.stringify(DATA.coreAuditLog || []));
+    state.nextAuditId = 1;
+    state.nextDocSeq = 101;
+    state.nextApprovalCommentId = 1;
+    state.contacts = (DATA.contacts || []).map((c) => Object.assign({}, c, { tags: (c.tags || []).slice() }));
+    state.nextContactId = 100;
+    state.contactFilter = "all";
+    state.contactSearch = "";
+    state.containerAllocations = (DATA.containerAllocations || []).map((a) => Object.assign({}, a, {
+      containers: (a.containers || []).map((c) => Object.assign({}, c)),
+      consolMembers: (a.consolMembers || []).map((m) => Object.assign({}, m)),
+      blNumbers: (a.blNumbers || []).slice()
+    }));
+    state.allocationShipmentId = null;
+    state.nextContainerId = 100;
+    state.nextAllocId = 100;
+    state.selectedDnId = DATA.debitNotes[0].id;
+    state.auditedDnIds = new Set(["DN-2026-095"]);
+    state.approvedDnIds = new Set(["DN-2026-095"]);
+    state.claimFilter = "all";
+    state.simRunning = false;
+    state.notifReadIds = new Set();
+    state.vesselTrackQuery = "";
+    state.vesselTrackResult = null;
+    state.vesselTrackMode = "mock";
+    state.restoredFromStorage = false;
+    const opsSel = $("#opsSelect");
+    if (opsSel) opsSel.value = state.currentOpsId;
+    const authSel = $("#authUserSelect");
+    if (authSel) authSel.value = state.currentUserId;
+    closeModal();
+    applyLoggedInUI();
+    updateTopbarBadge();
+    updateActiveAgentsCounter();
+    updateContactCount();
+    updateShipmentCount();
+    updateAuthUI();
+    if (state.prefs.persistState) persistAppState();
+    else { try { localStorage.removeItem(SAVED_STATE_KEY); } catch (err) {} }
+    renderView();
+    showToast("Đã khôi phục dữ liệu mẫu ban đầu (lưu RAM).", "success");
+  }
+
+  function openSettingsModal() {
+    const user = currentAuthUser();
+    const role = currentAuthRole();
+    openModal(
+      "Cài đặt & dữ liệu",
+      "Tùy chọn lưu trên trình duyệt này — bản mô phỏng",
+      `<div class="settings-section">
+        <div class="ship-section-title">Dữ liệu trên máy này</div>
+        <label class="settings-check" for="prefPersistState">
+          <input type="checkbox" id="prefPersistState" ${state.prefs.persistState ? "checked" : ""} />
+          <span><strong>Tự lưu dữ liệu demo vào localStorage</strong><br/><span class="cell-sub">Bật: F5 không mất hồ sơ lô, liên hệ, phân bổ, lịch sử, trạng thái duyệt… (không lưu tệp đã tải lên do trình duyệt không cho lưu File; chưa lưu trạng thái claim). Tắt: dữ liệu chỉ trong RAM.</span></span>
+        </label>
+        <div class="row-actions settings-actions">
+          <button class="btn btn-outline" id="btnExportState" type="button">Xuất JSON sao lưu</button>
+          <label class="btn btn-outline settings-file-label" for="importStateInput">Nhập JSON sao lưu</label>
+          <input type="file" id="importStateInput" accept=".json,application/json" hidden />
+          <button class="btn btn-soft-danger" id="btnResetDemoState" type="button">Khôi phục dữ liệu mẫu</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="ship-section-title">Hiển thị &amp; định dạng</div>
+        <div class="settings-grid">
+          <div><span class="cell-sub">Giao diện</span><strong>${escapeHtml(THEME_LABELS[readThemeMode()] || "Sáng")}</strong></div>
+          <div><span class="cell-sub">Ngôn ngữ</span><strong>Tiếng Việt (VI)</strong></div>
+          <div><span class="cell-sub">Định dạng ngày</span><strong>dd/mm/yyyy</strong></div>
+          <div><span class="cell-sub">Tiền tệ</span><strong>VND</strong></div>
+          <div><span class="cell-sub">Múi giờ</span><strong>Asia/Ho_Chi_Minh (GMT+7)</strong></div>
+        </div>
+        <div class="upload-note">Đổi giao diện ở nút mặt trời/mặt trăng trên topbar (Sáng / Tối / Theo hệ thống). Ngôn ngữ và định dạng ngày/tiền tệ hiển thị cố định trong bản demo.</div>
+      </div>
+      <div class="settings-section">
+        <div class="ship-section-title">Tài khoản mô phỏng</div>
+        <div class="settings-grid">
+          <div><span class="cell-sub">Người dùng</span><strong>${escapeHtml(user.name)}</strong></div>
+          <div><span class="cell-sub">Vai trò</span><strong>${escapeHtml(role.label)}</strong></div>
+          <div><span class="cell-sub">Phiên</span><strong>${state.loggedIn ? "Đang đăng nhập (mô phỏng, RAM)" : "Đã đăng xuất"}</strong></div>
+        </div>
+      </div>`,
+      `<button class="btn btn-outline" id="btnCloseSettings" type="button">Đóng</button>`
+    );
+    const closeBtn = $("#btnCloseSettings");
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    const prefChk = $("#prefPersistState");
+    if (prefChk) prefChk.addEventListener("change", () => setPersistState(prefChk.checked));
+    const exportBtn = $("#btnExportState");
+    if (exportBtn) exportBtn.addEventListener("click", exportAppState);
+    const importInput = $("#importStateInput");
+    if (importInput) importInput.addEventListener("change", async () => {
+      const file = importInput.files && importInput.files[0];
+      if (file) await importAppStateFile(file);
+    });
+    const resetBtn = $("#btnResetDemoState");
+    if (resetBtn) resetBtn.addEventListener("click", () => {
+      confirmAction({
+        title: "Khôi phục dữ liệu mẫu?",
+        message: "Toàn bộ hồ sơ lô, liên hệ, phân bổ container, lịch sử thao tác và trạng thái duyệt sẽ quay về dữ liệu mẫu ban đầu. Tệp đã tải lên và các thay đổi trong RAM sẽ bị xoá.",
+        confirmLabel: "Khôi phục dữ liệu mẫu",
+        danger: true,
+        onConfirm: resetDemoState
+      });
+    });
+  }
+
+  // ---------- Simulated login / logout ----------
+  function applyLoggedInUI() {
+    const overlay = $("#loginOverlay");
+    if (overlay) overlay.hidden = !!state.loggedIn;
+    const logoutBtn = $("#btnLogout");
+    if (logoutBtn) logoutBtn.textContent = state.loggedIn ? "Đăng xuất" : "Đăng nhập";
+  }
+
+  function logoutSimulated() {
+    state.loggedIn = false;
+    closeNotificationPanel();
+    closeModal();
+    const sel = $("#loginUserSelect");
+    if (sel) sel.value = state.currentUserId;
+    applyLoggedInUI();
+    setTimeout(() => { const s = $("#loginUserSelect"); if (s) s.focus(); }, 50);
+    showToast("Đã đăng xuất (mô phỏng). Chọn tài khoản để đăng nhập lại.", "info");
+  }
+
+  function loginSimulated(userId) {
+    const user = (DATA.authUsers || []).find((u) => u.id === userId);
+    if (!user) {
+      showToast("Tài khoản không hợp lệ.", "error");
+      return;
+    }
+    state.currentUserId = user.id;
+    state.loggedIn = true;
+    const authSel = $("#authUserSelect");
+    if (authSel) authSel.value = user.id;
+    applyLoggedInUI();
+    updateAuthUI();
+    renderView();
+    showToast(`Xin chào <strong>${escapeHtml(user.name)}</strong> — vai trò <strong>${escapeHtml(currentAuthRole().label)}</strong> (đăng nhập mô phỏng, lưu RAM).`, "success");
+  }
+
+  function initLoginUI() {
+    const sel = $("#loginUserSelect");
+    if (sel) {
+      sel.innerHTML = (DATA.authUsers || []).map((u) => {
+        const r = (DATA.authRoles || {})[u.role] || {};
+        return `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)} — ${escapeHtml(r.label || u.role)}</option>`;
+      }).join("");
+      sel.value = state.currentUserId;
+    }
+    const submit = $("#btnLoginSubmit");
+    if (submit) submit.addEventListener("click", () => loginSimulated(sel ? sel.value : state.currentUserId));
+    const logoutBtn = $("#btnLogout");
+    if (logoutBtn) logoutBtn.addEventListener("click", () => {
+      if (state.loggedIn) logoutSimulated();
+      else {
+        const s = $("#loginUserSelect");
+        if (s) { s.value = state.currentUserId; const o = $("#loginOverlay"); if (o) o.hidden = false; s.focus(); }
+      }
+    });
+    applyLoggedInUI();
+  }
+
+  function initSettingsUI() {
+    const btn = $("#btnSettings");
+    if (btn) btn.addEventListener("click", openSettingsModal);
+    loadPreferencesAndSavedState();
   }
 
   // ==========================================================================
@@ -787,6 +1434,37 @@
     }, 3800);
   }
 
+  function confirmAction(opts = {}) {
+    const {
+      title = "Xác nhận",
+      message = "",
+      confirmLabel = "Xác nhận",
+      cancelLabel = "Huỷ",
+      danger = false,
+      onConfirm = null
+    } = opts;
+    openModal(
+      title,
+      "Thao tác cần xác nhận",
+      `<div class="confirm-body">
+        <div class="confirm-message">${message}</div>
+        <div class="upload-note">Bản mô phỏng: thao tác chỉ thay đổi dữ liệu RAM trên trình duyệt này.</div>
+      </div>`,
+      `<button class="btn btn-outline" id="btnConfirmCancel" type="button">${escapeHtml(cancelLabel)}</button>
+       <button class="btn ${danger ? "btn-soft-danger" : "btn-primary"}" id="btnConfirmOk" type="button">${escapeHtml(confirmLabel)}</button>`
+    );
+    const cancelBtn = $("#btnConfirmCancel");
+    if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+    const okBtn = $("#btnConfirmOk");
+    if (okBtn) {
+      okBtn.addEventListener("click", () => {
+        closeModal();
+        if (typeof onConfirm === "function") onConfirm();
+      });
+    }
+    if (cancelBtn) cancelBtn.focus();
+  }
+
   function formatMoneyM(val) {
     if (val >= 1000) {
       return (val / 1000).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Tỷ";
@@ -883,10 +1561,26 @@
     updateActiveAgentsCounter();
     updateContactCount();
     updateShipmentCount();
+    initSettingsUI();
+    applyHashStateFromLocation();
+    const initOpsSel = $("#opsSelect");
+    if (initOpsSel) initOpsSel.value = state.currentOpsId;
     initThemeUI();
     initAuthUI();
+    initNotificationUI();
+    initLoginUI();
     renderCopilotMessages();
     renderView();
+    if (window && typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", () => {
+        if (!applyHashStateFromLocation()) return;
+        renderView();
+      });
+    }
+    if (state.restoredFromStorage) {
+      state.restoredFromStorage = false;
+      showToast("Đã khôi phục dữ liệu demo đã lưu trên máy này (localStorage).", "info");
+    }
   }
 
   function switchView(view) {
@@ -951,6 +1645,9 @@
         bindWorkflowEvents();
         break;
     }
+    syncHashToLocation();
+    updateNotificationUI();
+    persistAppState();
   }
 
   // ==========================================================================
@@ -3961,26 +4658,41 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
           approvals.length
             ? approvals
                 .map((a) => {
-                  const tone = a.status === "approved" ? "badge-success" : a.status === "rejected" ? "badge-danger" : "badge-warning";
-                  const stLabel = a.status === "approved" ? "Đã duyệt" : a.status === "rejected" ? "Từ chối" : "Chờ duyệt";
+                  const stInfo = approvalStatusInfo(a);
+                  const req = approvalReqLevels(a);
+                  const done = approvalDoneLevels(a);
+                  const canWithdraw = a.status === "pending" && (currentAuthRole().id === "admin" || a.requestedBy === currentAuthUser().name);
+                  const comments = Array.isArray(a.comments) ? a.comments : [];
                   return `
-              <div class="ship-approval">
+              <div class="ship-approval" data-approval-id="${escapeHtml(a.id)}">
                 <div class="ship-task-body">
                   <div class="ship-task-title">${escapeHtml(a.title)}</div>
-                  <div class="cell-sub">${escapeHtml(a.type || "")} • yêu cầu bởi ${escapeHtml(a.requestedBy || "—")}${a.note ? " • " + escapeHtml(a.note) : ""}</div>
+                  <div class="cell-sub">${escapeHtml(a.type || "")} • yêu cầu bởi ${escapeHtml(a.requestedBy || "—")}${req > 1 ? ` • duyệt ${Math.min(done, req)}/${req} cấp` : ""}${a.note ? " • " + escapeHtml(a.note) : ""}</div>
                   ${a.status !== "pending" ? `<div class="cell-sub">Xử lý: ${escapeHtml(a.decidedBy || "—")} • ${escapeHtml(a.decidedAt || "—")}</div>` : ""}
+                  ${req > 1 && Array.isArray(a.levelLogs) && a.levelLogs.length ? `<div class="cell-sub">${a.levelLogs.map((l) => `Cấp ${l.level}: ${escapeHtml(l.decision === "approved" ? "Đã duyệt" : "Từ chối")} — ${escapeHtml(l.user || "—")} (${escapeHtml(l.time || "—")})`).join(" • ")}</div>` : ""}
                 </div>
-                <span class="badge ${tone}">${stLabel}</span>
+                <span class="badge ${stInfo.tone}">${escapeHtml(stInfo.label)}</span>
                 ${
                   a.status === "pending"
-                    ? canDecide
-                      ? `<div class="row-actions">
-                        <button class="btn btn-sm btn-primary ship-approval-btn" type="button" data-approval-id="${escapeHtml(a.id)}" data-decision="approved">Duyệt</button>
-                        <button class="btn btn-sm btn-soft-danger ship-approval-btn" type="button" data-approval-id="${escapeHtml(a.id)}" data-decision="rejected">Từ chối</button>
+                    ? `<div class="row-actions">
+                        ${canDecide
+                          ? `<button class="btn btn-sm btn-primary ship-approval-btn" type="button" data-approval-id="${escapeHtml(a.id)}" data-decision="approved">${req > 1 ? `Duyệt cấp ${Math.min(done + 1, req)}/${req}` : "Duyệt"}</button>
+                             <button class="btn btn-sm btn-soft-danger ship-approval-btn" type="button" data-approval-id="${escapeHtml(a.id)}" data-decision="rejected">Từ chối</button>`
+                          : `<span class="badge badge-neutral" title="Chỉ Quản trị được duyệt/từ chối">Chỉ Quản trị được duyệt</span>`}
+                        ${canWithdraw ? `<button class="btn btn-sm btn-outline ship-approval-btn" type="button" data-approval-id="${escapeHtml(a.id)}" data-decision="withdrawn">Rút yêu cầu</button>` : ""}
                       </div>`
-                      : `<span class="badge badge-neutral" title="Chỉ Quản trị được duyệt/từ chối">Chỉ Quản trị được duyệt</span>`
                     : ""
                 }
+                <div class="approval-comments">
+                  ${comments.length
+                    ? comments.map((c) => `<div class="approval-comment"><div class="approval-comment-meta"><strong>${escapeHtml(c.user || "—")}</strong> <span class="badge ${c.role === "admin" ? "badge-warning" : "badge-info"}">${escapeHtml(((DATA.authRoles || {})[c.role] || {}).label || c.role || "")}</span> <span class="mono">${escapeHtml(c.time || "")}</span></div><div>${escapeHtml(c.text || "")}</div></div>`).join("")
+                    : `<div class="cell-sub">Chưa có bình luận.</div>`}
+                  <div class="approval-comment-form">
+                    <label class="sr-only" for="approval-comment-${escapeHtml(a.id)}">Bình luận cho yêu cầu ${escapeHtml(a.title)}</label>
+                    <input type="text" class="form-input approval-comment-input" id="approval-comment-${escapeHtml(a.id)}" data-approval-id="${escapeHtml(a.id)}" placeholder="Viết bình luận cho yêu cầu này…" />
+                    <button class="btn btn-sm btn-outline approval-comment-btn" type="button" data-approval-id="${escapeHtml(a.id)}">Gửi</button>
+                  </div>
+                </div>
               </div>`;
                 })
                 .join("")
@@ -4002,7 +4714,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       <div class="row-actions ship-inline-add">
         <button class="btn btn-sm btn-primary" id="btnAddApproval" type="button">+ Gửi yêu cầu duyệt</button>
       </div>
-      <div class="upload-note">Duyệt báo giá sẽ tự cập nhật trạng thái báo giá; duyệt tờ khai sẽ chuyển tờ khai sang “Đã nộp”; từ chối sẽ trả báo giá về “Khách từ chối” / tờ khai về “Nháp”. Chỉ vai trò Quản trị được duyệt/từ chối; mô phỏng, không có phân quyền thật phía server.</div>
+      <div class="upload-note">Duyệt báo giá tự cập nhật trạng thái báo giá; duyệt tờ khai chuyển sang “Đã nộp”; từ chối trả về “Khách từ chối” / “Nháp”. Yêu cầu <strong>Duyệt thanh toán</strong> cần duyệt <strong>2 cấp</strong> (Quản trị duyệt cấp 1 rồi cấp 2 mới hoàn tất). Người gửi hoặc Quản trị có thể rút yêu cầu đang chờ; mọi người dùng đã đăng nhập có thể bình luận. Mô phỏng, lưu RAM.</div>
     `;
   }
 
@@ -4663,11 +5375,14 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
           type,
           title,
           target: targetEntry ? targetEntry[1] : "",
-          requestedBy: ship.owner || "Điều phối viên",
+          requestedBy: currentAuthUser().name,
           status: "pending",
           decidedBy: "",
           decidedAt: "",
-          note: ""
+          note: "",
+          requiredLevels: type === "Duyệt thanh toán" ? 2 : 1,
+          approvedLevel: 0,
+          comments: []
         });
         ship.updatedAt = coreDemoToday();
         logCoreAction(ship.id, "Gửi yêu cầu duyệt", `${type} — ${title}`);
@@ -4679,13 +5394,48 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       btn.addEventListener("click", () => {
         const ship = getSelectedCoreShipment();
         if (!ship) return;
-        if (!requirePermission("approval.decide", "duyệt / từ chối yêu cầu")) return;
         const ap = (ship.approvals || []).find((a) => a.id === btn.dataset.approvalId);
         if (!ap || ap.status !== "pending") return;
-        const decision = btn.dataset.decision === "rejected" ? "rejected" : "approved";
+        const decision = btn.dataset.decision === "rejected" ? "rejected" : btn.dataset.decision === "withdrawn" ? "withdrawn" : "approved";
+        const req = approvalReqLevels(ap);
+        if (!Array.isArray(ap.comments)) ap.comments = [];
+        if (!Array.isArray(ap.levelLogs)) ap.levelLogs = [];
+        if (decision === "withdrawn") {
+          if (!(currentAuthRole().id === "admin" || ap.requestedBy === currentAuthUser().name)) {
+            showToast("Chỉ người gửi hoặc Quản trị được rút yêu cầu duyệt.", "info");
+            return;
+          }
+          ap.status = "withdrawn";
+          ap.decidedBy = currentAuthUser().name;
+          ap.decidedAt = coreNowStamp();
+          ship.updatedAt = coreDemoToday();
+          logCoreAction(ship.id, "Rút yêu cầu duyệt", ap.title);
+          renderView();
+          showToast(`Đã rút yêu cầu “${escapeHtml(ap.title)}” (lưu RAM).`, "info");
+          return;
+        }
+        if (!requirePermission("approval.decide", "duyệt / từ chối yêu cầu")) return;
+        if (decision === "approved") {
+          const done = approvalDoneLevels(ap);
+          if (req > 1 && done + 1 < req) {
+            ap.approvedLevel = done + 1;
+            ap.status = "pending";
+            ap.decidedBy = currentAuthUser().name;
+            ap.decidedAt = coreNowStamp();
+            ap.levelLogs.push({ level: done + 1, user: currentAuthUser().name, time: coreNowStamp(), decision: "approved" });
+            ship.updatedAt = coreDemoToday();
+            logCoreAction(ship.id, `Duyệt cấp ${done + 1}/${req}`, ap.title);
+            renderView();
+            showToast(`Đã duyệt cấp ${done + 1}/${req} cho yêu cầu “${escapeHtml(ap.title)}” — còn cấp ${req}/${req} (Quản trị).`, "info");
+            return;
+          }
+        }
+        const beforeDone = approvalDoneLevels(ap);
         ap.status = decision;
+        ap.approvedLevel = decision === "approved" ? req : beforeDone;
         ap.decidedBy = currentAuthUser().name;
-        ap.decidedAt = coreDemoToday();
+        ap.decidedAt = coreNowStamp();
+        ap.levelLogs.push({ level: Math.max(1, Math.min(beforeDone + 1, req)), user: currentAuthUser().name, time: coreNowStamp(), decision });
         if (ap.target === "quote" && ship.quote) ship.quote.status = decision === "approved" ? "accepted" : "rejected";
         if (ap.target === "customs" && ship.customs) {
           if (decision === "approved") {
@@ -4696,12 +5446,41 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
           }
         }
         ship.updatedAt = coreDemoToday();
-        logCoreAction(ship.id, decision === "approved" ? "Duyệt yêu cầu" : "Từ chối yêu cầu", ap.title);
+        logCoreAction(ship.id, decision === "approved" ? "Duyệt yêu cầu" : "Từ chối yêu cầu", ap.title + (req > 1 ? ` (${req} cấp)` : ""));
         renderView();
         showToast(
-          `Đã ${decision === "approved" ? "duyệt" : "từ chối"} yêu cầu “${escapeHtml(ap.title)}” (lưu RAM, mô phỏng).`,
+          `Đã ${decision === "approved" ? (req > 1 ? "duyệt hoàn tất " + req + " cấp" : "duyệt") : "từ chối"} yêu cầu “${escapeHtml(ap.title)}” (lưu RAM, mô phỏng).`,
           decision === "approved" ? "success" : "info"
         );
+      });
+    });
+
+    $$(".approval-comment-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        const ap = (ship.approvals || []).find((a) => a.id === btn.dataset.approvalId);
+        if (!ap) return;
+        const input = $$(".approval-comment-input").find((el) => el.dataset.approvalId === btn.dataset.approvalId);
+        const text = input ? input.value.trim() : "";
+        if (!text) {
+          showToast("Vui lòng nhập nội dung bình luận.", "info");
+          return;
+        }
+        if (!Array.isArray(ap.comments)) ap.comments = [];
+        ap.comments.push({ id: "cmtc-" + state.nextApprovalCommentId++, user: currentAuthUser().name, role: currentAuthRole().id, time: coreNowStamp(), text });
+        ship.updatedAt = coreDemoToday();
+        logCoreAction(ship.id, "Bình luận yêu cầu duyệt", `${ap.title}: ${text}`);
+        renderView();
+        showToast("Đã gửi bình luận cho yêu cầu duyệt (lưu RAM).", "success");
+      });
+    });
+    $$(".approval-comment-input").forEach((input) => {
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const btn = $$(".approval-comment-btn").find((b) => b.dataset.approvalId === input.dataset.approvalId);
+        if (btn) btn.click();
       });
     });
   }

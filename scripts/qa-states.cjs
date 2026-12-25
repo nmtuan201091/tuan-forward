@@ -252,5 +252,39 @@ const tag = tagIdx >= 0 && process.argv[tagIdx + 1] ? process.argv[tagIdx + 1] :
   await click("#btnClosePermInfo");
   await sleep(120);
 
+  // 10. Phase 1.17 — notification center, settings, 2-level approval, login overlay (light theme)
+  await evaluate(cdp, `(() => { localStorage.removeItem("logiai-theme"); localStorage.removeItem("logiai-prefs-v1"); localStorage.removeItem("logiai-state-v1"); return true; })()`);
+  await navigate(cdp, pageUrl);
+  await sleep(350);
+  await clearToasts();
+  await click("#btnNotifications");
+  await waitFor(cdp, `!document.querySelector("#notifPanel").hidden && document.querySelectorAll(".notif-item").length > 0`, { label: "notifications panel" });
+  await sleep(180);
+  await cdpShoot("after-notifications-1440.png");
+  await evaluate(cdp, `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+  await sleep(120);
+
+  await click("#btnSettings");
+  await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("Cài đặt")`, { label: "settings modal" });
+  await sleep(150);
+  await cdpShoot("after-settings-1440.png");
+  await click("#closeModalBtn");
+  await sleep(120);
+
+  await go("shipments");
+  await click('.ship-open-btn[data-ship-id="SHP-261201"]');
+  await sleep(200);
+  await click('.ship-tab[data-ship-tab="tasks"]');
+  await waitFor(cdp, `!!document.querySelector('.ship-approval[data-approval-id="ap-201-2"]')`, { label: "approval 2 cấp card" });
+  await evaluate(cdp, `document.querySelector("#shipDetailCard").scrollIntoView({ block: "start" }); true`);
+  await sleep(200);
+  await clearToasts();
+  await cdpShoot("after-ship-tasks-1440.png");
+
+  await click("#btnLogout");
+  await waitFor(cdp, `!document.querySelector("#loginOverlay").hidden`, { label: "login overlay" });
+  await sleep(180);
+  await cdpShoot("after-login-1440.png");
+
   await session.close();
 })().catch((e) => { console.error("qa-states failed:", e); process.exit(1); });

@@ -100,7 +100,11 @@
         <div class="auth-box" id="authBox" data-role="admin">
           <div class="auth-box-head">
             <span>Người dùng mô phỏng</span>
-            <button class="link-btn auth-info-btn" id="btnAuthInfo" type="button">Xem quyền</button>
+            <span class="auth-box-links">
+              <button class="link-btn auth-info-btn" id="btnSettings" type="button">Cài đặt</button>
+              <button class="link-btn auth-info-btn" id="btnAuthInfo" type="button">Xem quyền</button>
+              <button class="link-btn auth-info-btn" id="btnLogout" type="button">Đăng xuất</button>
+            </span>
           </div>
           <label class="sr-only" for="authUserSelect">Chọn người dùng và vai trò mô phỏng</label>
           <select id="authUserSelect" class="form-input auth-select"></select>
@@ -135,6 +139,10 @@
         </div>
 
         <div class="topbar-actions">
+          <button class="btn btn-outline theme-toggle" id="btnNotifications" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Thông báo — 0 chưa đọc" title="Trung tâm thông báo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="notif-badge" id="notifBadge" hidden>0</span>
+          </button>
           <div class="theme-switch" id="themeSwitch">
             <button class="btn btn-outline theme-toggle" id="btnThemeToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Giao diện: Sáng — bấm để đổi" title="Giao diện: Sáng">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -236,6 +244,38 @@
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
+
+  <!-- Phase 1.17 — Notification center -->
+  <div class="notif-panel" id="notifPanel" role="dialog" aria-label="Trung tâm thông báo" hidden>
+    <div class="notif-head">
+      <div>
+        <div class="notif-title">Thông báo vận hành</div>
+        <div class="cell-sub" id="notifSummary"></div>
+      </div>
+      <button class="btn btn-sm btn-outline" id="btnMarkAllNotifs" type="button">Đọc tất cả</button>
+    </div>
+    <div class="notif-list" id="notifList"></div>
+    <div class="notif-foot"><span class="cell-sub-11">Tổng hợp từ yêu cầu duyệt, cut-off và công nợ — dữ liệu RAM.</span></div>
+  </div>
+
+  <!-- Phase 1.17 — Simulated login overlay -->
+  <div class="login-overlay" id="loginOverlay" hidden>
+    <div class="login-card" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <div class="login-brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20h20"/><path d="M4 16l2-9h12l2 9"/><path d="M9 7V4h6v3"/><line x1="2" y1="16" x2="22" y2="16"/></svg>
+        </div>
+        <div>
+          <div class="login-title" id="loginTitle">Đăng nhập mô phỏng</div>
+          <div class="cell-sub">LogiAI OS — bản demo tĩnh</div>
+        </div>
+      </div>
+      <label for="loginUserSelect">Chọn tài khoản để đăng nhập</label>
+      <select id="loginUserSelect" class="form-input"></select>
+      <button class="btn btn-primary login-submit" id="btnLoginSubmit" type="button">Đăng nhập</button>
+      <div class="upload-note">Đăng nhập/đăng xuất chỉ mô phỏng phía trình duyệt, không phải xác thực thật; phiên đăng nhập lưu RAM (F5 quay lại Quản trị).</div>
+    </div>
+  </div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>

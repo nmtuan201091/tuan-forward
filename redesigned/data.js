@@ -1566,7 +1566,8 @@ Gross Weight: 7,300.00 KGS | Measurement: 58.40 CBM | Freight: FREIGHT PREPAID`,
         { id: "tk-201-3", title: "Kiểm tra phí THC so với rate card", assignee: "Lê Thị Mai", due: "12/12/2026", done: false }
       ],
       approvals: [
-        { id: "ap-201-1", type: "Duyệt báo giá", title: "Duyệt báo giá QT-2612-001", target: "quote", requestedBy: "Nguyễn Thu Hà", status: "approved", decidedBy: "Trần Minh Quân", decidedAt: "09/12/2026", note: "Đã duyệt theo rate card." }
+        { id: "ap-201-1", type: "Duyệt báo giá", title: "Duyệt báo giá QT-2612-001", target: "quote", requestedBy: "Nguyễn Thu Hà", status: "approved", decidedBy: "Trần Minh Quân", decidedAt: "09/12/2026", note: "Đã duyệt theo rate card." },
+        { id: "ap-201-2", type: "Duyệt thanh toán", title: "Duyệt thanh toán hóa đơn INV-2612-001", target: "invoice", requestedBy: "Nguyễn Thu Hà", status: "pending", decidedBy: "", decidedAt: "", note: "Cần duyệt 2 cấp: Điều phối → Quản trị trước khi xác nhận thu tiền.", requiredLevels: 2, approvedLevel: 0, comments: [] }
       ]
     },
     {
@@ -1641,7 +1642,7 @@ Gross Weight: 7,300.00 KGS | Measurement: 58.40 CBM | Freight: FREIGHT PREPAID`,
         { id: "tk-204-3", title: "Kiểm tra test AZO/formaldehyde", assignee: "Vũ Thị Lan", due: "11/12/2026", done: true }
       ],
       approvals: [
-        { id: "ap-204-1", type: "Duyệt tờ khai hải quan", title: "Duyệt tờ khai xuất khẩu SHP-261204", target: "customs", requestedBy: "Trần Minh Quân", status: "pending", decidedBy: "", decidedAt: "", note: "Chờ sửa lệch trọng lượng/HS trước khi duyệt." }
+        { id: "ap-204-1", type: "Duyệt tờ khai hải quan", title: "Duyệt tờ khai xuất khẩu SHP-261204", target: "customs", requestedBy: "Trần Minh Quân", status: "pending", decidedBy: "", decidedAt: "", note: "Chờ sửa lệch trọng lượng/HS trước khi duyệt.", comments: [{ id: "cmt-204-1", user: "Nguyễn Thu Hà", role: "staff", time: "10/12/2026 08:25", text: "Nhờ anh duyệt sớm để kịp cut-off SI 16:00." }] }
       ]
     },
     {
