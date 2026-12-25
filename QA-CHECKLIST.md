@@ -13,7 +13,7 @@ Bản `baseline/` giữ nguyên (không sửa). Chưa commit/push.
 | `node scripts/smoke-test.cjs` | PASS — render dashboard, 9 shipments, nhãn copy/label, theme link |
 | `node scripts/visual-qa.cjs --tag after` | 7 màn × 1440/1280/390, `issues: none`, không tràn ngang document (theme ERP trung tính trước Phase 1.6) |
 | `node scripts/visual-qa.cjs --tag brutal` | 7 màn × 1440/1280/390 dưới theme brutalism, `issues: none`, không tràn ngang |
-| `node scripts/e2e-test.cjs` | PASS **42/42** checks (desktop 1440, 1280, mobile 390; gồm 36 kịch bản trước + 6 kịch bản Phase 1.17: notifications, approvals 2 cấp/comment/rút, hash deep-links, settings export/import, persistence/reset, login/logout) |
+| `node scripts/e2e-test.cjs` | PASS **44/44** checks (gồm 42 kịch bản trước + 2 kịch bản Phase 1.17b: lịch sử/đã đọc thông báo bền; locale/date/currency/timezone + theme theo tài khoản) |
 | `node scripts/qa-states.cjs` | Chụp 13 ảnh trạng thái theme ERP (`after-*`) |
 | `node scripts/qa-states.cjs --tag brutal` | Chụp 15 ảnh trạng thái theme brutalism (`brutal-*`, thêm allocation + allocation LCL) |
 | `node scripts/brutal-audit.cjs` | **PASS 10/10 states** — audit computed style theo checklist skill `brutalism` |
@@ -753,3 +753,25 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Duyệt 2 cấp chỉ áp dụng loại “Duyệt thanh toán”; các loại khác 1 cấp. Rút yêu cầu cho người gửi/Quản trị; không có duyệt ủy quyền/chuyển cấp.
 - [ ] Phase 1.16 (nối hồ sơ lô: tab Tài liệu, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, confirm xoá/xoá mềm/hoàn tác, dirty-guard, validate chéo, xác nhận rate card) **chưa làm**.
 - [ ] Chưa test Firefox/Safari/Edge thật + screen reader; dark contrast/screenshot vẫn cần truyền `--theme dark`.
+
+
+## 21. Phase 1.17b — Mở rộng Phase 1.17: lịch sử/đã đọc thông báo, preferences theo tài khoản, định dạng thật (25/12/2026)
+
+### 21.1. Đã triển khai
+
+- **Notification store:** `logiai-notif-store-v1` (`readIds`, `history`); `loadNotificationStore`/`saveNotificationStore`/`syncNotificationHistory`; panel thêm 2 tab `#notifTabActive`/`#notifTabHistory` (Đang mở / Lịch sử); mục lịch sử hiển thị trạng thái “Đang mở”/“Đã xử lý” + thời gian xử lý/ghi nhận; click mục lịch sử mở lại lô/tab nếu còn tồn tại (nếu không báo không còn tồn tại); “Đọc tất cả” áp dụng cho tab đang xem; lưu tối đa 100 mục; reset demo xoá store.
+- **Preferences theo tài khoản:** `DEFAULT_APP_PREFS` (`theme`, `locale`, `dateFormat`, `currency`, `timezone`, `persistState`); store `logiai-account-prefs-v1` (`accounts[uid]`); `normalizeAppPrefs`, `getPrefsForUser` (u-admin migrate legacy `logiai-theme`/`logiai-prefs-v1`), `loadPrefsForCurrentUser`, `saveUserPrefs` (account + mirror legacy + theme/locale + hook backend); `switchAuthUser`, `loginSimulated`, init đều tải preferences; `syncPrefsToBackend()` PUT `{DATA.preferencesApiBase}/preferences/<uid>` nếu có URL (chưa có backend thật trong demo).
+- **Cài đặt thật:** `#prefLocale` (vi/en), `#prefDateFormat` (dd/mm/yyyy, mm/dd/yyyy, yyyy-mm-dd), `#prefCurrency` (VND/USD, tỷ giá mẫu 1 USD = 25.200 VNĐ), `#prefTimezone` (Asia/Ho_Chi_Minh, Asia/Singapore, UTC, America/Los_Angeles); preview `#prefsNowPreview`; nút theme trên topbar lưu theme vào tài khoản hiện tại.
+- **Định dạng/hiển thị:** `nowPartsInTz` (Intl.TimeZone), `formatDateInternal`/`fmtD` áp dụng cho dashboard queue, bảng lô, chi tiết ETA, in báo giá/hóa đơn, thanh toán, task, duyệt, lịch sử, thông báo; `fmtVnd` quy đổi USD/VND; `coreNowStamp`/`nowTimeLabel` theo múi giờ; ô nhập ngày/tiền gốc vẫn dd/mm/yyyy & VND. **EN:** `I18N_EN` + `applyLanguageToDom` dịch khớp chính xác các nhãn sidebar/topbar/tab hồ sơ/nút chính/Cài đặt/panel thông báo; `html lang` đổi; nội dung nghiệp vụ sâu vẫn tiếng Việt.
+- **Kiểm thử:** smoke PASS; E2E **44/44 PASS** — 2 kịch bản mới:
+  1. `notifications: persistent read state + resolved history tab`: xoá store → đọc 1 thông báo (badge giảm) → F5 vẫn giữ → duyệt tờ khai SHP-261204 → tab Lịch sử có “Duyệt tờ khai xuất khẩu SHP-261204” + “Đã xử lý • thời gian” → click mở lại SHP-261204 tasks → dọn store.
+  2. `preferences: locale/date/currency/timezone + theme per account`: mặc định VI/dd-mm/VND/Asia/Ho_Chi_Minh; đổi EN/mm-dd/USD/UTC → `html lang=en`, nav “Overview”, “Settings”, preview có UTC + `$` + mm/dd/yyyy, account store lưu đúng; bảng lô hiển thị “ETD 12/14/2026”, tổng báo giá `$4,027.78`; theme dark; chuyển Nhân viên → defaults VI/light/Tổng quan; quay lại Quản trị → EN/dark/Overview; F5 giữ nguyên; dọn store về mặc định.
+- `glass-audit` **11/11** cả 2 theme; visual QA 8 màn × 3 viewport × 2 theme `issues: none`; contrast Sáng 0 dưới 3:1 / 38/1.543 dưới AA (≥4.03:1), Tối **0 dưới AA** (min 5.63:1); `qa-states` 28 state (cập nhật ảnh notifications/settings), 73 ảnh `glass-*`.
+
+### 21.2. Giới hạn / lưu ý
+
+- [ ] EN chỉ dịch các nhãn/nút chính theo từ điển khớp chính xác; chuỗi động/nghiệp vụ sâu vẫn tiếng Việt (chưa phải bản địa hoá toàn diện).
+- [ ] Ô nhập ngày & số tiền gốc vẫn theo dd/mm/yyyy & VND; đổi định dạng/tiền tệ chỉ áp dụng hiển thị/in/tem thời gian.
+- [ ] Đồng bộ preferences/theme backend mới là hook (`DATA.preferencesApiBase`), chưa có server thật; hiện đồng bộ giữa các tài khoản mô phỏng trên cùng trình duyệt/máy.
+- [ ] Múi giờ chỉ áp dụng cho tem thời gian mới; dữ liệu mẫu tĩnh giữ nguyên; lịch sử thông báo tối đa 100 mục, mất nếu xoá dữ liệu trình duyệt.
+- [ ] **Phase 1.16 chưa làm** và **Phase 1.18 chưa làm** (mới có kế hoạch).

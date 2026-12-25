@@ -910,6 +910,9 @@ Gross Weight: 7,300.00 KGS | Measurement: 58.40 CBM | Freight: FREIGHT PREPAID`,
   // Ví dụ backend: "https://api.example.com" → GET {base}/tracking?q=<từ khóa>
   // Trả về JSON chuẩn hóa cùng cấu trúc với phần tử trong mảng vesselTracking.
   trackingApiBase: "",
+  // Phase 1.17b — để trống = lưu preferences theo tài khoản bằng localStorage;
+  // đặt URL backend (VD https://api.example.com) để PUT /preferences/<userId>.
+  preferencesApiBase: "",
 
   // Dữ liệu mẫu tracking tàu/chuyến (mô phỏng lịch tàu; số IMO/MMSI chỉ để minh họa)
   vesselTracking: [

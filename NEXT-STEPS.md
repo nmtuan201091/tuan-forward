@@ -208,6 +208,18 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ---
 
+### 1.15. Phase 1.17b — Mở rộng Phase 1.17: lịch sử/đã đọc thông báo, preferences theo tài khoản, định dạng thật ✅ ĐÃ XONG (25/12/2026)
+
+- [x] Lịch sử + trạng thái đã đọc thông báo: store `logiai-notif-store-v1`, tab Đang mở/Lịch sử, tự đánh dấu “Đã xử lý” + thời gian, click lịch sử mở lại lô/tab, “Đọc tất cả” theo tab, reset demo xoá store.
+- [x] Preferences theo tài khoản (`logiai-account-prefs-v1`): theme/locale/dateFormat/currency/timezone/persistState; đổi người dùng/đăng nhập áp dụng ngay; hook backend `DATA.preferencesApiBase` (PUT preferences) khi cấu hình.
+- [x] Cài đặt thật: VI/EN, dd/mm/yyyy ↔ mm/dd/yyyy ↔ yyyy-mm-dd, VND ↔ USD (tỷ giá mẫu 25.200), múi giờ (Asia/Ho_Chi_Minh/Asia/Singapore/UTC/America/Los_Angeles) + preview giờ/tiền tệ.
+- [x] Áp dụng thật: `fmtD` cho bảng/chi tiết/in/lịch sử/thông báo; `fmtVnd` quy đổi hiển thị; `nowPartsInTz` cho tem thời gian mới; EN dịch nhãn chính (sidebar/topbar/tab/nút/Cài đặt/thông báo).
+- [x] Kiểm thử: smoke PASS; E2E **44/44 PASS**; `glass-audit` 11/11 cả 2 theme; visual QA 2 theme `issues: none`; contrast Sáng 38/1.543 dưới AA (0 dưới 3:1), Tối 0 dưới AA; `qa-states` 28 state, 73 ảnh `glass-*`; cập nhật tài liệu, MANIFEST, zip, commit & push.
+- [ ] Giới hạn: i18n chỉ phủ nhãn chính; ô nhập ngày/tiền gốc vẫn dd/mm/yyyy & VND; backend đồng bộ mới là hook, chưa có server thật; múi giờ chỉ tem thời gian mới; lịch sử tối đa 100 mục, mất khi xoá dữ liệu trình duyệt.
+- [ ] Vẫn còn tồn: **Phase 1.16** (nối hồ sơ lô), **Phase 1.18** (bảng dữ liệu/tìm kiếm toàn cục/a11y/nâng contrast Sáng AA).
+
+---
+
 ---
 
 ## 2. Phase 2 — MVP thật cho 1 luồng forwarder

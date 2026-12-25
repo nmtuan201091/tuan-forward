@@ -46,9 +46,11 @@
     nextAuditId: 1,
     nextDocSeq: 101,
     notifReadIds: new Set(),
+    notifHistory: [],
+    notifTab: "active",
     loggedIn: true,
     nextApprovalCommentId: 1,
-    prefs: { persistState: false },
+    prefs: { theme: "light", locale: "vi", dateFormat: "dd/mm/yyyy", currency: "VND", timezone: "Asia/Ho_Chi_Minh", persistState: false },
     applyingSnapshot: false,
     vesselTrackQuery: "",
     vesselTrackResult: null,
@@ -141,6 +143,7 @@
     const user = (DATA.authUsers || []).find((u) => u.id === userId);
     if (!user) return;
     state.currentUserId = user.id;
+    loadPrefsForCurrentUser();
     updateAuthUI();
     renderView();
     const role = currentAuthRole();
@@ -202,6 +205,273 @@
   const SAVED_STATE_KEY = "logiai-state-v1";
   const APP_VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts", "vision", "workflows"];
   const SHIP_TABS = ["overview", "booking", "quote", "customs", "invoice", "tasks", "history"];
+
+  // ---------- Phase 1.17b — account-scoped preferences + locale/format + notification store ----------
+  const ACCOUNT_PREFS_KEY = "logiai-account-prefs-v1";
+  const NOTIF_STORE_KEY = "logiai-notif-store-v1";
+  const USD_RATE_VND = 25200;
+  const DEFAULT_APP_PREFS = { theme: "light", locale: "vi", dateFormat: "dd/mm/yyyy", currency: "VND", timezone: "Asia/Ho_Chi_Minh", persistState: false };
+  const DATE_FORMAT_OPTIONS = ["dd/mm/yyyy", "mm/dd/yyyy", "yyyy-mm-dd"];
+  const TIMEZONE_OPTIONS = ["Asia/Ho_Chi_Minh", "Asia/Singapore", "UTC", "America/Los_Angeles"];
+  const I18N_EN = {
+    "Tổng quan": "Overview",
+    "Lô hàng & Booking": "Shipments & Booking",
+    "Chứng từ XNK & Tracking": "Documentation & Tracking",
+    "Kiểm soát cước & Debit": "Freight & Debit Control",
+    "Đánh giá nhà vận chuyển": "Carrier Performance",
+    "Danh bạ": "Contacts",
+    "Quy trình tự động hóa": "Workflow Automation",
+    "ĐIỀU HÀNH & CHỨNG TỪ": "OPERATIONS & DOCUMENTS",
+    "CƯỚC PHÍ & ĐỐI TÁC": "FREIGHT & PARTNERS",
+    "DANH MỤC & LIÊN HỆ": "DIRECTORY & CONTACTS",
+    "TỰ ĐỘNG HÓA QUY TRÌNH": "PROCESS AUTOMATION",
+    "Người dùng mô phỏng": "Simulated user",
+    "Cài đặt": "Settings",
+    "Xem quyền": "Permissions",
+    "Đăng xuất": "Log out",
+    "Đăng nhập": "Log in",
+    "Chạy mô phỏng": "Run simulation",
+    "Hỏi trợ lý LogiAI": "Ask LogiAI",
+    "Bản mô phỏng": "Demo",
+    "Lô hàng & Nghiệp vụ lõi": "Shipments & Core Operations",
+    "Booking": "Booking",
+    "Báo giá": "Quote",
+    "Tờ khai hải quan": "Customs declaration",
+    "Hóa đơn & thanh toán": "Invoice & payments",
+    "Công việc & duyệt": "Tasks & approvals",
+    "Lịch sử": "History",
+    "Đang mở": "Active",
+    "Mở hồ sơ": "Open file",
+    "Sửa": "Edit",
+    "Xoá": "Delete",
+    "+ Thêm lô hàng": "+ Add shipment",
+    "Xuất CSV": "Export CSV",
+    "Tải mẫu CSV": "Download CSV template",
+    "Nhập CSV": "Import CSV",
+    "Lưu booking": "Save booking",
+    "Lưu báo giá": "Save quote",
+    "Lưu hóa đơn": "Save invoice",
+    "In / Lưu PDF": "Print / PDF",
+    "Thông báo vận hành": "Operations notifications",
+    "Đọc tất cả": "Mark all read",
+    "Chưa có bình luận.": "No comments yet.",
+    "Gửi": "Send",
+    "Đóng": "Close",
+    "Huỷ": "Cancel",
+    "Tìm kiếm toàn cục": "Global search",
+    "Ngôn ngữ": "Language",
+    "Định dạng ngày": "Date format",
+    "Tiền tệ": "Currency",
+    "Múi giờ": "Timezone",
+    "Đơn vị hiển thị tiền tệ": "Display currency",
+    "Bây giờ": "Now",
+    "Ví dụ": "Example",
+    "Đăng nhập mô phỏng": "Simulated login"
+  };
+  const i18nTextOriginals = new WeakMap();
+
+  function normalizeAppPrefs(raw) {
+    const p = Object.assign({}, DEFAULT_APP_PREFS, raw && typeof raw === "object" ? raw : {});
+    if (typeof THEME_MODES !== "undefined" && !THEME_MODES.includes(p.theme)) p.theme = "light";
+    if (!["vi", "en"].includes(p.locale)) p.locale = "vi";
+    if (!DATE_FORMAT_OPTIONS.includes(p.dateFormat)) p.dateFormat = "dd/mm/yyyy";
+    if (!["VND", "USD"].includes(p.currency)) p.currency = "VND";
+    if (!TIMEZONE_OPTIONS.includes(p.timezone)) p.timezone = "Asia/Ho_Chi_Minh";
+    p.persistState = !!p.persistState;
+    return p;
+  }
+
+  function readAccountPrefsStore() {
+    try {
+      const raw = localStorage.getItem(ACCOUNT_PREFS_KEY);
+      const obj = raw ? JSON.parse(raw) : null;
+      if (obj && obj.version === 1 && obj.accounts && typeof obj.accounts === "object") return obj;
+    } catch (err) {}
+    return { version: 1, accounts: {} };
+  }
+
+  function saveAccountPrefsStore(store) {
+    try {
+      localStorage.setItem(ACCOUNT_PREFS_KEY, JSON.stringify(store));
+    } catch (err) {}
+  }
+
+  function getPrefsForUser(uid) {
+    const store = readAccountPrefsStore();
+    if (store.accounts[uid]) return normalizeAppPrefs(store.accounts[uid]);
+    let legacyTheme = "light";
+    let legacyPersist = false;
+    try {
+      const t = localStorage.getItem("logiai-theme");
+      if (t === "light" || t === "dark" || t === "system") legacyTheme = t;
+    } catch (err) {}
+    try {
+      const raw = localStorage.getItem("logiai-prefs-v1");
+      if (raw) legacyPersist = !!JSON.parse(raw).persistState;
+    } catch (err) {}
+    return normalizeAppPrefs(Object.assign({}, DEFAULT_APP_PREFS, uid === "u-admin" ? { theme: legacyTheme, persistState: legacyPersist } : {}));
+  }
+
+  function syncPrefsToBackend() {
+    const base = String((DATA && DATA.preferencesApiBase) || "").trim();
+    if (!base) return;
+    try {
+      fetch(`${base.replace(/\/$/, "")}/preferences/${encodeURIComponent(state.currentUserId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prefs: state.prefs, updatedAt: new Date().toISOString() })
+      }).catch(() => {});
+    } catch (err) {}
+  }
+
+  function saveUserPrefs(patch, opts = {}) {
+    state.prefs = normalizeAppPrefs(Object.assign({}, state.prefs, patch || {}));
+    const store = readAccountPrefsStore();
+    store.accounts[state.currentUserId] = Object.assign({}, state.prefs);
+    saveAccountPrefsStore(store);
+    try { localStorage.setItem("logiai-prefs-v1", JSON.stringify({ persistState: !!state.prefs.persistState })); } catch (err) {}
+    if (opts.applyTheme !== false) {
+      try { localStorage.setItem("logiai-theme", state.prefs.theme); } catch (err) {}
+      applyThemeMode(state.prefs.theme);
+    }
+    applyLocaleToDocument();
+    syncPrefsToBackend();
+  }
+
+  function loadPrefsForCurrentUser() {
+    const store = readAccountPrefsStore();
+    if (store.accounts[state.currentUserId]) {
+      state.prefs = normalizeAppPrefs(store.accounts[state.currentUserId]);
+    } else {
+      // No saved profile yet: defaults (u-admin migrates legacy keys until first explicit save)
+      state.prefs = getPrefsForUser(state.currentUserId);
+    }
+    try { localStorage.setItem("logiai-theme", state.prefs.theme); } catch (err) {}
+    applyThemeMode(state.prefs.theme);
+    applyLocaleToDocument();
+    return state.prefs;
+  }
+
+  function applyLocaleToDocument() {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = state.prefs && state.prefs.locale === "en" ? "en" : "vi";
+    }
+  }
+
+  function applyLanguageToDom(root) {
+    const scope = root || (typeof document !== "undefined" ? document.body : null);
+    if (!scope || typeof document.createTreeWalker !== "function") return;
+    const en = !!(state.prefs && state.prefs.locale === "en");
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        if (["SCRIPT", "STYLE", "TEXTAREA", "OPTION", "NOSCRIPT"].includes(p.tagName)) return NodeFilter.FILTER_REJECT;
+        if (p.closest && p.closest("[data-no-i18n]")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      const current = node.nodeValue;
+      let orig = i18nTextOriginals.get(node);
+      if (orig === undefined) {
+        const trimmed = current.trim();
+        if (!Object.prototype.hasOwnProperty.call(I18N_EN, trimmed)) return;
+        orig = current;
+        i18nTextOriginals.set(node, orig);
+      }
+      const origTrim = orig.trim();
+      if (!Object.prototype.hasOwnProperty.call(I18N_EN, origTrim)) return;
+      const target = en ? I18N_EN[origTrim] : origTrim;
+      if (current.trim() === target) return;
+      const lead = current.match(/^\s*/)[0];
+      const trail = current.match(/\s*$/)[0];
+      node.nodeValue = lead + target + trail;
+    });
+  }
+
+  function nowPartsInTz(dateObj) {
+    const d = dateObj || new Date();
+    try {
+      const tz = (state.prefs && state.prefs.timezone) || "Asia/Ho_Chi_Minh";
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d);
+      const get = (type) => {
+        const f = parts.find((x) => x.type === type);
+        return f ? f.value : "";
+      };
+      let hh = get("hour");
+      if (hh === "24") hh = "00";
+      return { y: get("year"), m: get("month"), d: get("day"), hh, mm: get("minute") };
+    } catch (err) {
+      const p = (n) => String(n).padStart(2, "0");
+      return { y: String(d.getFullYear()), m: p(d.getMonth() + 1), d: p(d.getDate()), hh: p(d.getHours()), mm: p(d.getMinutes()) };
+    }
+  }
+
+  function formatDateInternal(str) {
+    const value = String(str == null ? "" : str);
+    const m = value.match(/^(\d{2})\/(\d{2})\/(\d{4})(.*)$/);
+    if (!m) return value;
+    const fmt = (state.prefs && state.prefs.dateFormat) || "dd/mm/yyyy";
+    const rest = m[4] || "";
+    if (fmt === "mm/dd/yyyy") return `${m[2]}/${m[1]}/${m[3]}${rest}`;
+    if (fmt === "yyyy-mm-dd") return `${m[3]}-${m[2]}-${m[1]}${rest}`;
+    return `${m[1]}/${m[2]}/${m[3]}${rest}`;
+  }
+
+  function fmtD(value) {
+    return formatDateInternal(value);
+  }
+
+  function loadNotificationStore() {
+    try {
+      const raw = localStorage.getItem(NOTIF_STORE_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!obj || obj.version !== 1) return;
+      state.notifReadIds = new Set(Array.isArray(obj.readIds) ? obj.readIds : []);
+      state.notifHistory = Array.isArray(obj.history) ? obj.history : [];
+    } catch (err) {}
+  }
+
+  function saveNotificationStore() {
+    try {
+      localStorage.setItem(NOTIF_STORE_KEY, JSON.stringify({ version: 1, readIds: Array.from(state.notifReadIds || []), history: state.notifHistory || [] }));
+    } catch (err) {}
+  }
+
+  function syncNotificationHistory() {
+    const active = buildNotifications();
+    const now = coreNowStamp();
+    const activeIds = new Set(active.map((n) => n.id));
+    let changed = false;
+    (state.notifHistory || []).forEach((h) => {
+      if (h.active && !activeIds.has(h.id)) {
+        h.active = false;
+        h.resolvedAt = now;
+        changed = true;
+      }
+    });
+    active.forEach((n) => {
+      let h = (state.notifHistory || []).find((x) => x.id === n.id);
+      if (!h) {
+        h = Object.assign({}, n, { active: true, firstSeenAt: now, lastSeenAt: now });
+        state.notifHistory.unshift(h);
+        changed = true;
+        return;
+      }
+      ["type", "tag", "tone", "title", "detail", "shipId", "tab", "scrollCard"].forEach((k) => {
+        if (h[k] !== n[k]) { h[k] = n[k]; changed = true; }
+      });
+      if (!h.active) { h.active = true; h.resolvedAt = ""; changed = true; }
+      if (!h.firstSeenAt) { h.firstSeenAt = now; changed = true; }
+    });
+    if (state.notifHistory.length > 100) { state.notifHistory.length = 100; changed = true; }
+    if (changed) saveNotificationStore();
+  }
 
   // ---------- Hash routing ----------
   function buildAppHash() {
@@ -340,7 +610,7 @@
           tag: "Công nợ",
           tone: "info",
           title: `Còn thu ${fmtVnd(amount - paid)} — ${inv.invoiceNo}`,
-          detail: `${ship.id} • ${ship.customer}${inv.dueDate ? " • hạn " + inv.dueDate : ""}`,
+          detail: `${ship.id} • ${ship.customer}${inv.dueDate ? " • hạn " + fmtD(inv.dueDate) : ""}`,
           shipId: ship.id,
           tab: "invoice"
         });
@@ -369,6 +639,7 @@
     const btn = $("#btnNotifications");
     const badge = $("#notifBadge");
     if (!btn || !badge) return;
+    syncNotificationHistory();
     const items = buildNotifications();
     const unread = items.filter((n) => !state.notifReadIds.has(n.id)).length;
     badge.textContent = unread > 99 ? "99+" : String(unread);
@@ -380,23 +651,44 @@
   function renderNotificationPanel() {
     const listEl = $("#notifList");
     if (!listEl) return;
-    const items = buildNotifications();
+    const activeItems = buildNotifications();
+    const isHistory = state.notifTab === "history";
+    const items = isHistory ? (state.notifHistory || []) : activeItems;
     const unread = items.filter((n) => !state.notifReadIds.has(n.id)).length;
+    const en = state.prefs && state.prefs.locale === "en";
     const summary = $("#notifSummary");
-    if (summary) summary.textContent = `${unread} chưa đọc / ${items.length} thông báo`;
+    if (summary) summary.textContent = en
+      ? `${unread} unread / ${items.length} ${isHistory ? "history items" : "notifications"}`
+      : `${unread} chưa đọc / ${items.length} ${isHistory ? "mục lịch sử" : "thông báo"}`;
     const markAll = $("#btnMarkAllNotifs");
     if (markAll) markAll.disabled = unread === 0;
+    const tabActive = $("#notifTabActive");
+    const tabHist = $("#notifTabHistory");
+    if (tabActive) {
+      tabActive.textContent = en ? `Active (${activeItems.length})` : `Đang mở (${activeItems.length})`;
+      tabActive.classList.toggle("is-active", !isHistory);
+      tabActive.setAttribute("aria-selected", (!isHistory).toString());
+    }
+    if (tabHist) {
+      tabHist.textContent = en ? `History (${(state.notifHistory || []).length})` : `Lịch sử (${(state.notifHistory || []).length})`;
+      tabHist.classList.toggle("is-active", isHistory);
+      tabHist.setAttribute("aria-selected", isHistory.toString());
+    }
     listEl.innerHTML = items.length
       ? items.map((n) => {
           const read = state.notifReadIds.has(n.id);
           const badgeCls = n.tone === "danger" ? "badge-danger" : n.tone === "warning" ? "badge-warning" : "badge-info";
+          const meta = isHistory
+            ? `<span class="notif-item-meta">${n.active ? (en ? "Active" : "Đang mở") : (en ? "Resolved" : "Đã xử lý")}${!n.active && n.resolvedAt ? " • " + escapeHtml(fmtD(n.resolvedAt)) : ""}${n.firstSeenAt ? " • " + (en ? "seen " : "ghi nhận ") + escapeHtml(fmtD(n.firstSeenAt)) : ""}</span>`
+            : "";
           return `<button class="notif-item ${read ? "is-read" : ""}" type="button" data-notif-id="${escapeHtml(n.id)}">
-            <span class="notif-item-top"><span class="badge ${badgeCls}">${escapeHtml(n.tag)}</span>${read ? "" : '<span class="notif-dot" aria-label="Chưa đọc"></span>'}<strong>${escapeHtml(n.title)}</strong></span>
-            <span class="cell-sub">${escapeHtml(n.detail)}</span>
+            <span class="notif-item-top"><span class="badge ${badgeCls}">${escapeHtml(n.tag || n.type || "")}</span>${read ? "" : '<span class="notif-dot" aria-label="Chưa đọc"></span>'}<strong>${escapeHtml(n.title)}</strong></span>
+            <span class="cell-sub">${escapeHtml(n.detail || "")}</span>${meta}
           </button>`;
         }).join("")
-      : '<div class="upload-empty">Không có thông báo nào.</div>';
+      : `<div class="upload-empty">${isHistory ? (en ? "No notification history yet." : "Chưa có lịch sử thông báo.") : (en ? "No notifications." : "Không có thông báo nào.")}</div>`;
     $$(".notif-item").forEach((btn) => btn.addEventListener("click", () => handleNotificationClick(btn.dataset.notifId)));
+    applyLanguageToDom($("#notifPanel"));
   }
 
   function openNotificationPanel() {
@@ -418,13 +710,20 @@
   }
 
   function handleNotificationClick(id) {
-    const item = buildNotifications().find((n) => n.id === id);
+    const activeItem = buildNotifications().find((n) => n.id === id);
+    const historyItem = (state.notifHistory || []).find((n) => n.id === id);
+    const item = activeItem || historyItem;
     if (!item) return;
     state.notifReadIds.add(id);
+    saveNotificationStore();
     closeNotificationPanel();
     updateNotificationUI();
     if (item.shipId) {
-      openCoreShipmentTab(item.shipId, item.tab || "overview");
+      if ((state.coreShipments || []).some((s) => s.id === item.shipId)) {
+        openCoreShipmentTab(item.shipId, item.tab || "overview");
+      } else {
+        showToast("Thông báo đã xử lý — lô hàng không còn tồn tại trong dữ liệu hiện tại.", "info");
+      }
     } else if (item.scrollCard) {
       switchView("docs");
       setTimeout(() => {
@@ -444,11 +743,19 @@
       });
       const markAll = $("#btnMarkAllNotifs");
       if (markAll) markAll.addEventListener("click", () => {
-        buildNotifications().forEach((n) => state.notifReadIds.add(n.id));
+        const ids = state.notifTab === "history"
+          ? (state.notifHistory || []).map((n) => n.id)
+          : buildNotifications().map((n) => n.id);
+        ids.forEach((id) => state.notifReadIds.add(id));
+        saveNotificationStore();
         renderNotificationPanel();
         updateNotificationUI();
-        showToast("Đã đánh dấu tất cả thông báo là đã đọc.", "success");
+        showToast(state.prefs && state.prefs.locale === "en" ? "All notifications marked as read." : "Đã đánh dấu tất cả thông báo là đã đọc.", "success");
       });
+      $$(".notif-tab-btn").forEach((b) => b.addEventListener("click", () => {
+        state.notifTab = b.dataset.notifTab === "history" ? "history" : "active";
+        renderNotificationPanel();
+      }));
       document.addEventListener("click", (e) => {
         if (!panel.hidden && !e.target.closest("#notifPanel") && !e.target.closest("#btnNotifications")) closeNotificationPanel();
       });
@@ -558,7 +865,8 @@
   }
 
   function loadPreferencesAndSavedState() {
-    state.prefs = readPrefs();
+    loadPrefsForCurrentUser();
+    loadNotificationStore();
     if (!state.prefs.persistState) return false;
     try {
       const raw = localStorage.getItem(SAVED_STATE_KEY);
@@ -625,8 +933,7 @@
   }
 
   function setPersistState(on) {
-    state.prefs.persistState = !!on;
-    savePrefs();
+    saveUserPrefs({ persistState: !!on }, { applyTheme: false, rerender: false });
     if (state.prefs.persistState) {
       persistAppState();
       showToast("Đã bật tự lưu dữ liệu demo vào localStorage trên máy này.", "success");
@@ -686,6 +993,9 @@
     state.claimFilter = "all";
     state.simRunning = false;
     state.notifReadIds = new Set();
+    state.notifHistory = [];
+    state.notifTab = "active";
+    try { localStorage.removeItem(NOTIF_STORE_KEY); } catch (err) {}
     state.vesselTrackQuery = "";
     state.vesselTrackResult = null;
     state.vesselTrackMode = "mock";
@@ -728,14 +1038,38 @@
       </div>
       <div class="settings-section">
         <div class="ship-section-title">Hiển thị &amp; định dạng</div>
-        <div class="settings-grid">
-          <div><span class="cell-sub">Giao diện</span><strong>${escapeHtml(THEME_LABELS[readThemeMode()] || "Sáng")}</strong></div>
-          <div><span class="cell-sub">Ngôn ngữ</span><strong>Tiếng Việt (VI)</strong></div>
-          <div><span class="cell-sub">Định dạng ngày</span><strong>dd/mm/yyyy</strong></div>
-          <div><span class="cell-sub">Tiền tệ</span><strong>VND</strong></div>
-          <div><span class="cell-sub">Múi giờ</span><strong>Asia/Ho_Chi_Minh (GMT+7)</strong></div>
+        <div class="form-row-2">
+          <div>
+            <label for="prefLocale">Ngôn ngữ</label>
+            <select id="prefLocale" class="form-input">
+              <option value="vi" ${state.prefs.locale === "vi" ? "selected" : ""}>Tiếng Việt (VI)</option>
+              <option value="en" ${state.prefs.locale === "en" ? "selected" : ""}>English (EN)</option>
+            </select>
+          </div>
+          <div>
+            <label for="prefDateFormat">Định dạng ngày</label>
+            <select id="prefDateFormat" class="form-input">
+              ${DATE_FORMAT_OPTIONS.map((f) => `<option value="${f}" ${state.prefs.dateFormat === f ? "selected" : ""}>${f}</option>`).join("")}
+            </select>
+          </div>
         </div>
-        <div class="upload-note">Đổi giao diện ở nút mặt trời/mặt trăng trên topbar (Sáng / Tối / Theo hệ thống). Ngôn ngữ và định dạng ngày/tiền tệ hiển thị cố định trong bản demo.</div>
+        <div class="form-row-2">
+          <div>
+            <label for="prefCurrency">Đơn vị hiển thị tiền tệ</label>
+            <select id="prefCurrency" class="form-input">
+              <option value="VND" ${state.prefs.currency === "VND" ? "selected" : ""}>VND (mặc định)</option>
+              <option value="USD" ${state.prefs.currency === "USD" ? "selected" : ""}>USD (1 USD = 25.200 VNĐ)</option>
+            </select>
+          </div>
+          <div>
+            <label for="prefTimezone">Múi giờ</label>
+            <select id="prefTimezone" class="form-input">
+              ${TIMEZONE_OPTIONS.map((tz) => `<option value="${tz}" ${state.prefs.timezone === tz ? "selected" : ""}>${tz}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="settings-preview" id="prefsNowPreview"></div>
+        <div class="upload-note">Giao diện đổi ở nút mặt trời/mặt trăng trên topbar (lưu theo tài khoản đang dùng). Định dạng ngày áp dụng cho bảng, chi tiết, in ấn, lịch sử/thông báo; ô nhập ngày vẫn nhập theo <strong>dd/mm/yyyy</strong>. Tiền tệ chỉ đổi đơn vị hiển thị (quy đổi mẫu 1 USD = 25.200 VNĐ), nhập liệu gốc vẫn là VND. Múi giờ áp dụng cho tem thời gian mới (duyệt, bình luận, lịch sử, thông báo).</div>
       </div>
       <div class="settings-section">
         <div class="ship-section-title">Tài khoản mô phỏng</div>
@@ -749,6 +1083,26 @@
     );
     const closeBtn = $("#btnCloseSettings");
     if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    const updatePrefsPreview = () => {
+      const el = $("#prefsNowPreview");
+      if (!el) return;
+      const en = state.prefs.locale === "en";
+      el.innerHTML = `${en ? "Now" : "Bây giờ"}: <strong>${escapeHtml(fmtD(coreNowStamp()))}</strong> (${escapeHtml(state.prefs.timezone)}) • ${en ? "Example" : "Ví dụ"}: <strong>${escapeHtml(fmtVnd(101500000))}</strong>`;
+    };
+    const bindPrefSelect = (sel, key) => {
+      const el = $(sel);
+      if (!el) return;
+      el.addEventListener("change", () => {
+        saveUserPrefs({ [key]: el.value }, { applyTheme: false, rerender: false });
+        if (state.currentView) renderView();
+        updatePrefsPreview();
+        showToast(state.prefs.locale === "en" ? "Display preferences saved for this account." : "Đã lưu tùy chọn hiển thị cho tài khoản hiện tại.", "success");
+      });
+    };
+    bindPrefSelect("#prefLocale", "locale");
+    bindPrefSelect("#prefDateFormat", "dateFormat");
+    bindPrefSelect("#prefCurrency", "currency");
+    bindPrefSelect("#prefTimezone", "timezone");
     const prefChk = $("#prefPersistState");
     if (prefChk) prefChk.addEventListener("change", () => setPersistState(prefChk.checked));
     const exportBtn = $("#btnExportState");
@@ -768,6 +1122,7 @@
         onConfirm: resetDemoState
       });
     });
+    updatePrefsPreview();
   }
 
   // ---------- Simulated login / logout ----------
@@ -797,6 +1152,7 @@
     }
     state.currentUserId = user.id;
     state.loggedIn = true;
+    loadPrefsForCurrentUser();
     const authSel = $("#authUserSelect");
     if (authSel) authSel.value = user.id;
     applyLoggedInUI();
@@ -933,6 +1289,7 @@
       opt.addEventListener("click", () => {
         const mode = opt.dataset.themeMode;
         const eff = applyThemeMode(mode);
+        saveUserPrefs({ theme: mode }, { applyTheme: false, rerender: false });
         closeMenu();
         btn.focus();
         showToast(`Đã đổi giao diện: <strong>${THEME_LABELS[mode] || mode}</strong> (${eff === "dark" ? "Tối" : "Sáng"}, lưu trên máy này).`, "info");
@@ -960,9 +1317,8 @@
   }
 
   function coreNowStamp() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    const t = nowPartsInTz(new Date());
+    return `${t.d}/${t.m}/${t.y} ${t.hh}:${t.mm}`;
   }
 
   function logCoreAction(shipmentId, action, detail) {
@@ -1037,18 +1393,18 @@
           </div>
           <div class="print-doc-grid">
             <div><span>Số báo giá</span><strong>${escapeHtml(q.quoteNo || "—")}</strong></div>
-            <div><span>Hiệu lực đến</span><strong>${escapeHtml(q.validUntil || "—")}</strong></div>
+            <div><span>Hiệu lực đến</span><strong>${escapeHtml(fmtD(q.validUntil || "—"))}</strong></div>
             <div><span>Khách hàng</span><strong>${escapeHtml(ship.customer)}</strong></div>
             <div><span>Lô hàng</span><strong>${escapeHtml(ship.id)}</strong></div>
             <div><span>Tuyến</span><strong>${escapeHtml(ship.route)}</strong></div>
             <div><span>Phương thức / Dịch vụ</span><strong>${escapeHtml(ship.mode)} • ${escapeHtml(ship.service || "")}</strong></div>
             <div><span>Incoterm</span><strong>${escapeHtml(ship.incoterm || "—")}</strong></div>
-            <div><span>ETD / ETA</span><strong>${escapeHtml(ship.etd || "—")} → ${escapeHtml(ship.eta || "—")}</strong></div>
+            <div><span>ETD / ETA</span><strong>${escapeHtml(fmtD(ship.etd || "—"))} → ${escapeHtml(fmtD(ship.eta || "—"))}</strong></div>
           </div>
           ${itemsTable}
           <div class="print-total">Tổng cộng: <strong>${fmtVnd(total)}</strong></div>
           ${q.note ? `<div class="print-note">Ghi chú: ${escapeHtml(q.note)}</div>` : ""}
-          <div class="print-foot">Bản mô phỏng — không có giá trị pháp lý. Ngày lập: ${coreDemoToday()} • Người lập: ${escapeHtml(ship.owner || "—")}</div>
+          <div class="print-foot">Bản mô phỏng — không có giá trị pháp lý. Ngày lập: ${fmtD(coreDemoToday())} • Người lập: ${escapeHtml(ship.owner || "—")}</div>
         </div>`;
       openModal(
         `In báo giá ${q.quoteNo || ship.id}`,
@@ -1062,7 +1418,7 @@
       const remaining = Math.max(0, amount - paid);
       const st = coreInvoiceState(inv);
       const payRows = (inv.payments || [])
-        .map((p) => `<tr><td>${escapeHtml(p.date || "")}</td><td>${escapeHtml(p.method || "")}</td><td>${escapeHtml(p.ref || "")}</td><td class="num">${fmtVnd(p.amount)}</td></tr>`)
+        .map((p) => `<tr><td>${escapeHtml(fmtD(p.date || ""))}</td><td>${escapeHtml(p.method || "")}</td><td>${escapeHtml(p.ref || "")}</td><td class="num">${fmtVnd(p.amount)}</td></tr>`)
         .join("");
       body = `
         <div class="print-doc" id="printArea">
@@ -1076,8 +1432,8 @@
           <div class="print-doc-grid">
             <div><span>Số hóa đơn</span><strong>${escapeHtml(inv.invoiceNo || "—")}</strong></div>
             <div><span>Trạng thái</span><strong>${escapeHtml(st.label)}</strong></div>
-            <div><span>Ngày phát hành</span><strong>${escapeHtml(inv.issuedAt || "—")}</strong></div>
-            <div><span>Hạn thanh toán</span><strong>${escapeHtml(inv.dueDate || "—")}</strong></div>
+            <div><span>Ngày phát hành</span><strong>${escapeHtml(fmtD(inv.issuedAt || "—"))}</strong></div>
+            <div><span>Hạn thanh toán</span><strong>${escapeHtml(fmtD(inv.dueDate || "—"))}</strong></div>
             <div><span>Khách hàng</span><strong>${escapeHtml(ship.customer)}</strong></div>
             <div><span>Lô hàng</span><strong>${escapeHtml(ship.id)}</strong></div>
             <div><span>Tuyến</span><strong>${escapeHtml(ship.route)}</strong></div>
@@ -1091,7 +1447,7 @@
           </div>
           ${(inv.payments || []).length ? `<div class="print-sub">Lịch sử thanh toán</div><table class="print-table"><thead><tr><th>Ngày</th><th>Phương thức</th><th>Mã tham chiếu</th><th class="num">Số tiền</th></tr></thead><tbody>${payRows}</tbody></table>` : ""}
           ${inv.note ? `<div class="print-note">Ghi chú: ${escapeHtml(inv.note)}</div>` : ""}
-          <div class="print-foot">Bản mô phỏng — không có giá trị pháp lý. Ngày lập: ${coreDemoToday()} • Người lập: ${escapeHtml(ship.owner || "—")}</div>
+          <div class="print-foot">Bản mô phỏng — không có giá trị pháp lý. Ngày lập: ${fmtD(coreDemoToday())} • Người lập: ${escapeHtml(ship.owner || "—")}</div>
         </div>`;
       openModal(
         `In hóa đơn ${inv.invoiceNo || ship.id}`,
@@ -1648,6 +2004,7 @@
     syncHashToLocation();
     updateNotificationUI();
     persistAppState();
+    applyLanguageToDom(document.body);
   }
 
   // ==========================================================================
@@ -1702,7 +2059,7 @@
                   <td class="shipment-id">${s.id}</td>
                   <td>${s.customer}</td>
                   <td>${s.route}<div class="shipment-meta">${s.mode}</div></td>
-                  <td class="tabular">${s.etd} &rarr; ${s.eta}</td>
+                  <td class="tabular">${fmtD(s.etd)} &rarr; ${fmtD(s.eta)}</td>
                   <td>${statusBadge(s.status, s.statusLabel)}</td>
                   <td class="shipment-action">${s.nextAction}</td>
                   <td class="shipment-meta">${s.owner}</td>
@@ -2052,8 +2409,8 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
   }
 
   function nowTimeLabel() {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const t = nowPartsInTz(new Date());
+    return `${t.hh}:${t.mm}`;
   }
 
   function renderUploadedDoc(doc) {
@@ -3068,8 +3425,15 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
 
   function fmtVnd(n) {
     const v = Number(n);
-    if (!isFinite(v)) return "0 VNĐ";
-    return Math.round(v).toLocaleString("vi-VN") + " VNĐ";
+    const cur = (state.prefs && state.prefs.currency) || "VND";
+    const loc = (state.prefs && state.prefs.locale) === "en" ? "en-US" : "vi-VN";
+    if (!isFinite(v)) return cur === "USD" ? "$0.00" : "0 VNĐ";
+    if (cur === "USD") {
+      const usd = v / USD_RATE_VND;
+      const formatted = usd.toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return (state.prefs && state.prefs.locale) === "en" ? `$${formatted}` : `${formatted} USD`;
+    }
+    return Math.round(v).toLocaleString(loc) + " VNĐ";
   }
 
   function computeCargoCalc(cin) {
@@ -3635,7 +3999,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
                       }
                     </td>
                     <td class="tabular fs-12">
-                      <div>ETD: <strong>${s.etd}</strong></div>
+                      <div>ETD: <strong>${fmtD(s.etd)}</strong></div>
                       <div>ETA: <strong>${s.eta}</strong></div>
                     </td>
                     <td>
@@ -4171,7 +4535,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         <td>
           <div class="cell-main">${escapeHtml(s.route)}</div>
           <div class="cell-sub">${escapeHtml(s.mode)} • ${escapeHtml(s.service || "")}</div>
-          <div class="cell-sub">ETD ${escapeHtml(s.etd || "—")} → ETA ${escapeHtml(s.eta || "—")}</div>
+          <div class="cell-sub">ETD ${escapeHtml(fmtD(s.etd || "—"))} → ETA ${escapeHtml(fmtD(s.eta || "—"))}</div>
         </td>
         <td>
           <span class="badge badge-info">${escapeHtml(shipStageLabel(s.stage))}</span>
@@ -4271,7 +4635,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         <div><span class="vessel-meta-label">Tuyến</span><span>${escapeHtml(s.route)}</span></div>
         <div><span class="vessel-meta-label">Phương thức / Dịch vụ</span><span>${escapeHtml(s.mode)} • ${escapeHtml(s.service || "—")}</span></div>
         <div><span class="vessel-meta-label">Incoterm</span><span>${escapeHtml(s.incoterm || "—")}</span></div>
-        <div><span class="vessel-meta-label">ETD / ETA</span><span>${escapeHtml(s.etd || "—")} → ${escapeHtml(s.eta || "—")}</span></div>
+        <div><span class="vessel-meta-label">ETD / ETA</span><span>${escapeHtml(fmtD(s.etd || "—"))} → ${escapeHtml(fmtD(s.eta || "—"))}</span></div>
         <div><span class="vessel-meta-label">Người phụ trách</span><span>${escapeHtml(s.owner || "—")}</span></div>
         <div><span class="vessel-meta-label">Hàng hoá / HS Code</span><span>${escapeHtml(s.cargo || "—")}${s.hsCode ? " • " + escapeHtml(s.hsCode) : ""}</span></div>
         <div><span class="vessel-meta-label">Số kiện / Gross / CBM</span><span>${Number(s.cartons) || 0} kiện • ${fmtCalcNumber(Number(s.grossKg) || 0, 2)} kg • ${fmtCalcNumber(Number(s.cbm) || 0, 2)} CBM</span></div>
@@ -4567,7 +4931,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
               payments.length
                 ? payments
                     .map(
-                      (p, i) => `<tr><td>${escapeHtml(p.date || "")}</td><td class="tabular">${fmtVnd(p.amount)}</td><td>${escapeHtml(p.method || "")}</td><td class="mono">${escapeHtml(p.ref || "")}</td><td>${canPay ? `<button class="btn btn-sm btn-soft-danger pay-del-btn" type="button" data-pay-index="${i}">Xoá</button>` : `<button class="btn btn-sm btn-soft-danger pay-del-btn" type="button" data-pay-index="${i}" disabled title="Chỉ Quản trị được xoá thanh toán">Xoá</button>`}</td></tr>`
+                      (p, i) => `<tr><td>${escapeHtml(fmtD(p.date || ""))}</td><td class="tabular">${fmtVnd(p.amount)}</td><td>${escapeHtml(p.method || "")}</td><td class="mono">${escapeHtml(p.ref || "")}</td><td>${canPay ? `<button class="btn btn-sm btn-soft-danger pay-del-btn" type="button" data-pay-index="${i}">Xoá</button>` : `<button class="btn btn-sm btn-soft-danger pay-del-btn" type="button" data-pay-index="${i}" disabled title="Chỉ Quản trị được xoá thanh toán">Xoá</button>`}</td></tr>`
                     )
                     .join("")
                 : `<tr><td colspan="5"><div class="upload-empty">Chưa có giao dịch thanh toán.</div></td></tr>`
@@ -4623,7 +4987,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
                 <input type="checkbox" class="ship-task-toggle" data-task-id="${escapeHtml(t.id)}" ${t.done ? "checked" : ""} aria-label="Đánh dấu hoàn thành: ${escapeHtml(t.title)}" />
                 <div class="ship-task-body">
                   <div class="ship-task-title">${escapeHtml(t.title)}</div>
-                  <div class="cell-sub">${escapeHtml(t.assignee || "Chưa phân công")} • hạn ${escapeHtml(t.due || "—")}</div>
+                  <div class="cell-sub">${escapeHtml(t.assignee || "Chưa phân công")} • hạn ${escapeHtml(fmtD(t.due || "—"))}</div>
                 </div>
                 <button class="btn btn-sm btn-soft-danger ship-task-del" type="button" data-task-id="${escapeHtml(t.id)}">Xoá</button>
               </div>`
@@ -4668,8 +5032,8 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
                 <div class="ship-task-body">
                   <div class="ship-task-title">${escapeHtml(a.title)}</div>
                   <div class="cell-sub">${escapeHtml(a.type || "")} • yêu cầu bởi ${escapeHtml(a.requestedBy || "—")}${req > 1 ? ` • duyệt ${Math.min(done, req)}/${req} cấp` : ""}${a.note ? " • " + escapeHtml(a.note) : ""}</div>
-                  ${a.status !== "pending" ? `<div class="cell-sub">Xử lý: ${escapeHtml(a.decidedBy || "—")} • ${escapeHtml(a.decidedAt || "—")}</div>` : ""}
-                  ${req > 1 && Array.isArray(a.levelLogs) && a.levelLogs.length ? `<div class="cell-sub">${a.levelLogs.map((l) => `Cấp ${l.level}: ${escapeHtml(l.decision === "approved" ? "Đã duyệt" : "Từ chối")} — ${escapeHtml(l.user || "—")} (${escapeHtml(l.time || "—")})`).join(" • ")}</div>` : ""}
+                  ${a.status !== "pending" ? `<div class="cell-sub">Xử lý: ${escapeHtml(a.decidedBy || "—")} • ${escapeHtml(fmtD(a.decidedAt || "—"))}</div>` : ""}
+                  ${req > 1 && Array.isArray(a.levelLogs) && a.levelLogs.length ? `<div class="cell-sub">${a.levelLogs.map((l) => `Cấp ${l.level}: ${escapeHtml(l.decision === "approved" ? "Đã duyệt" : "Từ chối")} — ${escapeHtml(l.user || "—")} (${escapeHtml(fmtD(l.time || "—"))})`).join(" • ")}</div>` : ""}
                 </div>
                 <span class="badge ${stInfo.tone}">${escapeHtml(stInfo.label)}</span>
                 ${
@@ -4685,7 +5049,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
                 }
                 <div class="approval-comments">
                   ${comments.length
-                    ? comments.map((c) => `<div class="approval-comment"><div class="approval-comment-meta"><strong>${escapeHtml(c.user || "—")}</strong> <span class="badge ${c.role === "admin" ? "badge-warning" : "badge-info"}">${escapeHtml(((DATA.authRoles || {})[c.role] || {}).label || c.role || "")}</span> <span class="mono">${escapeHtml(c.time || "")}</span></div><div>${escapeHtml(c.text || "")}</div></div>`).join("")
+                    ? comments.map((c) => `<div class="approval-comment"><div class="approval-comment-meta"><strong>${escapeHtml(c.user || "—")}</strong> <span class="badge ${c.role === "admin" ? "badge-warning" : "badge-info"}">${escapeHtml(((DATA.authRoles || {})[c.role] || {}).label || c.role || "")}</span> <span class="mono">${escapeHtml(fmtD(c.time || ""))}</span></div><div>${escapeHtml(c.text || "")}</div></div>`).join("")
                     : `<div class="cell-sub">Chưa có bình luận.</div>`}
                   <div class="approval-comment-form">
                     <label class="sr-only" for="approval-comment-${escapeHtml(a.id)}">Bình luận cho yêu cầu ${escapeHtml(a.title)}</label>
@@ -4734,7 +5098,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
                   return `
               <div class="ship-history-item">
                 <div class="ship-history-meta">
-                  <span class="mono">${escapeHtml(e.time || "")}</span>
+                  <span class="mono">${escapeHtml(fmtD(e.time || ""))}</span>
                   <span class="badge ${e.role === "admin" ? "badge-warning" : "badge-info"}">${escapeHtml(roleLabel)}</span>
                   <strong>${escapeHtml(e.user || "—")}</strong>
                 </div>
@@ -6773,6 +7137,7 @@ Ban Quản lý Chuỗi cung ứng — LogiAI Logistics</div>
     const modal = $("#actionModal");
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
+    applyLanguageToDom(modal);
     const closeBtn = $("#closeModalBtn");
     if (closeBtn) closeBtn.focus();
   }

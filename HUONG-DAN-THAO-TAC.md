@@ -493,3 +493,11 @@ Card tự chọn lô đầu tiên đã có phân bổ trong mảng vận hành �
    - Xem thông tin Ngôn ngữ (Tiếng Việt), định dạng ngày dd/mm/yyyy, tiền VND, múi giờ GMT+7 (cố định trong demo).
 5. **Đăng nhập/đăng xuất mô phỏng:** bấm **“Đăng xuất”** trong hộp người dùng → màn chọn tài khoản hiện lên; chọn người dùng rồi bấm **“Đăng nhập”** để vào lại (đổi vai trò hiển thị trên topbar/sidebar). F5 quay về Quản trị; vẫn có thể đổi vai trò nhanh bằng ô chọn người dùng.
 6. **Lưu ý:** hash dùng replaceState nên nút Back của trình duyệt không duyệt lịch sử view trong app; dữ liệu lưu localStorage chỉ trên trình duyệt/máy đó, không tự đồng bộ sang máy khác (dùng Xuất/Nhập JSON).
+
+
+## Thao tác nhanh Phase 1.17b — Lịch sử thông báo, preferences theo tài khoản, định dạng thật
+
+1. **Lịch sử / đã đọc thông báo:** mở panel chuông → tab **Đang mở** / **Lịch sử**. Đọc một thông báo (click) sẽ giảm badge và **F5 vẫn nhớ**; thông báo đã xử lý (duyệt xong, thu đủ, hết cảnh báo) chuyển sang tab **Lịch sử** với nhãn “Đã xử lý + thời gian” và vẫn bấm để mở lại lô/tab nếu lô còn. Nút “Đọc tất cả” áp dụng cho tab đang xem. “Khôi phục dữ liệu mẫu” xoá lịch sử/đã đọc.
+2. **Preferences theo tài khoản:** mở **Cài đặt** → chọn **Ngôn ngữ** (Tiếng Việt / English), **Định dạng ngày** (dd/mm/yyyy, mm/dd/yyyy, yyyy-mm-dd), **Đơn vị hiển thị tiền tệ** (VND / USD, tỷ giá mẫu 1 USD = 25.200 VNĐ), **Múi giờ**; dòng xem trước hiển thị “Bây giờ” và ví dụ tiền tệ. Thay đổi lưu vào tài khoản đang dùng; chuyển người dùng/đăng nhập tài khoản khác sẽ tự áp dụng bộ preferences của người đó (ví dụ Quản trị dùng EN/USD/Tối, Nhân viên vẫn VI/VND/Sáng).
+3. **Phạm vi định dạng:** định dạng ngày áp dụng cho bảng, chi tiết, in ấn, lịch sử/thông báo; **ô nhập ngày vẫn nhập dd/mm/yyyy**; tiền tệ chỉ đổi đơn vị hiển thị (nhập liệu gốc vẫn VND); múi giờ áp dụng cho tem thời gian mới. English hiện dịch các nhãn chính (menu, topbar, tab hồ sơ, nút, Cài đặt, thông báo); nội dung nghiệp vụ sâu vẫn tiếng Việt.
+4. **Đồng bộ backend:** trong `redesigned/data.js`, `preferencesApiBase` mặc định rỗng = lưu localStorage theo tài khoản trên máy; khi có backend, đặt URL để app tự `PUT /preferences/<userId>` (hiện là hook, chưa có server thật trong demo).

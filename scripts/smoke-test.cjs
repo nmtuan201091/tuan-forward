@@ -386,6 +386,18 @@ assert.ok(ship204 && ship204.approvals[0].comments && ship204.approvals[0].comme
   assert.ok(glass.includes(needle), `phase 1.17 style missing: ${needle}`);
 });
 
+// Phase 1.17b: notification history/read store, account prefs, locale/date/currency/timezone, i18n
+assert.ok(Object.prototype.hasOwnProperty.call(data, "preferencesApiBase"), "preferencesApiBase placeholder missing");
+["notifTabActive", "notifTabHistory", "notif-tab-btn"].forEach((needle) => {
+  assert.ok(index.includes(needle), `index missing phase 1.17b hook: ${needle}`);
+});
+["ACCOUNT_PREFS_KEY", "NOTIF_STORE_KEY", "loadNotificationStore", "saveNotificationStore", "syncNotificationHistory", "saveUserPrefs", "loadPrefsForCurrentUser", "getPrefsForUser", "normalizeAppPrefs", "nowPartsInTz", "formatDateInternal", "fmtD", "I18N_EN", "applyLanguageToDom", "applyLocaleToDocument", "USD_RATE_VND", "syncPrefsToBackend"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `phase 1.17b code missing: ${needle}`);
+});
+[".notif-tabs", ".notif-tab-btn", ".settings-preview", "#prefLocale", "#prefDateFormat", "#prefCurrency", "#prefTimezone", "#prefsNowPreview"].forEach((needle) => {
+  assert.ok(appJs.includes(needle) || glass.includes(needle) || index.includes(needle), `phase 1.17b UI/style missing: ${needle}`);
+});
+
 console.log("PASS: dashboard render, queue rows, data, theme link, phase 1.2 copy/labels");
 console.log("PASS: phase 1.3 document intake data/structure (3 mails, 5 attachments)");
 console.log("PASS: phase 1.4 vessel tracking samples/structure (5 voyages)");
@@ -400,5 +412,6 @@ console.log("PASS: phase 1.13 auto doc numbers, print docs, CSV export, audit hi
 console.log("PASS: phase 1.14 CSV import/template, rate card quote suggestion, history CSV");
 console.log("PASS: phase 1.15 theme switch (light/dark/system), dark tokens + chart tokens");
 console.log("PASS: phase 1.17 notifications, approval 2 cấp/rút/comment, hash routing, persistence/settings, login");
+console.log("PASS: phase 1.17b notification history/read store, account prefs, locale/date/currency/timezone, i18n");
 console.log("shipments:", data.shipments.length);
 console.log("dashboard html length:", html.length);
