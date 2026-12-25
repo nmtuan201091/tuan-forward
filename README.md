@@ -3,13 +3,14 @@
 Ngày đóng gói: **24/12/2026** — bàn giao máy nhà (sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 tự sinh số chứng từ, in báo giá/hóa đơn, xuất CSV, lịch sử thao tác; **chưa commit/push**)
 
 - Nguồn gốc tham khảo (bản demo gốc — **không phải của bạn**): https://sunlight3d.github.io/ColeVN/logiai-demo/
-- Repo đích: **chưa cấu hình** — dùng repo GitHub của riêng bạn (thư mục tuỳ chọn, ví dụ `logiai-demo/`). **Không đẩy lên `sunlight3d/ColeVN`**.
-- Trạng thái: **Phase 1, 1.2 → 1.13 đã làm xong trên bản local**; **chưa commit/push GitHub**. Giao diện hiện tại: **Glassmorphism xanh dương nhạt** (`glass.css`, nạp sau `theme.css`; `brutal.css` giữ lại để rollback nhưng **không còn nạp**). Mới nhất (Phase 1.13): **hoàn thiện hồ sơ lô hàng** — tự sinh số booking/báo giá/tờ khai/hóa đơn khi để trống, xem trước & in/Lưu PDF báo giá & hóa đơn, xuất CSV danh sách lô hàng (theo bộ lọc), tab **Lịch sử** ghi thao tác theo người dùng. Trước đó (Phase 1.12): phân quyền mô phỏng Quản trị / Nhân viên. Trước đó (Phase 1.11): màn **Lô hàng & Booking** (màn thứ 8) với CRUD lô hàng, booking, báo giá, tờ khai hải quan, hóa đơn & thanh toán, công việc & yêu cầu duyệt, chuyển chặng có kiểm tra điều kiện. Trước đó nữa: tính cước theo khối lượng thực vs thể tích quy đổi, soát giấy tờ kiểm dịch/kiểm định/giấy phép, cảnh báo cut-off CFS/SI. Kiểm thử mới nhất: smoke PASS, E2E **33/33 PASS**, `glass-audit` **PASS 11/11**, visual QA `--tag glass` `issues: none`.
+- Repo GitHub (private): https://github.com/nmtuan201091/tuan-forward — nhánh `main`, remote `origin`. **Không đẩy lên `sunlight3d/ColeVN`** (chỉ là nguồn gốc tham khảo).
+- Trạng thái: **Phase 1, 1.2 → 1.13 đã làm xong trên bản local**; **đã commit & push lên repo private `nmtuan201091/tuan-forward` (nhánh `main`)**. Giao diện hiện tại: **Glassmorphism xanh dương nhạt** (`glass.css`, nạp sau `theme.css`; `brutal.css` giữ lại để rollback nhưng **không còn nạp**). Mới nhất (Phase 1.13): **hoàn thiện hồ sơ lô hàng** — tự sinh số booking/báo giá/tờ khai/hóa đơn khi để trống, xem trước & in/Lưu PDF báo giá & hóa đơn, xuất CSV danh sách lô hàng (theo bộ lọc), tab **Lịch sử** ghi thao tác theo người dùng. Trước đó (Phase 1.12): phân quyền mô phỏng Quản trị / Nhân viên. Trước đó (Phase 1.11): màn **Lô hàng & Booking** (màn thứ 8) với CRUD lô hàng, booking, báo giá, tờ khai hải quan, hóa đơn & thanh toán, công việc & yêu cầu duyệt, chuyển chặng có kiểm tra điều kiện. Trước đó nữa: tính cước theo khối lượng thực vs thể tích quy đổi, soát giấy tờ kiểm dịch/kiểm định/giấy phép, cảnh báo cut-off CFS/SI. Kiểm thử mới nhất: smoke PASS, E2E **33/33 PASS**, `glass-audit` **PASS 11/11**, visual QA `--tag glass` `issues: none`.
 - Gói mang về máy nhà: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp thư mục này).
 - Gói này không chứa token, API key hay tài khoản GitHub nào.
 
 ## Mở nhanh
 
+- Làm việc trên máy khác: `gh repo clone nmtuan201091/tuan-forward` (private — cần đăng nhập GitHub của bạn) hoặc `git clone https://github.com/nmtuan201091/tuan-forward.git`; sau khi sửa: `git add -A && git commit && git push`.
 - Xem bản đã sửa: mở `redesigned/index.html` bằng Chrome/Edge (double-click là chạy, không cần server).
 - Hoặc chạy: `scripts\preview.cmd` (Windows) / `scripts/preview.sh` (macOS/Linux).
 - Bản gốc để so sánh: `baseline/index.html`.
@@ -19,7 +20,7 @@ Ngày đóng gói: **24/12/2026** — bàn giao máy nhà (sau Phase 1.8 Glassmo
   - `node scripts/e2e-test.cjs` — 33 kiểm tra tương tác thật trong Chromium headless (cần Chromium).
   - `node scripts/qa-states.cjs --tag glass` — chụp ảnh trạng thái modal/drawer/Copilot/menu mobile/workflow/allocation.
   - `node scripts/glass-audit.cjs` — audit computed style theo checklist skill glassmorphism (gradient, blur ≥15px, card kính trắng mờ, viền sáng 1px, chữ không đen thuần, shadow mềm, không còn dấu vết brutal).
-  - `node scripts/contrast-audit.cjs` — đo contrast chữ/nền xấp xỉ từ ảnh render (WCAG; sau chỉnh: 0 phần tử dưới 3:1 trên 8 màn; 39/1.515 nhãn nhỏ dưới AA, đều ≥4.03:1).
+  - `node scripts/contrast-audit.cjs` — đo contrast chữ/nền xấp xỉ từ ảnh render (WCAG; sau chỉnh: 0 phần tử dưới 3:1 trên 8 màn; 39/1.517 nhãn nhỏ dưới AA, đều ≥4.03:1).
   - `node scripts/brutal-audit.cjs` — chỉ còn là audit lịch sử cho lớp Brutalism (không dùng làm nghiệm thu hiện tại).
 - Ảnh before/after + checklist: `assets/qa/` và `QA-CHECKLIST.md`.
 - Muốn quay lại theme ERP trung tính trước Phase 1.6: bỏ dòng `<link rel="stylesheet" href="glass.css" />` trong `redesigned/index.html` (theme cũ vẫn nằm trong `theme.css`). Muốn quay lại Brutalism: đổi link đó thành `brutal.css` (file còn nguyên trong `redesigned/`).

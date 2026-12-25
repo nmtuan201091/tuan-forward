@@ -1,6 +1,6 @@
 === PROMPT A — tiếp tục hoàn thiện giao diện (Phase 1.2) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói handoff nằm trong thư mục này. Hãy đọc README.md, HANDOFF.md, AGENT-BRIEF.md và NEXT-STEPS.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói handoff nằm trong thư mục này. Hãy đọc README.md, HANDOFF.md, AGENT-BRIEF.md và NEXT-STEPS.md trước khi làm.
 
 Hiện trạng: bản gốc trong baseline/; bản giai đoạn 1 trong redesigned/ đã có theme.css mới, dashboard có bảng "Lô hàng cần xử lý hôm nay"; chưa commit/push.
 
@@ -15,7 +15,7 @@ Hãy bắt đầu bằng việc đọc tài liệu và kiểm tra cấu trúc fi
 
 === PROMPT B — bắt đầu backend/MVP thật (Phase 2) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói handoff nằm trong thư mục này. Hãy đọc README.md, HANDOFF.md, AGENT-BRIEF.md và NEXT-STEPS.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói handoff nằm trong thư mục này. Hãy đọc README.md, HANDOFF.md, AGENT-BRIEF.md và NEXT-STEPS.md trước khi làm.
 
 Hiện trạng: redesigned/ là giao diện giai đoạn 1; chưa có backend/DB. Tôi muốn bắt đầu MVP thật cho một luồng hẹp: FCL export: Booking → Chứng từ → Tracking → Debit Note.
 
@@ -29,7 +29,7 @@ Chưa commit/push nếu tôi chưa yêu cầu. Làm theo từng bước, cập n
 
 === PROMPT C — chuyển giao diện sang Glassmorphism (xanh dương nhạt nhạt) [ĐÃ XONG LOCAL 24/12/2026 — giữ làm lịch sử] ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md, README.md, HANDOFF.md, AGENT-BRIEF.md, NEXT-STEPS.md, QA-CHECKLIST.md và references/glassmorphism-SKILL.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md, README.md, HANDOFF.md, AGENT-BRIEF.md, NEXT-STEPS.md, QA-CHECKLIST.md và references/glassmorphism-SKILL.md trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.7 đã xong local; giao diện hiện tại là Brutalism (redesigned/brutal.css đang được nạp sau theme.css). Yêu cầu mới của tôi: CHUYỂN giao diện sang GLASSMORPHISM với màu chủ đạo XANH DƯƠNG NHẠT. Hiện chưa sửa gì cho glassmorphism.
 
@@ -46,7 +46,7 @@ Lưu ý: brutal.css có global reset border-radius:0/background-image:none/backd
 
 === PROMPT D — duyệt, dọn kỹ thuật & commit/push (việc tiếp theo số 1) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md, README.md, HANDOFF.md, AGENT-BRIEF.md, NEXT-STEPS.md, QA-CHECKLIST.md (mục 11) trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md, README.md, HANDOFF.md, AGENT-BRIEF.md, NEXT-STEPS.md, QA-CHECKLIST.md (mục 11) trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.13 đã xong local. Giao diện hiện tại là Glassmorphism xanh dương nhạt: redesigned/glass.css nạp sau theme.css (index.html không nạp brutal.css; brutal.css giữ để rollback). Có 8 màn; màn thứ 8 “Lô hàng & Booking” có CRUD lô hàng, booking, báo giá, tờ khai hải quan, hóa đơn & thanh toán, công việc & yêu cầu duyệt, chuyển 8 chặng có điều kiện; Phase 1.12 thêm phân quyền mô phỏng Quản trị / Nhân viên (chọn người dùng ở sidebar, badge vai trò topbar, modal “Xem quyền”, nút bị khoá theo quyền + guard handler). Màn Chứng từ có tính cước/soát giấy tờ (Phase 1.9) và cảnh báo cut-off CFS/SI (Phase 1.10). Kiểm thử: smoke PASS, e2e 33/33, glass-audit 11/11, visual-qa --tag glass issues: none, 40 ảnh glass-*; chưa commit/push.
 
@@ -55,12 +55,12 @@ Việc cần làm:
 2. Dọn kỹ thuật tuỳ chọn (an toàn từng bước, giữ backup): rà glass.css (nhiều !important), cân nhắc gộp styles.css + theme.css + glass.css; dọn nốt inline style tiêu đề modal/drawer; rà contrast chữ trắng; dọn dữ liệu mẫu lệch (TRANG-THAI-BAN-GIAO.md mục 6); test Firefox/Safari/Edge nếu máy có.
 3. Chạy lại toàn bộ test: node --check, smoke-test.cjs, glass-audit.cjs, contrast-audit.cjs, e2e-test.cjs (kỳ vọng 33/33), visual-qa.cjs --tag glass (hoặc tag mới nếu đổi theme), qa-states.cjs --tag glass; không ghi đè ảnh brutal-*.
 4. Cập nhật tài liệu (TRANG-THAI-BAN-GIAO.md, README.md, HANDOFF.md, NEXT-STEPS.md, QA-CHECKLIST.md, AGENT-BRIEF.md), tạo lại MANIFEST.txt + zip.
-5. CHỈ commit/push khi tôi yêu cầu rõ: copy redesigned/{index.html,app.js,data.js,theme.css,glass.css} (và brutal.css nếu muốn) vào repo GitHub của riêng tôi (hỏi tôi URL/thư mục nếu chưa rõ; không đẩy lên sunlight3d/ColeVN); không copy baseline/. Ghi rõ commit hash + kết quả push.
+5. CHỈ commit/push khi tôi yêu cầu rõ: copy redesigned/{index.html,app.js,data.js,theme.css,glass.css} (và brutal.css nếu muốn) vào repo nmtuan201091/tuan-forward (nhánh main; không đẩy lên sunlight3d/ColeVN); không copy baseline/. Ghi rõ commit hash + kết quả push.
 6. Giữ nguyên logic nghiệp vụ, 7 màn và selector/ID chính; chưa làm Phase 2 nếu tôi chưa chọn.
 
 === PROMPT E — mở rộng tính cước & soát giấy tờ (tuỳ chọn, Phase 1.10) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.3), QA-CHECKLIST.md (mục 12), README.md, AGENT-BRIEF.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.3), QA-CHECKLIST.md (mục 12), README.md, AGENT-BRIEF.md trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.13 đã xong local; giao diện Glassmorphism; màn Chứng từ có #cargoCalcCard, #complianceCard, #cutOffCard; màn thứ 8 Lô hàng & Booking có CRUD + booking + báo giá + tờ khai hải quan + hóa đơn/thanh toán + công việc/duyệt + chuyển 8 chặng có điều kiện; Phase 1.12 có phân quyền mô phỏng Quản trị / Nhân viên; Phase 1.13 có tự sinh số chứng từ, in PDF báo giá/hóa đơn, xuất CSV, lịch sử thao tác. Test: smoke PASS, e2e 33/33, glass-audit 11/11, visual-qa --tag glass issues: none; chưa commit/push.
 
@@ -77,7 +77,7 @@ Giữ giao diện glass hiện tại, không phá 7 màn/selector cũ; dữ li�
 
 === PROMPT F — mở rộng nghiệp vụ lõi (tuỳ chọn, Phase 1.12) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.6), QA-CHECKLIST.md (mục 15), README.md, AGENT-BRIEF.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.6), QA-CHECKLIST.md (mục 15), README.md, AGENT-BRIEF.md trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.11 đã xong local; giao diện Glassmorphism xanh dương nhạt (glass.css); màn thứ 8 “Lô hàng & Booking” (data-view="shipments") đã có: CRUD lô hàng, hồ sơ 6 tab (Tổng quan, Booking, Báo giá, Tờ khai hải quan, Hóa đơn & thanh toán, Công việc & duyệt), chuyển 8 chặng có kiểm tra điều kiện; dữ liệu lưu RAM (DATA.coreShipments). Test: smoke PASS, e2e 30/30, glass-audit 11/11, visual-qa --tag glass issues: none; chưa commit/push.
 
@@ -96,7 +96,7 @@ Giữ giao diện glass hiện tại, không phá 8 màn/selector cũ; dữ li�
 
 === PROMPT G — mở rộng phân quyền (tuỳ chọn, Phase 1.13) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.7), QA-CHECKLIST.md (mục 16), README.md, AGENT-BRIEF.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.7), QA-CHECKLIST.md (mục 16), README.md, AGENT-BRIEF.md trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.13 đã xong local; giao diện Glassmorphism; có 8 màn; màn Lô hàng & Booking có nghiệp vụ lõi; phân quyền mô phỏng Quản trị/Nhân viên (DATA.authRoles/authUsers/authPermissions, chọn người dùng ở sidebar, badge topbar, modal “Xem quyền”, nút bị khoá + requirePermission guard, lưu RAM). Test: smoke PASS, e2e 33/33, glass-audit 11/11, visual-qa --tag glass issues: none; chưa commit/push.
 
@@ -113,7 +113,7 @@ Giữ giao diện glass hiện tại, không phá 8 màn/selector cũ; dữ li�
 
 === PROMPT H — hoàn thiện tiếp hồ sơ lô hàng & dữ liệu mẫu (tuỳ chọn, Phase 1.14) ===
 
-Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo đích là repo GitHub của riêng tôi, chưa cấu hình, thư mục tuỳ chọn ví dụ logiai-demo/). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.8), QA-CHECKLIST.md (mục 17), README.md, AGENT-BRIEF.md trước khi làm.
+Tôi đang tiếp tục dự án LogiAI OS — demo logistics/XNK tĩnh (nguồn gốc tham khảo: sunlight3d/ColeVN — không phải repo của tôi; repo của tôi là nhánh main của nmtuan201091/tuan-forward, private — clone bằng gh repo clone nmtuan201091/tuan-forward). Gói bàn giao nằm trong thư mục LogisticWeb này. Hãy đọc TRANG-THAI-BAN-GIAO.md (mục 3.8), QA-CHECKLIST.md (mục 17), README.md, AGENT-BRIEF.md trước khi làm.
 
 Hiện trạng: Phase 1.2 → 1.13 đã xong local; giao diện Glassmorphism; 8 màn; màn Lô hàng & Booking có CRUD + booking + báo giá + tờ khai + hóa đơn/thanh toán + công việc/duyệt + tự sinh số chứng từ + in/Lưu PDF báo giá & hóa đơn + xuất CSV + lịch sử thao tác; phân quyền mô phỏng Quản trị/Nhân viên. Test: smoke PASS, e2e 33/33, glass-audit 11/11, visual-qa --tag glass issues: none, 40 ảnh glass-*; chưa commit/push.
 

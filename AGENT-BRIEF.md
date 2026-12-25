@@ -6,9 +6,9 @@ Bạn đang tiếp tục dự án **LogiAI OS** — web demo logistics/XNK tiế
 
 - Nguồn gốc tham khảo: `sunlight3d/ColeVN` (thư mục `logiai-demo/`) — **không phải repo của bạn**, chỉ dùng để đối chiếu baseline.
 - Live bản gốc: `https://sunlight3d.github.io/ColeVN/logiai-demo/`
-- Repo đích: **chưa cấu hình** — repo GitHub của riêng bạn (thư mục tuỳ chọn, ví dụ `logiai-demo/`).
+- Repo GitHub (private): https://github.com/nmtuan201091/tuan-forward — nhánh `main`, remote `origin`; clone: `gh repo clone nmtuan201091/tuan-forward` (hoặc `git clone https://github.com/nmtuan201091/tuan-forward.git`).
 - Gói handoff: thư mục chứa file này (`TRANG-THAI-BAN-GIAO.md`, `README.md`, `HANDOFF.md`, `NEXT-STEPS.md`, `QA-CHECKLIST.md`, `HUONG-DAN-THAO-TAC.md`, `PROMPT-TIEP-THEO.txt`, `references/glassmorphism-SKILL.md`, `redesigned/`, `baseline/`, `assets/qa/`, `scripts/`).
-- Cập nhật gần nhất: 25/12/2026 (Phase 1.8 → 1.13: Glassmorphism, tính cước/soát giấy tờ, cảnh báo cut-off, nghiệp vụ lõi lô hàng, phân quyền Quản trị/Nhân viên, số chứng từ tự động/in PDF/CSV/lịch sử **đã xong local**; chưa commit/push).
+- Cập nhật gần nhất: 25/12/2026 (Phase 1.8 → 1.13: Glassmorphism, tính cước/soát giấy tờ, cảnh báo cut-off, nghiệp vụ lõi lô hàng, phân quyền Quản trị/Nhân viên, số chứng từ tự động/in PDF/CSV/lịch sử **đã xong local**; đã push repo private `nmtuan201091/tuan-forward` (nhánh `main`)).
 
 ## Hiện trạng
 

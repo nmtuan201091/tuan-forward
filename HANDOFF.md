@@ -1,12 +1,12 @@
 # HANDOFF — Đã làm gì & trạng thái hiện tại
 
-Cập nhật: **24/12/2026** (sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 số chứng từ tự động/in PDF/CSV/lịch sử; chưa commit/push).
+Cập nhật: **24/12/2026** (sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 số chứng từ tự động/in PDF/CSV/lịch sử; **đã push repo private `nmtuan201091/tuan-forward`, nhánh `main`**).
 
 ## 0. Bàn giao máy nhà — trạng thái hiện tại
 
 - Gói chuyển máy: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp thư mục `LogisticWeb/`).
   Tóm tắt bàn giao đầy đủ: **`TRANG-THAI-BAN-GIAO.md`** (đọc trước tiên).
-- Đã xong local (chưa commit/push): Phase 1 + 1.2 → **1.13**. Giao diện hiện tại là **Glassmorphism xanh dương
+- Đã xong và push lên repo private `nmtuan201091/tuan-forward` (nhánh `main`, commit đầu `bcd3987`): Phase 1 + 1.2 → **1.13**. Giao diện hiện tại là **Glassmorphism xanh dương
   nhạt** (`redesigned/glass.css`, nạp sau `theme.css`; `brutal.css` giữ để rollback nhưng **không nạp**).
   Mới nhất (Phase 1.13): **hoàn thiện hồ sơ lô hàng** — tự sinh số booking/báo giá/tờ khai/hóa đơn khi để trống,
   in/Lưu PDF báo giá & hóa đơn (xem trước + `window.print()`), xuất CSV danh sách lô hàng theo bộ lọc, tab
@@ -14,8 +14,7 @@ Cập nhật: **24/12/2026** (sau Phase 1.8 Glassmorphism + Phase 1.9 tính cư�
   Lô hàng & Booking (Phase 1.11), tính cước/soát giấy tờ, cảnh báo cut-off.
   Test mới nhất: smoke PASS, E2E **33/33 PASS**, visual QA `--tag glass` `issues: none`, `glass-audit.cjs`
   **11/11**, MANIFEST OK; ảnh `glass-*` (40 ảnh unique).
-- **Việc tiếp theo:** duyệt giao diện → commit/push lên **repo GitHub của riêng bạn** (chưa cấu hình; thư mục tuỳ chọn, copy thêm `glass.css`);
-  dọn kỹ thuật tuỳ chọn (gộp CSS, test Firefox/Safari/Edge, contrast audit, dữ liệu mẫu lệch); nếu làm thật
+- **Việc tiếp theo:** làm việc qua repo private **`nmtuan201091/tuan-forward`** (`gh repo clone nmtuan201091/tuan-forward`); commit/push các thay đổi mới; dọn kỹ thuật tuỳ chọn (gộp CSS, test Firefox/Safari/Edge, contrast audit, dữ liệu mẫu lệch); nếu làm thật
   thì chọn Phase 2. Prompt gợi ý: **PROMPT D** trong `PROMPT-TIEP-THEO.txt`.
 - Rollback: đổi link `glass.css` trong `index.html` thành `brutal.css` (Brutalism) hoặc xoá link theme lớp cuối
   (quay về ERP trung tính `theme.css`).
@@ -211,29 +210,22 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 
 ## 3. Trạng thái GitHub
 
-- **Chưa kết nối, chưa clone, chưa commit, chưa push** (thư mục làm việc không phải git repo).
+- **Đã cấu hình & push** repo private **`https://github.com/nmtuan201091/tuan-forward`** (nhánh `main`, remote `origin`, commit đầu `bcd3987`). Thư mục local đã là git repo; `gh` CLI đăng nhập tài khoản `nmtuan201091`, cấu hình lưu trong `.gh-config/` (đã gitignore, **không commit**).
 - Bản gốc trong `baseline/` giữ nguyên hash (đã kiểm tra lại bằng sha256sum):
   - `index.html`: `167DDFA508EA…`
   - `app.js`: `BAAD3EF78CA3…`
   - `data.js`: `E833948A6A0C…`
   - `styles.css`: `67EF79A5D804…`
 
-## 4. Cách đưa bản mới lên repo GitHub của riêng bạn
+## 4. Cách làm việc / đưa bản mới lên repo `nmtuan201091/tuan-forward`
 
-> Lưu ý: `sunlight3d/ColeVN` chỉ là **nguồn gốc tham khảo** (không phải repo của bạn) — **không push lên đó**. Đích là repo GitHub của riêng bạn; tên repo/thư mục do bạn chọn (ví dụ `logiai-demo/`).
+> Repo đích (private): **https://github.com/nmtuan201091/tuan-forward** — nhánh `main`. `sunlight3d/ColeVN` chỉ là **nguồn gốc tham khảo** (không phải của bạn) — không push lên đó.
 
-1. Tạo repo mới trên GitHub của bạn (hoặc dùng repo có sẵn của bạn) rồi clone/mở thư mục local.
-2. Copy các file changed/new từ `redesigned/` vào thư mục tuỳ chọn (ví dụ `logiai-demo/`):
-   - `index.html`
-   - `app.js`
-   - `data.js`
-   - `theme.css`
-   - `glass.css` (mới — theme glassmorphism hiện tại, **bắt buộc** vì `index.html` đang nạp)
-   - `brutal.css` (tuỳ chọn — giữ để rollback nếu muốn)
-   (`styles.css` giữ nguyên; nếu repo mới chưa có `styles.css` thì copy thêm từ `redesigned/styles.css`)
-3. Mở `<thư mục>/index.html` kiểm tra lại (hoặc chạy `scripts/visual-qa.cjs` trỏ đúng đường dẫn sau khi copy).
-4. `git status` → `git add <thư mục>` → `git commit` → `git push` (bạn tự làm hoặc giao cho người có quyền).
-5. Nếu muốn live bằng GitHub Pages: Settings → Pages → chọn nhánh/thư mục chứa bản demo → chờ deploy → mở URL Pages của bạn.
+1. Trên máy mới: `gh repo clone nmtuan201091/tuan-forward` (cần đăng nhập GitHub của bạn; hoặc `git clone https://github.com/nmtuan201091/tuan-forward.git`). Repo private nên cần quyền tài khoản `nmtuan201091`.
+2. Cấu trúc repo = toàn bộ thư mục làm việc (trừ `LogisticWeb-handoff-*.zip` và `.gh-config/` đã gitignore): `redesigned/` (source demo), `baseline/`, `scripts/`, `assets/qa/` (ảnh QA), tài liệu. Không cần copy tay từng file — sửa trực tiếp rồi commit.
+3. Chạy thử: `node scripts/smoke-test.cjs`, `node scripts/e2e-test.cjs` (33/33), `node scripts/glass-audit.cjs` (11/11), `node scripts/visual-qa.cjs --tag glass` (cần Chromium).
+4. `git add -A` → `git commit -m "..."` → `git push` (nhánh `main`, remote `origin`).
+5. Trạng thái live hiện **chưa bật GitHub Pages** (repo private; muốn xem live phải bật Pages hoặc chạy local `redesigned/index.html`).
 
 ## 5. Giới hạn hiện tại
 
@@ -260,7 +252,7 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 
 Xem `NEXT-STEPS.md`. Tóm tắt:
 
-1. **Duyệt & commit/push:** giao diện Glassmorphism đã xong local; làm theo mục 4 (copy `index.html`, `app.js`, `data.js`, `theme.css`, `glass.css` vào repo GitHub của riêng bạn — thư mục tuỳ chọn, ví dụ `logiai-demo/`). Muốn quay lại giao diện ERP trung tính: bỏ link `glass.css` trong `index.html`; muốn quay lại Brutalism: đổi link thành `brutal.css`.
+1. **Làm việc qua GitHub:** repo private `nmtuan201091/tuan-forward` đã có commit đầu; trên máy khác `gh repo clone nmtuan201091/tuan-forward`; sửa xong `git add -A && git commit && git push` (xem mục 4). Muốn quay lại giao diện ERP trung tính: bỏ link `glass.css` trong `index.html`; muốn quay lại Brutalism: đổi link thành `brutal.css`.
 2. **Mở rộng Phase 1.9 (tuỳ chọn):** bảng mã HS → nhóm hàng, biểu giá theo tuyến/phương thức thay đơn giá nhập tay, quy tắc giấy tờ chỉnh được, đọc nhiều packing list, in bảng tính cước/phiếu yêu cầu bổ sung chứng từ.
 3. **Mở rộng Phase 1.10 (tuỳ chọn):** dùng giờ hệ thống thật/cho nhập mốc cut-off, tự suy “chứng từ đã cập nhật” từ hồ sơ lô, thêm cut-off cho các lô khác, thông báo đẩy/nhắc việc.
 4. **Mở rộng Phase 1.13 (tuỳ chọn):** import CSV/Excel lô hàng & báo giá, gợi ý báo giá từ rate card theo tuyến/mode, in phiếu có mẫu số/chữ ký số, lịch sử có lọc/sắp xếp/xuất, khôi phục lịch sử khi tải lại (localStorage ở bản demo).

@@ -254,7 +254,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ## 5. Thứ tự ưu tiên gợi ý
 
-1. Duyệt giao diện **Glassmorphism xanh dương nhạt** + màn nghiệp vụ lõi “Lô hàng & Booking” + phân quyền Quản trị/Nhân viên + in/CSV/lịch sử + 2 card tính cước/soát giấy tờ + card cảnh báo cut-off; commit/push lên GitHub (copy thêm `glass.css`); dọn kỹ thuật tuỳ chọn.
+1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push commit đầu; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn.
 2. Chốt mục tiêu A/B/C; nếu B, chốt đúng 1 luồng hẹp + 1 khách hàng/đội vận hành thử nghiệm.
 3. Dựng backend + DB + auth/RBAC + CRUD lô hàng + audit log.
 4. Làm chứng từ: upload → OCR → đối chiếu → duyệt → xuất email/PDF thật.
