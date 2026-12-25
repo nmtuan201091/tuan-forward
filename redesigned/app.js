@@ -187,6 +187,15 @@
   }
 
   // Phase 1.13 — document auto-numbering, audit log, print & CSV helpers
+  function isValidDdMmYyyy(value) {
+    const str = String(value || "").trim();
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(str)) return false;
+    const [d, m, y] = str.split("/").map(Number);
+    if (m < 1 || m > 12 || d < 1) return false;
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  }
+
   function coreNowStamp() {
     const d = new Date();
     const p = (n) => String(n).padStart(2, "0");
@@ -382,6 +391,259 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(`Đã xuất ${rows.length} lô hàng ra tệp CSV (tải về máy).`, "success");
+  }
+
+  // Phase 1.14 — CSV import/template, rate card suggestion, history CSV
+  function csvEscape(v) {
+    return `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  }
+
+  function parseCsvText(text) {
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let inQuotes = false;
+    const src = String(text || "").replace(/^\uFEFF/, "");
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') { cell += '"'; i++; } else { inQuotes = false; }
+        } else { cell += ch; }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(cell); cell = "";
+      } else if (ch === "\n") {
+        row.push(cell); cell = ""; rows.push(row); row = [];
+      } else if (ch !== "\r") {
+        cell += ch;
+      }
+    }
+    if (cell.length || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => r.some((c) => String(c).trim() !== ""));
+  }
+
+  function resolveOpsIdFromCsv(text) {
+    const t = String(text || "").trim().toLowerCase();
+    if (!t) return state.currentOpsId || "ops-export";
+    const ops = (DATA.operations || []).find((o) =>
+      [o.id, o.name, o.shortName].some((v) => String(v || "").trim().toLowerCase() === t)
+    );
+    return ops ? ops.id : null;
+  }
+
+  function downloadShipmentCsvTemplate() {
+    const header = ["Mã lô", "Mảng", "Khách hàng", "Tuyến", "Phương thức", "Dịch vụ", "Incoterm", "ETD", "ETA", "Người phụ trách", "Hàng hoá", "HS Code", "Số kiện", "Gross kg", "CBM", "Ghi chú"];
+    const example = ["SHP-261301", "Xuất khẩu US / EU (Sea & Air)", "Công ty Mẫu", "Hải Phòng → Los Angeles", "FCL 2×40'HC", "FCL export", "FOB", "20/12/2026", "26/12/2026", "Nguyễn Thu Hà", "Hàng điện tử", "85176299", "120", "2500", "18.5", "Lô nhập từ CSV mẫu"];
+    const csv = "\uFEFF" + [header, example].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mau-nhap-lo-hang.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Đã tải tệp mẫu CSV nhập lô hàng (mau-nhap-lo-hang.csv).", "success");
+  }
+
+  async function importShipmentsFromFile(file) {
+    if (!requirePermission("shipment.create", "nhập CSV lô hàng")) return;
+    if (!file) return;
+    if (!/\.csv$/i.test(file.name || "") && !/csv/i.test(file.type || "")) {
+      showToast("Chỉ nhận tệp .csv (CSV). Vui lòng chọn lại.", "error");
+      return;
+    }
+    if (Number(file.size) > 2 * 1024 * 1024) {
+      showToast("Tệp CSV quá lớn (giới hạn 2 MB cho bản demo).", "error");
+      return;
+    }
+    let table;
+    try {
+      table = parseCsvText(await file.text());
+    } catch (err) {
+      showToast("Không đọc được tệp CSV.", "error");
+      return;
+    }
+    if (!table.length) { showToast("Tệp CSV trống.", "error"); return; }
+    const openResult = (bodyHtml, sub) => {
+      openModal("Kết quả nhập CSV lô hàng", sub, bodyHtml, `<button class="btn btn-primary" id="btnCloseImportResult" type="button">Đóng</button>`);
+      const b = $("#btnCloseImportResult");
+      if (b) b.addEventListener("click", closeModal);
+    };
+    if (table.length < 2) {
+      openResult(`<div class="upload-empty">Tệp chỉ có dòng tiêu đề, không có dòng dữ liệu.</div>`, file.name);
+      return;
+    }
+    const headers = table[0].map((h) => String(h || "").trim().toLowerCase());
+    const col = (...names) => {
+      for (const n of names) {
+        const idx = headers.indexOf(String(n).trim().toLowerCase());
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    };
+    const c = {
+      id: col("Mã lô"), ops: col("Mảng"), customer: col("Khách hàng"), route: col("Tuyến"), mode: col("Phương thức"), service: col("Dịch vụ"), incoterm: col("Incoterm"), etd: col("ETD"), eta: col("ETA"), owner: col("Người phụ trách"), cargo: col("Hàng hoá"), hs: col("HS Code", "HS"), cartons: col("Số kiện"), gross: col("Gross kg", "Gross"), cbm: col("CBM"), note: col("Ghi chú")
+    };
+    const missingCols = [];
+    if (c.customer < 0) missingCols.push("Khách hàng");
+    if (c.route < 0) missingCols.push("Tuyến");
+    if (c.etd < 0) missingCols.push("ETD");
+    if (c.eta < 0) missingCols.push("ETA");
+    if (missingCols.length) {
+      openResult(`<div class="upload-empty">CSV thiếu cột bắt buộc: ${escapeHtml(missingCols.join(", "))}.</div><div class="upload-note">Cột bắt buộc: Khách hàng, Tuyến, ETD, ETA (dd/mm/yyyy). Bấm “Tải mẫu CSV” để xem đúng định dạng.</div>`, file.name);
+      return;
+    }
+    const existingIds = new Set([...(state.coreShipments || []).map((s) => s.id), ...((DATA.shipments || []).map((s) => s.id))]);
+    const imported = [];
+    const errors = [];
+    const dataRows = table.slice(1);
+    dataRows.forEach((r, i) => {
+      const lineNo = i + 2;
+      const val = (idx) => (idx >= 0 && r[idx] != null ? String(r[idx]).trim() : "");
+      try {
+        const customer = val(c.customer);
+        const route = val(c.route);
+        const etd = val(c.etd);
+        const eta = val(c.eta);
+        if (!customer) throw new Error("thiếu Khách hàng");
+        if (!route) throw new Error("thiếu Tuyến");
+        if (!isValidDdMmYyyy(etd)) throw new Error("ETD phải theo định dạng dd/mm/yyyy");
+        if (!isValidDdMmYyyy(eta)) throw new Error("ETA phải theo định dạng dd/mm/yyyy");
+        const opsRaw = val(c.ops);
+        const opsId = resolveOpsIdFromCsv(opsRaw);
+        if (!opsId) throw new Error(`Mảng “${opsRaw}” không hợp lệ (VD: Xuất khẩu US / EU (Sea & Air))`);
+        const idRaw = val(c.id);
+        if (idRaw) {
+          if (!/^(SHP|IMP|DOM)-[0-9]{3,}$/i.test(idRaw)) throw new Error("Mã lô phải có dạng SHP-xxxxxx / IMP-xxxxxx / DOM-xxxxxx");
+          if (existingIds.has(idRaw)) throw new Error(`mã ${idRaw} đã tồn tại`);
+        }
+        const toNum = (raw, label) => {
+          const n = Number(String(raw || "0").replace(/,/g, "").trim() || 0);
+          if (!Number.isFinite(n) || n < 0) throw new Error(`${label} phải là số ≥ 0`);
+          return n;
+        };
+        const cartons = toNum(val(c.cartons), "Số kiện");
+        const grossKg = toNum(val(c.gross), "Gross kg");
+        const cbm = toNum(val(c.cbm), "CBM");
+        const id = idRaw || newCoreShipmentCode(opsId);
+        if (existingIds.has(id)) throw new Error(`mã ${id} đã tồn tại`);
+        const mode = val(c.mode) || (opsId === "ops-import" ? "LCL" : "FCL 20'DC");
+        const service = val(c.service) || (opsId === "ops-import" ? "FCL import" : opsId === "ops-domestic" ? "Domestic" : "FCL export");
+        const incoterm = val(c.incoterm) || "FOB";
+        const owner = val(c.owner) || currentAuthUser().name;
+        const cargo = val(c.cargo);
+        const hsCode = val(c.hs);
+        const note = val(c.note);
+        const created = {
+          id, opsId, customer, route, mode, service, incoterm, etd, eta, owner, cargo, hsCode, cartons, grossKg, cbm, note,
+          stage: "new",
+          createdAt: coreDemoToday(),
+          updatedAt: coreDemoToday(),
+          booking: { status: "draft", carrier: "", bookingNo: "", vessel: "", voyage: "", siCutoff: "", cfsCutoff: "", etd: "", eta: "", containers: [], note: "" },
+          quote: { status: "draft", quoteNo: "", validUntil: "", currency: "VND", items: [], note: "" },
+          customs: { status: "draft", declarationNo: "", type: opsId === "ops-import" ? "Nhập khẩu" : "Xuất khẩu", office: "", submittedAt: "", clearedAt: "", note: "" },
+          invoice: { invoiceNo: "", issuedAt: "", dueDate: "", amount: 0, paidAmount: 0, payments: [], note: "" },
+          tasks: [],
+          approvals: []
+        };
+        state.coreShipments.push(created);
+        existingIds.add(id);
+        if (Array.isArray(DATA.shipments)) {
+          DATA.shipments.push({ id, opsId, customer, route, mode, etd, eta, status: "good", statusLabel: "Mới tạo", nextAction: "Tạo booking & bổ sung chứng từ", owner, fromCoreScreen: true });
+        }
+        logCoreAction(id, "Nhập CSV lô hàng", `${customer} • ${route} • dòng ${lineNo}`);
+        imported.push(created);
+      } catch (err) {
+        errors.push({ line: lineNo, message: err && err.message ? err.message : String(err) });
+      }
+    });
+    if (imported.length) {
+      state.selectedShipId = imported[0].id;
+      state.shipTab = "overview";
+      renderView();
+      updateShipmentCount();
+    }
+    const errorsHtml = errors.length
+      ? `<div class="ship-section-title">Dòng lỗi / bỏ qua (${errors.length})</div>
+         <div class="table-wrap"><table class="quote-items-table"><thead><tr><th>Dòng</th><th>Lý do</th></tr></thead><tbody>${errors.map((e) => `<tr><td class="tabular">${e.line}</td><td>${escapeHtml(e.message)}</td></tr>`).join("")}</tbody></table></div>`
+      : "";
+    const okHtml = imported.length
+      ? `<div class="upload-note">Đã nhập <strong>${imported.length}</strong> lô: ${imported.map((s) => `<strong>${escapeHtml(s.id)}</strong> — ${escapeHtml(s.customer)}`).join("; ")}. Các lô mới ở chặng “Mới tạo”.</div>`
+      : `<div class="upload-empty">Không có dòng hợp lệ nào được nhập.</div>`;
+    openResult(
+      `${okHtml}${errorsHtml}<div class="upload-note">Cột bắt buộc: Khách hàng, Tuyến, ETD, ETA (dd/mm/yyyy). Cột tuỳ chọn: Mã lô (để trống sẽ tự sinh), Mảng, Phương thức, Dịch vụ, Incoterm, Người phụ trách, Hàng hoá, HS Code, Số kiện, Gross kg, CBM, Ghi chú. Dữ liệu nhập lưu RAM.</div>`,
+      `${file.name} • ${dataRows.length} dòng dữ liệu • ${imported.length} thành công • ${errors.length} lỗi`
+    );
+    if (imported.length) {
+      showToast(`Đã nhập ${imported.length} lô từ CSV${errors.length ? ` (${errors.length} dòng lỗi/bỏ qua)` : ""}.`, errors.length ? "info" : "success");
+    } else {
+      showToast(`Không nhập được dòng nào — ${errors.length} dòng lỗi.`, "error");
+    }
+  }
+
+  function exportShipHistoryCsv(shipId) {
+    const entries = (state.coreAuditLog || []).filter((e) => e.shipmentId === shipId);
+    if (!entries.length) {
+      showToast("Chưa có lịch sử để xuất cho lô này.", "info");
+      return;
+    }
+    const header = ["Thời gian", "Người dùng", "Vai trò", "Mã lô", "Hành động", "Chi tiết"];
+    const lines = [header.map(csvEscape).join(",")];
+    entries.forEach((e) => {
+      const roleLabel = ((DATA.authRoles || {})[e.role] || {}).label || e.role || "";
+      lines.push([e.time, e.user, roleLabel, e.shipmentId, e.action, e.detail].map(csvEscape).join(","));
+    });
+    const csv = "\uFEFF" + lines.join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `lich-su-${shipId || "lo-hang"}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Đã xuất ${entries.length} mục lịch sử của lô ${escapeHtml(shipId)} ra CSV.`, "success");
+  }
+
+  function findRateCardForShip(ship) {
+    const mode = String((ship && ship.mode) || "").trim().toLowerCase();
+    return (DATA.rateCardTemplates || []).find((r) => String(r.mode || "").trim().toLowerCase() === mode) || null;
+  }
+
+  function buildRateCardQuote(ship) {
+    const tpl = findRateCardForShip(ship);
+    if (!tpl) return { error: `Chưa có rate card cho phương thức “${(ship && ship.mode) || "—"}”.` };
+    const routeLabel = String((ship && ship.route) || "—").replace(/\s*→\s*/g, " → ");
+    const items = [];
+    if (tpl.kind === "fcl") {
+      const n = Number(tpl.containers) || 1;
+      items.push({ desc: `Ocean freight ${routeLabel}`, qty: n, unit: tpl.unit, unitPrice: tpl.oceanUnitPrice });
+      items.push({ desc: "THC cảng đi", qty: n, unit: "container", unitPrice: tpl.thcUnitPrice });
+      items.push({ desc: "Phí chứng từ (B/L, manifest)", qty: 1, unit: "lô", unitPrice: tpl.docsFee });
+      items.push({ desc: "Phí nâng hạ / CFS", qty: n, unit: "container", unitPrice: tpl.cfsUnitPrice });
+    } else if (tpl.kind === "lcl") {
+      const cbm = Number(ship.cbm) || 0;
+      if (!(cbm > 0)) return { error: "Lô chưa có thể tích CBM để tính rate card LCL." };
+      items.push({ desc: `LCL ocean freight ${routeLabel}`, qty: cbm, unit: "CBM", unitPrice: tpl.oceanUnitPrice });
+      items.push({ desc: "CFS / đóng ghép", qty: cbm, unit: "CBM", unitPrice: tpl.cfsUnitPrice });
+      items.push({ desc: "THC cảng đích", qty: 1, unit: "lô", unitPrice: tpl.thcFee });
+      items.push({ desc: "Phí chứng từ (HBL/DO)", qty: 1, unit: "lô", unitPrice: tpl.docsFee });
+    } else if (tpl.kind === "air") {
+      const kg = Number(ship.grossKg) || 0;
+      if (!(kg > 0)) return { error: "Lô chưa có Gross kg để tính rate card hàng không." };
+      items.push({ desc: `Air freight ${routeLabel}`, qty: kg, unit: "kg", unitPrice: tpl.oceanUnitPrice });
+      items.push({ desc: "Phí chứng từ (AWB)", qty: 1, unit: "lô", unitPrice: tpl.docsFee });
+    } else {
+      items.push({ desc: `Road freight ${routeLabel}`, qty: 1, unit: "chuyến", unitPrice: tpl.oceanUnitPrice });
+      items.push({ desc: "Phí chứng từ", qty: 1, unit: "lô", unitPrice: tpl.docsFee });
+    }
+    const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0) * (Number(it.unitPrice) || 0), 0);
+    return { tpl, items, total };
   }
 
   function setSidebarOpen(open) {
@@ -3040,6 +3302,9 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
               ${(DATA.shipmentStages || []).map((st) => `<option value="${st.id}" ${state.shipStageFilter === st.id ? "selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
             </select>
             <button class="btn btn-outline" id="btnExportShipments" type="button">Xuất CSV</button>
+            <button class="btn btn-outline" id="btnTemplateShipments" type="button">Tải mẫu CSV</button>
+            <button class="btn btn-outline" id="btnImportShipments" type="button">Nhập CSV</button>
+            <input type="file" id="shipCsvInput" accept=".csv,text/csv" hidden />
             <button class="btn btn-primary" id="btnAddShipment" type="button">+ Thêm lô hàng</button>
           </div>
         </div>
@@ -3304,7 +3569,13 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     const q = s.quote || {};
     const items = q.items || [];
     const total = quoteTotal(q);
+    const rc = findRateCardForShip(s);
     return `
+      ${
+        rc
+          ? `<div class="upload-note">Có rate card mẫu cho phương thức <strong>${escapeHtml(s.mode)}</strong> (${escapeHtml(rc.effective)}): bấm “Điền từ rate card” để thay toàn bộ dòng phí hiện tại bằng đơn giá mẫu.</div>`
+          : `<div class="upload-note">Chưa có rate card cho phương thức <strong>${escapeHtml(s.mode || "—")}</strong> — bạn vẫn có thể thêm dòng phí nhập tay.</div>`
+      }
       <div class="form-row-2">
         <div>
           <label for="qtNo">Số báo giá</label>
@@ -3367,6 +3638,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       <div class="doc-input-actions">
         <div class="row-actions">
           <button class="btn btn-outline" id="btnAddQuoteItem" type="button">+ Thêm dòng phí</button>
+          <button class="btn btn-outline" id="btnQuoteFromRateCard" type="button"${rc ? "" : ' disabled title="Chưa có rate card cho phương thức này"'}>Điền từ rate card</button>
           <button class="btn btn-outline" id="btnPrintQuote" type="button">In / Lưu PDF</button>
           <button class="btn btn-primary" id="btnSaveQuote" type="button">Lưu báo giá</button>
         </div>
@@ -3620,7 +3892,10 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
   function renderShipHistoryTab(s) {
     const entries = (state.coreAuditLog || []).filter((e) => e.shipmentId === s.id);
     return `
-      <div class="ship-history-head"><span class="cell-sub">${entries.length} thao tác được ghi nhận cho lô này (mô phỏng, lưu RAM) — mới nhất ở trên.</span></div>
+      <div class="ship-history-head">
+        <span class="cell-sub">${entries.length} thao tác được ghi nhận cho lô này (mô phỏng, lưu RAM) — mới nhất ở trên.</span>
+        <button class="btn btn-sm btn-outline" id="btnExportShipHistory" type="button">Xuất CSV lịch sử</button>
+      </div>
       <div class="ship-history-list">
         ${
           entries.length
@@ -3794,8 +4069,8 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (!(DATA.operations || []).some((o) => o.id === opsId)) return fail("Mảng vận hành không hợp lệ.");
     if (!customer) return fail("Vui lòng nhập khách hàng.");
     if (!route) return fail("Vui lòng nhập tuyến.");
-    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(etd)) return fail("ETD phải theo định dạng dd/mm/yyyy.");
-    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(eta)) return fail("ETA phải theo định dạng dd/mm/yyyy.");
+    if (!isValidDdMmYyyy(etd)) return fail("ETD phải theo định dạng dd/mm/yyyy.");
+    if (!isValidDdMmYyyy(eta)) return fail("ETA phải theo định dạng dd/mm/yyyy.");
     if (cartons < 0 || grossKg < 0 || cbm < 0) return fail("Số kiện, khối lượng, thể tích phải lớn hơn hoặc bằng 0.");
     const editing = shipId ? findCoreShipment(shipId) : null;
     let targetId;
@@ -3935,6 +4210,41 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (printQuoteBtn) printQuoteBtn.addEventListener("click", () => openPrintDoc(state.selectedShipId, "quote"));
     const printInvoiceBtn = $("#btnPrintInvoice");
     if (printInvoiceBtn) printInvoiceBtn.addEventListener("click", () => openPrintDoc(state.selectedShipId, "invoice"));
+    const templateShipBtn = $("#btnTemplateShipments");
+    if (templateShipBtn) templateShipBtn.addEventListener("click", downloadShipmentCsvTemplate);
+    const importShipBtn = $("#btnImportShipments");
+    const shipCsvInput = $("#shipCsvInput");
+    if (importShipBtn && shipCsvInput) {
+      importShipBtn.addEventListener("click", () => {
+        if (!requirePermission("shipment.create", "nhập CSV lô hàng")) return;
+        shipCsvInput.value = "";
+        shipCsvInput.click();
+      });
+      shipCsvInput.addEventListener("change", async () => {
+        const file = shipCsvInput.files && shipCsvInput.files[0];
+        if (file) await importShipmentsFromFile(file);
+        shipCsvInput.value = "";
+      });
+    }
+    const rateCardBtn = $("#btnQuoteFromRateCard");
+    if (rateCardBtn) {
+      rateCardBtn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        if (!requirePermission("quote.edit", "điền báo giá từ rate card")) return;
+        const built = buildRateCardQuote(ship);
+        if (built.error) { showToast(escapeHtml(built.error), "info"); return; }
+        ship.quote = ship.quote || {};
+        ship.quote.items = built.items;
+        ship.quote.note = `Sinh từ rate card ${built.tpl.effective} — ${built.tpl.note}`;
+        ship.updatedAt = coreDemoToday();
+        logCoreAction(ship.id, "Điền báo giá từ rate card", `${built.tpl.mode} • ${built.tpl.effective} • ${built.items.length} dòng • ${fmtVnd(built.total)}`);
+        renderView();
+        showToast(`Đã điền ${built.items.length} dòng phí từ rate card <strong>${escapeHtml(built.tpl.mode)}</strong> — tổng ${fmtVnd(built.total)}.`, "success");
+      });
+    }
+    const exportHistBtn = $("#btnExportShipHistory");
+    if (exportHistBtn) exportHistBtn.addEventListener("click", () => exportShipHistoryCsv(state.selectedShipId));
     $$(".ship-open-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedShipId = btn.dataset.shipId;

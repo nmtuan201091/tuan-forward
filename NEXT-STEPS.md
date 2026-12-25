@@ -166,6 +166,20 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ---
 
+### 1.12. Phase 1.14 — Nhập CSV lô hàng, gợi ý báo giá từ Rate Card, xuất CSV lịch sử, dọn dữ liệu mẫu ✅ ĐÃ XONG (25/12/2026)
+
+> Yêu cầu: “Giờ thực hiện tiếp công việc còn tồn.”
+
+- [x] Nhập CSV lô hàng: nút `#btnImportShipments` + `#shipCsvInput`; tải mẫu `#btnTemplateShipments` (`mau-nhap-lo-hang.csv`); parser CSV; cột bắt buộc Khách hàng/Tuyến/ETD/ETA (kiểm ngày thực `isValidDdMmYyyy`); báo lỗi theo dòng + modal kết quả; lô mới stage new, đồng bộ queue, ghi lịch sử; chọn lô đầu; giới hạn 2 MB, `.csv`; lưu RAM.
+- [x] Gợi ý báo giá từ Rate Card: `DATA.rateCardTemplates` 8 mẫu (FCL 20'DC/40'HC/2-3-4×40'HC, LCL, Air, Road); nút `#btnQuoteFromRateCard` trong tab Báo giá; thay dòng phí + ghi chú + lịch sử; cần `quote.edit`. Kiểm chứng SHP-261211 237.5M → 225.5M.
+- [x] Xuất CSV lịch sử: `#btnExportShipHistory` → `lich-su-<mã>.csv`.
+- [x] Dọn dữ liệu mẫu: SHP-261201 ETD 14/12, ETA 06/01/2027 (ops tracking); DN-2026-089 tuyến CMT → SAV; form tạo/sửa lô dùng kiểm tra ngày thực.
+- [x] Kiểm thử: smoke PASS; E2E **35/35 PASS**; `glass-audit` 11/11; visual QA 8 màn `issues: none`; `qa-states` thêm `glass-quote-ratecard-1440.png` (20 state, 41 ảnh glass); contrast 0 dưới 3:1, 39/1.519 dưới AA (≥4.03:1).
+- [x] Cập nhật tài liệu (`TRANG-THAI-BAN-GIAO.md` mục 3.9, `QA-CHECKLIST.md` mục 18, `HANDOFF.md`, `README.md`, `AGENT-BRIEF.md`, `HUONG-DAN-THAO-TAC.md`, `PROMPT-TIEP-THEO.txt`), MANIFEST + zip, commit & push repo `nmtuan201091/tuan-forward`.
+- [ ] Mở rộng (tuỳ chọn): import `.xlsx`, nhập sub-record từ CSV; rate card chỉnh UI/theo tuyến & hãng tàu; xác nhận trước khi thay dòng phí; lịch sử lọc/tìm/xuất toàn bộ + lưu localStorage; đồng bộ tracking ops ↔ queue; test Firefox/Safari/Edge thật + screen reader.
+
+---
+
 ---
 
 ## 2. Phase 2 — MVP thật cho 1 luồng forwarder
@@ -254,7 +268,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ## 5. Thứ tự ưu tiên gợi ý
 
-1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push commit đầu; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn.
+1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.14; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn (test trình duyệt thật, gộp CSS, đồng bộ dữ liệu mẫu).
 2. Chốt mục tiêu A/B/C; nếu B, chốt đúng 1 luồng hẹp + 1 khách hàng/đội vận hành thử nghiệm.
 3. Dựng backend + DB + auth/RBAC + CRUD lô hàng + audit log.
 4. Làm chứng từ: upload → OCR → đối chiếu → duyệt → xuất email/PDF thật.

@@ -348,6 +348,15 @@ data.coreAuditLog.forEach((e) => {
   assert.ok(glass.includes(needle), `phase 1.13 style missing: ${needle}`);
 });
 
+// Phase 1.14: CSV import/template, rate card quote suggestion, history CSV
+assert.ok(Array.isArray(data.rateCardTemplates) && data.rateCardTemplates.length >= 6, "rate card templates missing");
+data.rateCardTemplates.forEach((r) => {
+  assert.ok(r.id && r.mode && r.kind && typeof r.oceanUnitPrice === "number", `rate card invalid: ${r.id}`);
+});
+["isValidDdMmYyyy", "parseCsvText", "resolveOpsIdFromCsv", "downloadShipmentCsvTemplate", "importShipmentsFromFile", "exportShipHistoryCsv", "findRateCardForShip", "buildRateCardQuote", "btnTemplateShipments", "btnImportShipments", "shipCsvInput", "btnQuoteFromRateCard", "btnExportShipHistory", "Nhập CSV lô hàng", "Xuất CSV lịch sử"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `phase 1.14 code missing: ${needle}`);
+});
+
 console.log("PASS: dashboard render, queue rows, data, theme link, phase 1.2 copy/labels");
 console.log("PASS: phase 1.3 document intake data/structure (3 mails, 5 attachments)");
 console.log("PASS: phase 1.4 vessel tracking samples/structure (5 voyages)");
@@ -359,5 +368,6 @@ console.log("PASS: phase 1.10 CFS/SI cut-off entries + warning rendering hooks (
 console.log("PASS: phase 1.11 core shipments (8 stages, 5 core samples, sub-records + UI hooks)");
 console.log("PASS: phase 1.12 RBAC (admin wildcard, staff limited, auth users/permissions + guards)");
 console.log("PASS: phase 1.13 auto doc numbers, print docs, CSV export, audit history hooks");
+console.log("PASS: phase 1.14 CSV import/template, rate card quote suggestion, history CSV");
 console.log("shipments:", data.shipments.length);
 console.log("dashboard html length:", html.length);

@@ -106,12 +106,12 @@
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 16848,
+          "htmlLength": 17136,
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-shipments-390.png",
           "size": {
             "width": 390,
-            "height": 2370
+            "height": 2411
           }
         },
         "docs": {
@@ -510,12 +510,12 @@
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 16848,
+          "htmlLength": 17136,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-shipments-1280.png",
           "size": {
             "width": 1280,
-            "height": 1601
+            "height": 1631
           }
         },
         "docs": {
@@ -668,7 +668,7 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 16848,
+          "htmlLength": 17136,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-shipments-1440.png",
           "size": {

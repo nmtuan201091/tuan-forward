@@ -687,6 +687,77 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.ok(csvInfo.hasHeader && csvInfo.hasSHP && csvInfo.hasIMP && csvInfo.len > 300, "CSV content missing: " + JSON.stringify(csvInfo));
   });
 
+  await check("shipment CSV import: template download, valid rows imported, invalid rows reported", async () => {
+    await go("shipments");
+    // template download
+    await evaluate(cdp, `(() => { const orig = URL.createObjectURL.bind(URL); window.__csvBlob = null; URL.createObjectURL = (b) => { window.__csvBlob = b; return orig(b); }; window.__restoreCreate = () => { URL.createObjectURL = orig; }; return true; })()`);
+    await click("#btnTemplateShipments");
+    await sleep(200);
+    const tpl = await evaluate(cdp, `(async () => { const t = window.__csvBlob ? await window.__csvBlob.text() : ""; if (window.__restoreCreate) window.__restoreCreate(); return { len: t.length, hasHeader: t.includes("Mã lô") && t.includes("Khách hàng") && t.includes("ETD") && t.includes("Gross kg") }; })()`);
+    assert.ok(tpl.hasHeader && tpl.len > 150, "CSV template content missing: " + JSON.stringify(tpl));
+    // import mixed valid/invalid CSV
+    const csvContent = [
+      ["Mã lô", "Mảng", "Khách hàng", "Tuyến", "Phương thức", "Dịch vụ", "Incoterm", "ETD", "ETA", "Người phụ trách", "Hàng hoá", "HS Code", "Số kiện", "Gross kg", "CBM", "Ghi chú"].join(","),
+      ',Xuất khẩu US / EU (Sea & Air),"Công ty CSV A",Hải Phòng → Los Angeles,FCL 2×40\'HC,FCL export,FOB,20/12/2026,26/12/2026,Nguyễn Thu Hà,"Hàng điện tử, mẫu",85176299,100,2000,15.5,"Dòng hợp lệ 1"',
+      'SHP-261398,ops-import,Công ty CSV B,Busan → Hải Phòng,LCL,LCL consol,CIF,21/12/2026,28/12/2026,Vũ Thị Lan,"Hàng mẫu",85176299,50,800,4.2,"Dòng hợp lệ 2"',
+      ',ops-export,Công ty CSV Lỗi,Hải Phòng → LAX,FCL 2×40\'HC,FCL export,FOB,32/13/2026,26/12/2026,Nguyễn Thu Hà,"Hàng lỗi",85176299,10,100,1,"Ngày sai"',
+      ',ops-export,,Hải Phòng → LAX,FCL 2×40\'HC,FCL export,FOB,20/12/2026,26/12/2026,Nguyễn Thu Hà,"Hàng lỗi",85176299,10,100,1,"Thiếu khách"',
+      'SHP-261201,ops-export,Trùng mã,Hải Phòng → LAX,FCL 2×40\'HC,FCL export,FOB,20/12/2026,26/12/2026,Nguyễn Thu Hà,"Hàng lỗi",85176299,10,100,1,"Trùng mã"'
+    ].join("\r\n");
+    await evaluate(cdp, `(() => {
+      const file = new File([${JSON.stringify(csvContent)}], "lo-hang-test.csv", { type: "text/csv" });
+      const dt = new DataTransfer(); dt.items.add(file);
+      const input = document.querySelector("#shipCsvInput");
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("Kết quả nhập CSV")`, { timeout: 4000, label: "import result modal" });
+    const resultText = await text("#modalBody");
+    assert.ok(resultText.includes("Đã nhập 2") || resultText.includes("2 lô"), "import success summary missing: " + resultText.slice(0, 220));
+    assert.ok(resultText.includes("Dòng lỗi / bỏ qua (3)"), "import error count missing: " + resultText.slice(0, 300));
+    assert.ok(resultText.includes("ETD phải theo định dạng dd/mm/yyyy") && resultText.includes("thiếu Khách hàng") && resultText.includes("đã tồn tại"), "import row error details missing: " + resultText.slice(0, 420));
+    await click("#btnCloseImportResult");
+    await sleep(150);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 7`, { label: "imported rows in table" });
+    assert.strictEqual((await text("#navShipmentCount")).trim(), "7", "nav shipment count should be 7 after import");
+    assert.ok((await text("#shipDetailCard")).includes("Công ty CSV A"), "first imported shipment should be selected");
+    // cleanup imported rows
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty CSV A")); if (!row) throw new Error("CSV A row missing"); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 6`, { label: "CSV A removed" });
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty CSV B")); if (!row) throw new Error("CSV B row missing"); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5`, { label: "CSV B removed" });
+    assert.strictEqual((await text("#navShipmentCount")).trim(), "5", "nav shipment count should return to 5");
+  });
+
+  await check("shipment rate card quote suggestion & history CSV export", async () => {
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261211"]');
+    await waitFor(cdp, `document.querySelector("#shipDetailCard").innerText.includes("SHP-261211")`, { label: "rate card shipment" });
+    await click('.ship-tab[data-ship-tab="quote"]');
+    await sleep(120);
+    const beforeQuote = await evaluate(cdp, `({ btn: document.querySelector("#btnQuoteFromRateCard") ? !document.querySelector("#btnQuoteFromRateCard").disabled : false, total: (document.querySelector(".quote-total-row") || {}).innerText || "", hasNote: document.querySelector("#shipTabBody").innerText.includes("rate card") })`);
+    assert.ok(beforeQuote.btn && beforeQuote.hasNote && beforeQuote.total.includes("237.500.000"), "expected initial quote total 237.500.000 with rate card button: " + JSON.stringify(beforeQuote));
+    await click("#btnQuoteFromRateCard");
+    await sleep(180);
+    const afterQuote = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#shipTabBody .quote-item-row"))[0]; return { total: (document.querySelector(".quote-total-row") || {}).innerText || "", note: (document.querySelector("#qtNote") || {}).value || "", firstDesc: row ? row.querySelector('[data-qi-field="desc"]').value : "", firstPrice: row ? row.querySelector('[data-qi-field="unitPrice"]').value : "" }; })()`);
+    assert.ok(afterQuote.total.includes("225.500.000"), "rate card quote total should become 225.500.000: " + JSON.stringify(afterQuote));
+    assert.ok(afterQuote.note.includes("Sinh từ rate card"), "rate card note missing: " + afterQuote.note);
+    assert.strictEqual(afterQuote.firstPrice, "52000000", "4x40 rate card ocean unit price should be 52.000.000");
+    await click('.ship-tab[data-ship-tab="history"]');
+    await sleep(120);
+    const histText = await text("#shipTabBody .ship-history-list");
+    assert.ok(histText.includes("Điền báo giá từ rate card"), "rate card action missing in history");
+    // history CSV export
+    await evaluate(cdp, `document.querySelector("#toastContainer").innerHTML = ""; true`);
+    await evaluate(cdp, `(() => { const orig = URL.createObjectURL.bind(URL); window.__csvBlob = null; URL.createObjectURL = (b) => { window.__csvBlob = b; return orig(b); }; window.__restoreCreate = () => { URL.createObjectURL = orig; }; return true; })()`);
+    await click("#btnExportShipHistory");
+    await sleep(250);
+    assert.ok((await text("#toastContainer")).includes("CSV"), "history CSV toast missing");
+    const histCsv = await evaluate(cdp, `(async () => { const t = window.__csvBlob ? await window.__csvBlob.text() : ""; if (window.__restoreCreate) window.__restoreCreate(); return { len: t.length, header: t.includes("Thời gian") && t.includes("Hành động"), seed: t.includes("Gửi yêu cầu duyệt"), id: t.includes("SHP-261211") }; })()`);
+    assert.ok(histCsv.header && histCsv.seed && histCsv.id && histCsv.len > 150, "history CSV content missing: " + JSON.stringify(histCsv));
+  });
+
   await check("RBAC: admin vs staff — role switch locks/unlocks actions across modules", async () => {
     // default role is admin
     await go("shipments");

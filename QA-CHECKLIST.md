@@ -13,17 +13,17 @@ Bản `baseline/` giữ nguyên (không sửa). Chưa commit/push.
 | `node scripts/smoke-test.cjs` | PASS — render dashboard, 9 shipments, nhãn copy/label, theme link |
 | `node scripts/visual-qa.cjs --tag after` | 7 màn × 1440/1280/390, `issues: none`, không tràn ngang document (theme ERP trung tính trước Phase 1.6) |
 | `node scripts/visual-qa.cjs --tag brutal` | 7 màn × 1440/1280/390 dưới theme brutalism, `issues: none`, không tràn ngang |
-| `node scripts/e2e-test.cjs` | PASS 33/33 checks (desktop 1440, 1280, mobile 390; gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cảnh báo cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + danh bạ) |
+| `node scripts/e2e-test.cjs` | PASS 35/35 checks (desktop 1440, 1280, mobile 390; gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cảnh báo cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + nhập CSV/rate card/lịch sử + danh bạ) |
 | `node scripts/qa-states.cjs` | Chụp 13 ảnh trạng thái theme ERP (`after-*`) |
 | `node scripts/qa-states.cjs --tag brutal` | Chụp 15 ảnh trạng thái theme brutalism (`brutal-*`, thêm allocation + allocation LCL) |
 | `node scripts/brutal-audit.cjs` | **PASS 10/10 states** — audit computed style theo checklist skill `brutalism` |
 | `node scripts/visual-qa.cjs --tag glass` | 8 màn × 1440/1280/390 dưới theme glassmorphism hiện tại, `issues: none`, không tràn ngang |
-| `node scripts/qa-states.cjs --tag glass` | Chụp 19 ảnh trạng thái theme glassmorphism (`glass-*`, gồm allocation + allocation LCL + cargo calc + shipments + permission matrix + quote print) |
+| `node scripts/qa-states.cjs --tag glass` | Chụp 20 ảnh trạng thái theme glassmorphism (`glass-*`, gồm allocation + allocation LCL + cargo calc + shipments + permission matrix + quote print + quote ratecard) |
 | `node scripts/glass-audit.cjs` | **PASS 11/11 states** — audit computed style theo checklist skill `glassmorphism` |
 
 Ảnh so sánh: `assets/qa/before-<view>-<width>.png` và
 `assets/qa/after-<view>-<width>.png` cho 7 màn × 3 độ rộng (màn contacts chưa có ảnh before vì thêm mới).
-Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 19 ảnh trạng thái `glass-*` (40 ảnh unique; 3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
+Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 20 ảnh trạng thái `glass-*` (41 ảnh unique; 3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
 `brutal-*` (Phase 1.6–1.7) và `after-*` (theme ERP trung tính trước Phase 1.6) giữ lại làm lịch sử.
 Ảnh trạng thái: `assets/qa/after-docs-analyzed-1440.png`,
 `after-doc-intake-1440.png` (upload + hộp thư),
@@ -479,14 +479,14 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 | Màn | Số phần tử chữ | Dưới 3:1 | Dưới AA (4.5:1) | Thấp nhất |
 |---|---|---|---|---|
 | dashboard | 191 | **0** | 1 | 4.42:1 |
-| shipments | 220 | **0** | 14 (nhãn 11–12px trong bảng) | 4.03:1 |
+| shipments | 222 | **0** | 14 (nhãn 11–12px trong bảng) | 4.03:1 |
 | docs | 310 | **0** | 18 (4.36–4.49, nhãn 10–11px) | 4.36:1 |
 | audit | 94 | **0** | 1 | 4.42:1 |
 | carriers | 155 | **0** | 1 | 4.42:1 |
 | contacts | 263 | **0** | 1 | 4.42:1 |
 | vision | 109 | **0** | 1 | 4.42:1 |
 | workflows | 175 | **0** | 2 | 4.42:1 |
-| **Tổng** | **1.517** | **0** | **39** (đều ≥4.03:1) | — |
+| **Tổng** | **1.519** | **0** | **39** (đều ≥4.03:1) | — |
 
 - [x] `node scripts/smoke-test.cjs` PASS; `node scripts/glass-audit.cjs` **11/11**; `node scripts/e2e-test.cjs` **33/33**; `node scripts/visual-qa.cjs --tag glass` `issues: none`; `node scripts/qa-states.cjs --tag glass` 19 ảnh trạng thái (40 ảnh `glass-*`).
 - [x] Kiểm tra ảnh `glass-dashboard-1440.png`, `glass-cargo-calc-1440.png` sau chỉnh: chữ trắng rõ hơn, nút primary/tab/tiêu đề bảng không còn bị chìm; nền kính xanh đậm hơn nhẹ, vẫn giữ tông xanh dương nhạt ở nền/blob.
@@ -649,3 +649,35 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Lịch sử thao tác lưu RAM, tối đa 500 mục, không bất biến, reset khi F5; không ghi thao tác đổi người dùng/vai trò; chưa có lọc/xuất lịch sử; không thay audit log phía server.
 - [ ] Các thao tác upload/xoá tệp, sửa liên hệ/container/cut-off chưa ghi vào lịch sử hồ sơ lô (chỉ ghi thao tác trong hồ sơ lô hàng).
 - [ ] `glass-audit` không quét modal in (chỉ 11 state cũ); đã kiểm ảnh `glass-quote-print-1440.png` thủ công.
+
+
+## 18. Phase 1.14 — Nhập CSV lô hàng, gợi ý báo giá từ Rate Card, xuất CSV lịch sử, dọn dữ liệu mẫu (25/12/2026)
+
+### 18.1. Yêu cầu & triển khai
+
+- Yêu cầu người dùng: “Giờ thực hiện tiếp công việc còn tồn” (sau khi đã đưa repo lên GitHub private `nmtuan201091/tuan-forward`).
+- **Nhập CSV lô hàng:**
+  - Toolbar màn Lô hàng & Booking thêm nút `#btnTemplateShipments` “Tải mẫu CSV”, `#btnImportShipments` “Nhập CSV” và input ẩn `#shipCsvInput` (accept `.csv,text/csv`).
+  - `downloadShipmentCsvTemplate`: xuất `mau-nhap-lo-hang.csv` gồm 16 cột (Mã lô, Mảng, Khách hàng, Tuyến, Phương thức, Dịch vụ, Incoterm, ETD, ETA, Người phụ trách, Hàng hoá, HS Code, Số kiện, Gross kg, CBM, Ghi chú) + 1 dòng ví dụ; UTF-8 BOM.
+  - `parseCsvText`: parser CSV (BOM, dấu ngoặc kép, escape `""`, comma/newline trong ô, bỏ dòng trống); `isValidDdMmYyyy`: kiểm tra ngày theo lịch thực (dùng chung form tạo/sửa lô); `resolveOpsIdFromCsv`: nhận id / tên / shortName mảng, trống → mảng đang chọn.
+  - Cột bắt buộc: Khách hàng, Tuyến, ETD, ETA. Thiếu cột → modal báo thiếu cột. Từng dòng kiểm tra: thiếu Khách/Tuyến; ETD/ETA không đúng dd/mm/yyyy hoặc ngày không tồn tại (vd 32/13/2026); Mảng không hợp lệ; số kiện/kg/CBM không phải số hoặc âm; Mã lô sai định dạng (`SHP-/IMP-/DOM-` + số) hoặc trùng hồ sơ/queue. Dòng lỗi bị bỏ qua nhưng các dòng hợp lệ vẫn nhập.
+  - Dòng hợp lệ: tự sinh Mã lô nếu trống (`newCoreShipmentCode`), tạo hồ sơ đủ sub-record mặc định ở `stage: "new"`, thêm vào `state.coreShipments` + queue `DATA.shipments`, ghi lịch sử “Nhập CSV lô hàng”, chọn lô đầu tiên vừa nhập; giới hạn 2 MB; yêu cầu permission `shipment.create`.
+  - Modal “Kết quả nhập CSV lô hàng”: số dòng dữ liệu/thành công/lỗi; bảng Dòng + Lý do cho dòng lỗi; danh sách lô đã nhập; ghi chú cột; nút `#btnCloseImportResult`; toast kết quả; badge cập nhật.
+- **Gợi ý báo giá từ Rate Card:**
+  - `DATA.rateCardTemplates` 8 mẫu: FCL 20'DC (1 cont, ocean 28M), FCL 40'HC (1, 46M), FCL 2×40'HC (2, 46M), FCL 3×40'HC (3, 46M), FCL 4×40'HC (4, 52M), LCL (CBM: ocean 3,8M, CFS 350k, THC/lô 2,8M, chứng từ 1,2M), Air freight (kg: 120k, chứng từ 800k), Road (chuyến: 12M, chứng từ 300k); kèm `effective: Q4/2026`, ghi chú.
+  - `findRateCardForShip` khớp phương thức; `buildRateCardQuote` dựng dòng phí (FCL: Ocean+THC+Chứng từ+CFS theo số container; LCL theo CBM; Air theo Gross kg; Road trọn chuyến), tính tổng; tab Báo giá hiện ghi chú rate card khớp mode, nút `#btnQuoteFromRateCard` “Điền từ rate card” (disabled nếu không có mẫu); bấm → thay toàn bộ `quote.items`, ghi chú “Sinh từ rate card Q4/2026 — …”, ghi lịch sử “Điền báo giá từ rate card”, toast tổng; cần `quote.edit`.
+- **Xuất CSV lịch sử:** nút `#btnExportShipHistory` trong tab Lịch sử; xuất `lich-su-<mã lô>.csv` UTF-8 BOM, cột Thời gian, Người dùng, Vai trò, Mã lô, Hành động, Chi tiết theo đúng lô đang xem.
+- **Dọn dữ liệu mẫu:** tracking ops-export SHP-261201 ETD 12/12 → 14/12/2026, ETA 04/01 → 06/01/2027; Debit Note #DN-2026-089 tiêu đề tuyến HPH → LAX đổi thành CMT → SAV (khớp SHP-261211); form tạo/sửa lô dùng kiểm tra ngày thực.
+- **Kiểm thử:** smoke PASS (rateCardTemplates ≥6 + helper/hook mới); E2E **35/35 PASS**, thêm 2 kịch bản:
+  1. **CSV import**: tải mẫu CSV (đọc blob có header Mã lô/Khách hàng/ETD/Gross kg); tạo File CSV 5 dòng dữ liệu qua DataTransfer gắn vào `#shipCsvInput` → modal kết quả “Đã nhập 2 lô” và “Dòng lỗi / bỏ qua (3)” với lý do ETD sai định dạng, thiếu Khách hàng, mã SHP-261201 đã tồn tại; đóng modal → bảng 7 lô, badge 7, chọn “Công ty CSV A”; xoá 2 lô nhập → còn 5, badge 5.
+  2. **Rate card + history CSV**: mở SHP-261211 tab Báo giá (có nút + ghi chú rate card, tổng 237.500.000) → bấm Điền từ rate card → tổng 225.500.000, ghi chú “Sinh từ rate card”, đơn giá ocean 52.000.000; tab Lịch sử có “Điền báo giá từ rate card”; bấm xuất CSV lịch sử → toast CSV, blob có “Thời gian”, “Hành động”, “Gửi yêu cầu duyệt”, SHP-261211.
+- `glass-audit` **11/11**; visual QA 8 màn `issues: none`; `qa-states` thêm `glass-quote-ratecard-1440.png` (20 state, 41 ảnh `glass-*`); contrast 8 màn: 0 dưới 3:1, 39/1.519 dưới AA (≥4.03:1).
+
+### 18.2. Giới hạn / lưu ý
+
+- [ ] Nhập CSV chỉ tạo **lô cơ bản** (không nhập booking/quote/customs/invoice/task/approval/stage từ tệp); chưa hỗ trợ `.xlsx`; chưa có map cột tuỳ biến; mã lô tự sinh theo bộ đếm `nextShipmentId` (RAM, reset khi F5).
+- [ ] Rate card cố định 8 mẫu trong `DATA.rateCardTemplates`, chưa chỉnh trên UI, chưa theo tuyến/hãng tàu/ngày hiệu lực thực; “Điền từ rate card” **thay thế toàn bộ dòng phí hiện tại** không hỏi xác nhận; báo giá đã “Khách chấp nhận” vẫn bị thay nếu bấm.
+- [ ] Xuất CSV lịch sử theo đúng lô, chưa lọc/tìm theo hành động/người dùng; chưa lưu lịch sử qua localStorage; lịch sử vẫn lưu RAM tối đa 500 mục.
+- [ ] Dữ liệu mẫu vẫn còn lệch sâu: ops tracking vs queue khác mode/ngày ở vài lô (vd SHP-261204 ops 3×40'DC ETA 09/01 vs core 4×40'HC ETA 08/01; SHP-261211 ops ETD 02/12 ETA 28/12 vs queue 18/12 → 20/01), KPI Dashboard tĩnh; chưa đồng bộ hai nguồn.
+- [ ] `qa-states` thêm ảnh `glass-quote-ratecard-1440.png`; chưa đưa tab Báo giá/CSV import vào `glass-audit`/contrast-audit (chỉ E2E + ảnh chụp).
+- [ ] Toàn bộ dữ liệu vẫn lưu RAM (F5 reset); repo GitHub private `nmtuan201091/tuan-forward` đã có push.

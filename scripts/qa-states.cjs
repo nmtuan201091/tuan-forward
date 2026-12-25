@@ -123,6 +123,13 @@ const tag = tagIdx >= 0 && process.argv[tagIdx + 1] ? process.argv[tagIdx + 1] :
   await click("#btnClosePrint");
   await sleep(150);
 
+  // 1j. Rate card suggestion in quote tab
+  await evaluate(cdp, `document.querySelector("#shipDetailCard").scrollIntoView({ block: "start" }); true`);
+  await sleep(150);
+  await click("#btnQuoteFromRateCard");
+  await sleep(180);
+  await cdpShoot("after-quote-ratecard-1440.png");
+
   // 2. Audit result + simulation modal
   await go("audit");
   await click("#btnRunDnAudit");

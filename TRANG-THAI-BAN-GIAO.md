@@ -1,6 +1,6 @@
 # Trạng thái bàn giao — LogiAI OS demo (mang về máy nhà làm tiếp)
 
-Ngày đóng gói: **24/12/2026** (cập nhật sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + rà soát contrast + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 số chứng từ tự động/in PDF/CSV/lịch sử). Thư mục gốc: `LogisticWeb/`.
+Ngày đóng gói: **24/12/2026** (cập nhật sau Phase 1.8 Glassmorphism + Phase 1.9 tính cước/soát giấy tờ + Phase 1.10 cảnh báo cut-off + rà soát contrast + Phase 1.11 nghiệp vụ lõi lô hàng + Phase 1.12 phân quyền Quản trị/Nhân viên + Phase 1.13 số chứng từ tự động/in PDF/CSV/lịch sử + Phase 1.14 nhập CSV/rate card/xuất lịch sử/dọn dữ liệu mẫu). Thư mục gốc: `LogisticWeb/`.
 Tệp nén để mang đi: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp thư mục `LogisticWeb/`).
 
 ---
@@ -16,8 +16,9 @@ Tệp nén để mang đi: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp
 - **Mới — Phase 1.11 (nghiệp vụ lõi):** thêm màn thứ 8 **“Lô hàng & Booking”** — CRUD lô hàng (validate, mã tự sinh, đồng bộ queue Dashboard), hồ sơ 6 tab: Tổng quan / Booking / Báo giá (nhiều dòng phí) / Tờ khai hải quan / Hóa đơn & thanh toán (ghi nhận thanh toán, thu đủ) / Công việc & yêu cầu duyệt (Duyệt/Từ chối tự cập nhật trạng thái báo giá/tờ khai); chuyển 8 chặng có kiểm tra điều kiện; dữ liệu 5 lô mẫu, lưu RAM.
 - **Mới — Phase 1.12 (phân quyền Quản trị / Nhân viên):** chọn người dùng mô phỏng ở sidebar (`#authUserSelect`: Trần Minh Quân — Quản trị; Nguyễn Thu Hà / Vũ Thị Lan — Nhân viên), badge vai trò trên topbar (`#authRoleBadge`), nút “Xem quyền” mở ma trận 20 quyền × 2 vai trò. Nhân viên được xem tất cả + tạo/sửa lô hàng, booking, báo giá, tờ khai, task, gửi yêu cầu duyệt, thêm/sửa liên hệ & container, tick giấy tờ, ghi nhận cut-off; **chỉ Quản trị** được xoá lô/liên hệ/container, sửa hóa đơn & thanh toán, duyệt/từ chối yêu cầu, chốt duyệt Debit Note, bật/tắt workflow. Nút bị khoá kèm `title`, banner nhắc trong tab Hóa đơn/Công việc & duyệt, và handler kiểm tra quyền (`requirePermission`). Mô phỏng phía trình duyệt, lưu RAM.
 - **Mới — Phase 1.13 (hoàn thiện hồ sơ):** tự sinh số booking/báo giá/tờ khai/hóa đơn khi để trống lúc lưu (`BKG-/QT-/TK-/INV-2612-xxx`); nút “In / Lưu PDF” xem trước phiếu trắng cho báo giá & hóa đơn rồi gọi `window.print()` (CSS `@media print`); nút “Xuất CSV” lô hàng theo bộ lọc hiện tại (`lo-hang.csv`, 25 cột); tab **Lịch sử** ghi mọi thao tác theo người dùng/vai trò (seed 6 mục, lưu RAM).
+- **Mới — Phase 1.14 (nhập CSV, rate card, xuất lịch sử, dọn dữ liệu):** nút Nhập CSV (+ Tải mẫu CSV `mau-nhap-lo-hang.csv`) trong màn Lô hàng & Booking — kiểm tra cột/ngày thực/số/mảng/mã trùng theo dòng, modal kết quả lỗi kèm số dòng, lô mới chặng “Mới tạo” + ghi lịch sử; tab Báo giá có nút “Điền từ rate card” (8 mẫu rate card trong `DATA.rateCardTemplates`) thay dòng phí theo container/CBM/kg; tab Lịch sử có nút “Xuất CSV lịch sử” (`lich-su-<mã>.csv`); sửa ETD/ETA SHP-261201 (14/12 → 06/01/2027) và tuyến DN-2026-089 (CMT → SAV).
 - **Đã commit & push GitHub**: repo private **`nmtuan201091/tuan-forward`** (nhánh `main`, remote `origin`), commit đầu `bcd3987`. Nguồn gốc tham khảo: `sunlight3d/ColeVN` (**không phải của bạn**, không đẩy lên đó). Clone về máy khác: `gh repo clone nmtuan201091/tuan-forward` hoặc `git clone https://github.com/nmtuan201091/tuan-forward.git`.
-- Kiểm thử mới nhất: smoke PASS; **E2E 33/33 PASS**; `glass-audit` **11/11 PASS**; `visual-qa --tag glass` `issues: none`; `qa-states --tag glass` 19 ảnh; `sha256sum -c MANIFEST.txt` OK.
+- Kiểm thử mới nhất: smoke PASS; **E2E 35/35 PASS**; `glass-audit` **11/11 PASS**; `visual-qa --tag glass` `issues: none`; `qa-states --tag glass` 20 ảnh; `sha256sum -c MANIFEST.txt` OK.
 - Không cần API key, không cần Internet, không cài npm package nào để chạy app. (Test tự động cần Node + Chromium.)
 
 ---
@@ -38,19 +39,20 @@ Tệp nén để mang đi: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp
 | **1.11** | **Nghiệp vụ lõi — Lô hàng & Booking (màn thứ 8)**: CRUD lô hàng (form validate, mã tự sinh SHP-/IMP-/DOM-, xoá, đồng bộ queue Dashboard), 5 lô mẫu, 4 KPI, tìm kiếm/lọc chặng; hồ sơ 6 tab: Tổng quan, Booking (hãng tàu, số booking, tàu/chuyến, SI/CFS cut-off, container), Báo giá (dòng phí thêm/sửa/xoá, tổng VNĐ), Tờ khai hải quan, Hóa đơn & thanh toán (trạng thái tự suy, lịch sử thanh toán, thu đủ), Công việc & duyệt (task, yêu cầu duyệt, Duyệt/Từ chối tự cập nhật trạng thái); chuyển 8 chặng có kiểm tra điều kiện + lùi chặng | `redesigned/data.js` (`shipmentStages`, `coreShipments`), `redesigned/index.html` (nav), `redesigned/app.js`, `redesigned/glass.css`, `scripts/smoke-test.cjs`, `scripts/e2e-test.cjs`, `scripts/visual-qa.cjs`, `scripts/glass-audit.cjs`, `scripts/qa-states.cjs` |
 | **1.12** | **Phân quyền mô phỏng Quản trị / Nhân viên**: 2 vai trò (`authRoles`), 3 người dùng mẫu (`authUsers`), 20 quyền (`authPermissions`); chọn người dùng ở sidebar + badge vai trò topbar + modal “Xem quyền”; khoá/tô mờ nút & form theo quyền (xoá lô/liên hệ/container, sửa hóa đơn/thanh toán, duyệt/từ chối, chốt Debit Note, bật/tắt workflow) và `requirePermission` trong handler; thêm kịch bản E2E RBAC | `redesigned/data.js` (`authRoles`, `authUsers`, `authPermissions`), `redesigned/index.html` (auth box + role badge), `redesigned/app.js`, `redesigned/glass.css`, `scripts/smoke-test.cjs`, `scripts/e2e-test.cjs`, `scripts/qa-states.cjs` |
 | **1.13** | **Hoàn thiện hồ sơ lô hàng**: tự sinh số booking/báo giá/tờ khai/hóa đơn khi trống (bộ đếm chung, tránh trùng, vẫn cho nhập số thật); in/Lưu PDF báo giá & hóa đơn (modal phiếu trắng `#printArea`, `.print-doc`, `@media print`, nút `#btnDoPrint` → `window.print()`); xuất CSV lô hàng theo bộ lọc (`#btnExportShipments`, 25 cột, UTF-8 BOM); audit log mô phỏng `DATA.coreAuditLog` + tab “Lịch sử” trong hồ sơ (time thực, user+role, action, detail); thêm 2 kịch bản E2E | `redesigned/data.js` (`coreAuditLog`), `redesigned/app.js`, `redesigned/glass.css`, `scripts/smoke-test.cjs`, `scripts/e2e-test.cjs`, `scripts/qa-states.cjs` |
+| **1.14** | **Nhập CSV, rate card, xuất lịch sử, dọn dữ liệu mẫu**: nhập CSV lô hàng (`parseCsvText`, cột bắt buộc Khách hàng/Tuyến/ETD/ETA kiểm ngày thực, mã trùng/mảng/số theo dòng, modal kết quả lỗi kèm số dòng, lô mới chặng new + đồng bộ queue + ghi lịch sử); tải mẫu CSV 16 cột; gợi ý báo giá từ `DATA.rateCardTemplates` (8 mẫu, FCL/LCL/Air/Road) bằng nút “Điền từ rate card”; xuất CSV lịch sử theo lô; sửa lệch ETD/ETA SHP-261201 & tuyến DN-2026-089; kiểm tra ngày thực cho form tạo/sửa lô; thêm 2 kịch bản E2E (tổng 35) | `redesigned/data.js` (`rateCardTemplates`, sửa dữ liệu mẫu), `redesigned/app.js`, `redesigned/glass.css`, `scripts/smoke-test.cjs`, `scripts/e2e-test.cjs`, `scripts/qa-states.cjs` |
 
 **Tài liệu đã có đầy đủ**: `README.md`, `HANDOFF.md` (nhật ký từng phase + cách đưa lên GitHub), `NEXT-STEPS.md` (checklist & lộ trình), `QA-CHECKLIST.md` (kiểm thử/giới hạn; mục 11 Glassmorphism, mục 12 tính cước/soát giấy tờ), `HUONG-DAN-THAO-TAC.md` (hướng dẫn thao tác 1 đơn hàng mẫu + phân bổ FCL/LCL), `AGENT-BRIEF.md` (brief ngắn cho phiên mới), `PROMPT-TIEP-THEO.txt` (prompt A/B/C đã xong + D/E cho việc tiếp theo), `references/glassmorphism-SKILL.md` (nội dung skill), `MANIFEST.txt` (SHA-256).
 
-### Kết quả kiểm thử mới nhất (25/12/2026, sau Phase 1.13)
+### Kết quả kiểm thử mới nhất (25/12/2026, sau Phase 1.14)
 
 | Lệnh | Kết quả |
 |---|---|
 | `node --check redesigned/app.js` / `data.js` | OK |
 | `node scripts/smoke-test.cjs` | PASS (assert `glass.css` nạp sau `theme.css`, không nạp `brutal.css`, token glass, không còn màu chart brutal…) |
-| `node scripts/e2e-test.cjs` | **PASS 33/33** (Chromium headless; desktop 1440/1280 + mobile 390; thêm 3 kịch bản nghiệp vụ lõi + 1 RBAC + 2 in/CSV/lịch sử) |
+| `node scripts/e2e-test.cjs` | **PASS 35/35** (Chromium headless; desktop 1440/1280 + mobile 390; thêm 3 kịch bản nghiệp vụ lõi + 1 RBAC + 2 in/CSV/lịch sử + 2 nhập CSV/rate card/lịch sử) |
 | `node scripts/glass-audit.cjs` | **PASS 11/11 states** (8 view + modal + drawer + Copilot; độ phủ kính 47–71%) |
 | `node scripts/visual-qa.cjs --tag glass` | 8 màn × 3 viewport, `issues: none`, không tràn ngang |
-| `node scripts/qa-states.cjs --tag glass` | 19 ảnh trạng thái (tổng 40 ảnh `glass-*` unique: 24 ảnh view + 19 state; 3 ảnh trùng tên contacts-1440/390 + shipments-1440 được state ghi đè) |
+| `node scripts/qa-states.cjs --tag glass` | 20 ảnh trạng thái (tổng 41 ảnh `glass-*` unique: 24 ảnh view + 20 state; 3 ảnh trùng tên contacts-1440/390 + shipments-1440 được state ghi đè) |
 | `sha256sum -c MANIFEST.txt` | OK |
 
 ---
@@ -205,6 +207,25 @@ Tệp nén để mang đi: **`LogisticWeb-handoff-2026-12-24.zip`** (cùng cấp
 
 ---
 
+### 3.9. Phase 1.14 — Nhập CSV lô hàng, gợi ý báo giá từ Rate Card, xuất CSV lịch sử, dọn dữ liệu mẫu (ĐÃ XONG)
+
+**Yêu cầu người dùng:** “Giờ thực hiện tiếp công việc còn tồn.”
+
+**Đã triển khai:**
+- **Nhập CSV lô hàng:**
+  - UI: nút `#btnImportShipments` (mở hộp chọn tệp) + `#shipCsvInput` (hidden, accept `.csv`), nút `#btnTemplateShipments` (tải `mau-nhap-lo-hang.csv` 16 cột + 1 dòng ví dụ) trong toolbar màn Lô hàng & Booking. Yêu cầu quyền `shipment.create` (cả hai vai trò).
+  - `parseCsvText()`: parser RFC4180 đơn giản (BOM, dấu ngoặc kép, `""`, comma/newline trong ô); `resolveOpsIdFromCsv()` nhận `opsId`, tên hoặc shortName; `isValidDdMmYyyy()` kiểm tra ngày thực (dùng chung với form tạo/sửa lô).
+  - Cột bắt buộc: Khách hàng, Tuyến, ETD, ETA (dd/mm/yyyy); tuỳ chọn: Mã lô, Mảng, Phương thức, Dịch vụ, Incoterm, Người phụ trách, Hàng hoá, HS Code, Số kiện, Gross kg, CBM, Ghi chú. Thiếu cột → modal lỗi; từng dòng kiểm tra: thiếu Khách/Tuyến, ngày sai/không tồn tại, Mảng không hợp lệ, số âm/không phải số, Mã lô sai định dạng hoặc trùng với hồ sơ/queue; dòng lỗi bỏ qua, các dòng còn lại vẫn nhập.
+  - `importShipmentsFromFile()`: tạo hồ sơ đầy đủ sub-record mặc định, `stage: "new"`, chuyển mới (không nhập sub-record từ file), đồng bộ queue `DATA.shipments`, ghi lịch sử “Nhập CSV lô hàng”, chọn lô đầu tiên vừa nhập, mở modal **“Kết quả nhập CSV lô hàng”** (số dòng dữ liệu/thành công/lỗi; bảng Dòng + Lý do; danh sách lô đã nhập); toast; badge cập nhật; lưu RAM; giới hạn 2 MB, chỉ `.csv`.
+- **Gợi ý báo giá từ Rate Card:** `DATA.rateCardTemplates` 8 mẫu (FCL 20'DC, 40'HC, 2/3/4×40'HC, LCL, Air freight, Road) gồm đơn giá ocean/THC/CFS/ chứng từ, hiệu lực, ghi chú; `findRateCardForShip`, `buildRateCardQuote` (FCL theo số container; LCL theo `cbm`; Air theo `grossKg`; Road trọn chuyến); tab Báo giá hiện ghi chú rate card khớp mode + nút `#btnQuoteFromRateCard` “Điền từ rate card” (disabled nếu không có mẫu); bấm → thay toàn bộ `quote.items` bằng dòng phí rate card, ghi chú “Sinh từ rate card Q4/2026 — …”, ghi lịch sử “Điền báo giá từ rate card”, toast tổng; cần `quote.edit`. Kiểm chứng SHP-261211: 237.500.000 → 225.500.000 VNĐ (4×52.000.000 + THC + chứng từ + CFS).
+- **Xuất CSV lịch sử:** nút `#btnExportShipHistory` trong tab Lịch sử → `lich-su-<mã lô>.csv` (UTF-8 BOM; Thời gian, Người dùng, Vai trò, Mã lô, Hành động, Chi tiết).
+- **Dọn dữ liệu mẫu:** tracking ops-export SHP-261201 sửa ETD 12/12 → 14/12/2026, ETA 04/01 → 06/01/2027 (khớp queue/core/risk Roll tàu +48h); Debit Note #DN-2026-089 đổi tiêu đề tuyến `HPH → LAX` → `CMT → SAV` (khớp SHP-261211).
+- **Kiểm thử:** smoke PASS (8 rate card + helper/hook); E2E **35/35 PASS** — thêm 2 kịch bản: (1) tải mẫu CSV đọc blob có header; nhập CSV 5 dòng (2 hợp lệ: 1 dòng để trống Mã lô + 1 dòng SHP-261398; 3 lỗi: ngày 32/13/2026, thiếu Khách hàng, trùng SHP-261201) → modal báo “Dòng lỗi / bỏ qua (3)” + đủ lý do, bảng 7 lô, badge 7, chọn “Công ty CSV A”, xoá 2 lô nhập → về 5, badge 5; (2) mở SHP-261211 tab Báo giá thấy tổng 237.500.000 + ghi chú rate card, bấm Điền từ rate card → tổng 225.500.000, ghi chú “Sinh từ rate card”, đơn giá ocean đầu tiên 52.000.000, tab Lịch sử có “Điền báo giá từ rate card”, xuất CSV lịch sử đọc blob có “Thời gian”, “Hành động”, “Gửi yêu cầu duyệt”, SHP-261211.
+- `glass-audit` 11/11; visual QA 8 màn `issues: none`; `qa-states` thêm `glass-quote-ratecard-1440.png` (20 state, 41 ảnh `glass-*`); contrast 8 màn 0 dưới 3:1, 39/1.519 dưới AA (≥4.03:1).
+- **Lưu ý:** nhập CSV chỉ tạo lô cơ bản (không nhập booking/báo giá/tờ khai/hóa đơn/task/duyệt/stage từ tệp); chưa hỗ trợ `.xlsx`; rate card cố định trong `DATA.rateCardTemplates`, chưa chỉnh trên UI, chưa theo tuyến/hãng tàu thực; “Điền từ rate card” thay thế dòng phí hiện tại không hỏi xác nhận; lịch sử xuất theo đúng lô, lưu RAM, chưa có localStorage; dữ liệu mẫu vẫn còn lệch sâu ở tracking ops vs queue (mode/ngày của một số lô, KPI tĩnh).
+
+---
+
 ---
 
 ## 4. Việc cần làm tiếp
@@ -236,9 +257,9 @@ node --check redesigned/app.js
 node --check redesigned/data.js
 node scripts/smoke-test.cjs
 node scripts/glass-audit.cjs                  # PASS 11/11
-node scripts/e2e-test.cjs                     # PASS 33/33
+node scripts/e2e-test.cjs                     # PASS 35/35
 node scripts/visual-qa.cjs --tag glass        # 8 màn × 3 viewport, issues: none
-node scripts/qa-states.cjs --tag glass        # 19 ảnh trạng thái glass-*
+node scripts/qa-states.cjs --tag glass        # 20 ảnh trạng thái glass-*
 node scripts/contrast-audit.cjs               # đo contrast chữ/nền (0 phần tử dưới 3:1)
 sha256sum -c MANIFEST.txt                     # Windows: certutil / PowerShell Get-FileHash
 ```
@@ -270,6 +291,7 @@ sha256sum -c MANIFEST.txt                     # Windows: certutil / PowerShell G
 - **Phase 1.11 (nghiệp vụ lõi):** hồ sơ lô hàng/booking/báo giá/tờ khai/hóa đơn/task/duyệt chỉ lưu RAM, F5 mất; chưa có DB/auth/RBAC/audit log thật — “Điều phối viên” chỉ là nhãn người xử lý; chưa xuất PDF báo giá/hóa đơn; chưa có upload đính kèm theo hồ sơ; approval chưa có lịch sử bất biến; tạo/sửa/xoá lô ở màn này đồng bộ dòng queue Dashboard, nhưng các màn Chứng từ/Container vẫn dùng dữ liệu mẫu riêng, chưa tự sinh booking/alloc; mã lô tự sinh bắt đầu từ 261231.
 - **Phase 1.12 (phân quyền):** RBAC chỉ mô phỏng client-side (không đăng nhập/backend/DB/session); đổi người dùng chỉ khoá UI + guard handler, không bảo vệ dữ liệu thật; trạng thái người dùng lưu RAM (F5 về Quản trị); chưa có phân quyền theo bản ghi/owner, chưa có audit log thao tác; các màn khác ngoài danh sách quyền vẫn mở cho cả hai vai trò.
 - **Phase 1.13 (số chứng từ/in/CSV/lịch sử):** số tự sinh & lịch sử chỉ mang tính mô phỏng, lưu RAM; in PDF phụ thuộc hộp thoại In của trình duyệt; CSV xuất theo bộ lọc, chưa import; lịch sử chưa bất biến/không thay audit log phía server; cờ `coreAuditLog` reset khi F5.
+- **Phase 1.14 (nhập CSV/rate card/lịch sử):** nhập CSV chỉ tạo lô cơ bản, chưa nhập sub-record, chưa hỗ trợ Excel; rate card là 8 mẫu cố định, chưa theo tuyến/hãng tàu thực; nút “Điền từ rate card” thay toàn bộ dòng phí không hỏi xác nhận; xuất lịch sử theo đúng lô, chưa lưu localStorage; một số dữ liệu mẫu vẫn lệch (tracking ops vs queue, KPI tĩnh); ảnh QA mới cần Chromium để tạo lại.
 
 ---
 
@@ -292,12 +314,12 @@ LogisticWeb/
 │   ├── cdp-utils.cjs     # helper CDP + launch Chromium headless
 │   ├── smoke-test.cjs    # smoke DOM stub (PASS; assert glass.css)
 │   ├── visual-qa.cjs     # chụp 7 màn × 3 viewport + báo lỗi (--tag glass)
-│   ├── e2e-test.cjs      # 33 kịch bản tương tác (PASS 33/33)
+│   ├── e2e-test.cjs      # 35 kịch bản tương tác (PASS 35/35)
 │   ├── qa-states.cjs     # chụp trạng thái modal/drawer/copilot/… (--tag glass)
 │   ├── glass-audit.cjs   # audit computed style cho Glassmorphism (PASS 11/11)
 │   ├── contrast-audit.cjs # đo contrast chữ/nền từ ảnh render (WCAG xấp xỉ)
 │   └── brutal-audit.cjs  # audit lịch sử cho Brutalism (không dùng nghiệm thu)
-├── assets/qa/            # before-*, after-* (ERP), brutal-* (1.6–1.7), glass-* (hiện tại, 40 ảnh), qa-report-*.json
+├── assets/qa/            # before-*, after-* (ERP), brutal-* (1.6–1.7), glass-* (hiện tại, 41 ảnh), qa-report-*.json
 ├── references/glassmorphism-SKILL.md   # nội dung skill glassmorphism
 ├── MANIFEST.txt          # SHA-256; KHÔNG gồm chính nó và file zip
 ├── README.md, HANDOFF.md, NEXT-STEPS.md, QA-CHECKLIST.md, HUONG-DAN-THAO-TAC.md, AGENT-BRIEF.md

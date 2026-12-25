@@ -35,8 +35,8 @@ window.LOGI_DATA = {
           route: "Hải Phòng (VNHPH) → Los Angeles (USLAX)",
           mode: "Sea FCL (2×40'HC)",
           carrier: "Maersk Line",
-          etd: "12/12/2026",
-          eta: "04/01/2027",
+          etd: "14/12/2026",
+          eta: "06/01/2027",
           stageIndex: 3, // 1..5
           stageLabel: "Chờ xếp tàu (Bị Roll +48h)",
           progress: 62,
@@ -485,7 +485,7 @@ window.LOGI_DATA = {
   debitNotes: [
     {
       id: "DN-2026-089",
-      code: "Debit Note #089 — Tuyến HPH → LAX (4×40'HC)",
+      code: "Debit Note #089 — Tuyến CMT → SAV (4×40'HC)",
       vendor: "CMA CGM Vietnam",
       shipment: "SHP-261211 (An Cường Pro)",
       submittedDate: "09/12/2026",
@@ -1936,6 +1936,18 @@ Gross Weight: 7,300.00 KGS | Measurement: 58.40 CBM | Freight: FREIGHT PREPAID`,
     { id: "lg-004", time: "10/12/2026 08:05", user: "Lê Thị Mai", role: "staff", shipmentId: "SHP-261211", action: "Gửi yêu cầu duyệt", detail: "Duyệt báo giá QT-2612-003." },
     { id: "lg-005", time: "11/12/2026 10:15", user: "Lê Thị Mai", role: "staff", shipmentId: "IMP-261198", action: "Ghi nhận thanh toán", detail: "Thu đủ 23.920.000 VNĐ — INV-2611-018." },
     { id: "lg-006", time: "10/12/2026 14:10", user: "Vũ Thị Lan", role: "staff", shipmentId: "IMP-261205", action: "Lưu tờ khai hải quan", detail: "Nộp tờ khai 306888888888 — chờ bổ sung C/O." }
+  ],
+
+  // Phase 1.14 — Rate card mẫu để gợi ý báo giá (lưu RAM)
+  rateCardTemplates: [
+    { id: "rc-fcl20", mode: "FCL 20'DC", kind: "fcl", unit: "20'DC", containers: 1, oceanUnitPrice: 28000000, thcUnitPrice: 2800000, cfsUnitPrice: 1200000, docsFee: 1500000, effective: "Q4/2026", note: "Rate card mẫu — tuyến Hải Phòng/Cái Mép; chưa gồm DEM/DET và phụ phí mùa cao điểm." },
+    { id: "rc-fcl40", mode: "FCL 40'HC", kind: "fcl", unit: "40'HC", containers: 1, oceanUnitPrice: 46000000, thcUnitPrice: 2800000, cfsUnitPrice: 1200000, docsFee: 1500000, effective: "Q4/2026", note: "Rate card mẫu — tuyến Hải Phòng/Cái Mép; chưa gồm DEM/DET và phụ phí mùa cao điểm." },
+    { id: "rc-fcl2x40", mode: "FCL 2×40'HC", kind: "fcl", unit: "40'HC", containers: 2, oceanUnitPrice: 46000000, thcUnitPrice: 2800000, cfsUnitPrice: 1200000, docsFee: 1500000, effective: "Q4/2026", note: "Rate card mẫu — tuyến Hải Phòng/Cái Mép; chưa gồm DEM/DET và phụ phí mùa cao điểm." },
+    { id: "rc-fcl3x40", mode: "FCL 3×40'HC", kind: "fcl", unit: "40'HC", containers: 3, oceanUnitPrice: 46000000, thcUnitPrice: 2800000, cfsUnitPrice: 1200000, docsFee: 1500000, effective: "Q4/2026", note: "Rate card mẫu — tuyến Hải Phòng/Cái Mép; chưa gồm DEM/DET và phụ phí mùa cao điểm." },
+    { id: "rc-fcl4x40", mode: "FCL 4×40'HC", kind: "fcl", unit: "40'HC", containers: 4, oceanUnitPrice: 52000000, thcUnitPrice: 2800000, cfsUnitPrice: 1200000, docsFee: 1500000, effective: "Q4/2026", note: "Rate card mẫu — tuyến Hải Phòng/Cái Mép; chưa gồm DEM/DET và phụ phí mùa cao điểm." },
+    { id: "rc-lcl", mode: "LCL", kind: "lcl", unit: "CBM", oceanUnitPrice: 3800000, cfsUnitPrice: 350000, thcFee: 2800000, docsFee: 1200000, effective: "Q4/2026", note: "Rate card mẫu LCL — tính theo CBM thực tế của lô; chưa gồm DEM/DET." },
+    { id: "rc-air", mode: "Air freight", kind: "air", unit: "kg", oceanUnitPrice: 120000, docsFee: 800000, effective: "Q4/2026", note: "Rate card mẫu hàng không — tính theo Gross kg; chưa gồm phụ phí nhiên liệu/security." },
+    { id: "rc-road", mode: "Road", kind: "road", unit: "chuyến", oceanUnitPrice: 12000000, docsFee: 300000, effective: "Q4/2026", note: "Rate card mẫu đường bộ — giá trọn chuyến; chưa gồm chờ xe/lưu ca." }
   ],
 
   liveActivityFeed: [
