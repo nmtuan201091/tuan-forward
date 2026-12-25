@@ -16,6 +16,8 @@ const path = require("path");
 const { launch, evaluate, navigate, sleep } = require("./cdp-utils.cjs");
 
 const pageUrl = "file://" + path.join(__dirname, "..", "redesigned", "index.html");
+const themeArg = process.argv.indexOf("--theme");
+const THEME = themeArg >= 0 && process.argv[themeArg + 1] === "dark" ? "dark" : "light";
 const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts", "vision", "workflows"];
 const GLASS_CARD_SEL = [
   ".card", ".kpi-card", ".wf-card", ".dn-select-card", ".vision-card",
@@ -172,6 +174,11 @@ function auditGlass(el, problems) {
   const session = await launch({ width: 1440, height: 900 });
   const { cdp } = session;
   await navigate(cdp, pageUrl);
+  if (THEME === "dark") {
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-theme", "dark"); return true; })()`);
+    await navigate(cdp, pageUrl);
+    await sleep(250);
+  }
 
   const states = [];
   for (const view of VIEWS) {
@@ -222,7 +229,7 @@ function auditGlass(el, problems) {
     console.log(`\n[${name}] elements=${data.total} glass=${data.glassCount} coverage=${(data.glassRatio * 100).toFixed(0)}% title=${data.title ? data.title.color + " " + data.title.weight + "/" + data.title.size : "n/a"}`);
     console.log(problems.length ? "  FAIL " + [...new Set(problems)].slice(0, 12).join(" | ") + (problems.length > 12 ? ` (+${problems.length - 12} more)` : "") : "  PASS gradient/glass/blur/borders/type/colors clean");
   }
-  console.log(`\n${violations === 0 ? "PASS" : "FAIL"}: ${states.length - violations}/${states.length} states clean (glassmorphism acceptance audit)`);
+  console.log(`\nTheme: ${THEME} — ${violations === 0 ? "PASS" : "FAIL"}: ${states.length - violations}/${states.length} states clean (glassmorphism acceptance audit)`);
   await session.close();
   process.exitCode = violations === 0 ? 0 : 2;
 })().catch((e) => { console.error("glass audit crashed:", e); process.exit(1); });

@@ -467,3 +467,16 @@ Card tự chọn lô đầu tiên đã có phân bổ trong mảng vận hành �
 2. **Gợi ý báo giá từ Rate Card:** mở hồ sơ lô → tab **Báo giá** → ghi chú “Có rate card mẫu cho phương thức …” → bấm **“Điền từ rate card”**. Hệ thống thay toàn bộ dòng phí bằng đơn giá mẫu (FCL theo container: Ocean/THC/Chứng từ/CFS; LCL theo CBM; Air theo Gross kg; Road trọn chuyến), ghi chú “Sinh từ rate card Q4/2026 — …”, ghi lịch sử và hiện toast tổng tiền. Lưu ý: thao tác này **thay thế** các dòng phí đang có, không hỏi xác nhận; phương thức chưa có mẫu thì nút bị khoá (vẫn thêm dòng phí tay được). Nhớ bấm “Lưu báo giá” nếu muốn kiểm tra lại theo dữ liệu bảng (rate card đã cập nhật `quote.items` ngay).
 3. **Xuất CSV lịch sử:** mở hồ sơ lô → tab **Lịch sử** → bấm **“Xuất CSV lịch sử”** → tải `lich-su-<mã lô>.csv` (Thời gian, Người dùng, Vai trò, Mã lô, Hành động, Chi tiết) đúng lô đang xem.
 4. **Lưu ý:** nhập CSV chỉ tạo lô cơ bản (không nhập booking/quote/customs/invoice/task/approval/stage từ tệp); chưa hỗ trợ `.xlsx`; rate card cố định 8 mẫu, chưa theo tuyến/hãng tàu thực; lịch sử lưu RAM, chưa có localStorage.
+
+
+## Thao tác nhanh Phase 1.15 — Đổi giao diện Sáng / Tối / Theo hệ thống
+
+1. Ở **topbar bên phải**, cạnh nút “Chạy mô phỏng” có nút **icon mặt trời/mặt trăng** (`#btnThemeToggle`). Bấm để mở menu gồm:
+   - **Sáng** — Xanh kính hiện tại (mặc định khi mở trang lần đầu).
+   - **Tối** — Đen kính (nền đen/xanh đen, kính trắng mờ, chữ sáng).
+   - **Theo hệ thống** — tự dùng Sáng khi Windows/macOS đặt Light, tự dùng Tối khi OS đặt Dark (có chấm xanh nhỏ trên nút để báo đang ở chế độ này).
+2. Chọn xong menu tự đóng, nút đổi icon (mặt trời cho Sáng / mặt trăng cho Tối), hiện toast “Đã đổi giao diện: … (lưu trên máy này)”. Đóng menu bằng **Esc** hoặc bấm ra ngoài.
+3. Lựa chọn **được lưu theo trình duyệt/máy** (`localStorage`), tải lại trang (F5) vẫn giữ nguyên; mở trang ở máy/trình duyệt khác sẽ về mặc định **Sáng** cho đến khi chọn lại.
+4. **In báo giá / hóa đơn** (tab Báo giá/Hóa đơn → “In / Lưu PDF”) luôn hiện phiếu **nền trắng chữ navy** ở cả hai giao diện — kể cả khi đang dùng giao diện Tối.
+5. **Kiểm thử nhanh cho dev:** `node scripts/glass-audit.cjs --theme dark`, `node scripts/visual-qa.cjs --tag glass --theme dark`, `node scripts/contrast-audit.cjs --theme dark`, `node scripts/qa-states.cjs --tag glass` (tạo thêm 4 ảnh `glass-dark-ui-*`). E2E hiện có 36 kịch bản (gồm 1 kịch bản theme).
+6. **Lưu ý:** “Theo hệ thống” chỉ theo cài đặt sáng/tối của OS, không theo giờ; giao diện Tối không đồng bộ giữa các máy; ảnh QA dark dùng chung thư mục `assets/qa/`.

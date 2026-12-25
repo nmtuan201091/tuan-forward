@@ -180,6 +180,19 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ---
 
+### 1.13. Phase 1.15 — Nút đổi giao diện Sáng / Tối / Theo hệ thống ✅ ĐÃ XONG (25/12/2026)
+
+> Yêu cầu: “Tôi muốn thêm nút đổi giao diện, light, dark, bạn đề xuất cho tôi” → chốt Phương án A gốc: Sáng = xanh kính hiện tại, Tối = đen kính, Theo hệ thống = tự đổi.
+
+- [x] Nút đổi giao diện topbar: `#btnThemeToggle` + popover `#themeMenu` 3 lựa chọn (Sáng / Tối / Theo hệ thống), icon mặt trời/mặt trăng, aria-label/aria-expanded/aria-checked, focus-visible, đóng bằng Esc/click ngoài, toast khi đổi.
+- [x] Lưu lựa chọn `localStorage['logiai-theme']`, mặc định light; script `<head>` chống nháy FOUC; cập nhật `meta[name=theme-color]` + `color-scheme`; “Theo hệ thống” lắng nghe `prefers-color-scheme`.
+- [x] Theme Tối: nền đen gradient, kính trắng mờ tối, chữ sáng, override modal/drawer/copilot/toast/sidebar/topbar/input/table/nav/theme menu; theme Sáng giữ nguyên; phiếu in luôn trắng; chart OTIF + sparkline dùng token `--chart-*`.
+- [x] Scripts hỗ trợ `--theme dark`: `glass-audit` 11/11 cả 2 theme, `visual-qa` (24 ảnh Sáng + 24 ảnh Tối, issues none), `contrast-audit` (Tối 0 dưới AA, thấp nhất 5.63:1; Sáng 39/1.519 dưới AA, 0 dưới 3:1), `qa-states` thêm 4 ảnh Tối (24 state, tổng 69 ảnh glass).
+- [x] Kiểm thử: smoke PASS; E2E **36/36 PASS** (thêm 1 kịch bản theme toggle/persist/print/system); cập nhật tài liệu (README, HANDOFF 2.19, TRANG 3.10, QA 19, AGENT-BRIEF, HUONG-DAN, PROMPT), MANIFEST + zip, commit & push repo `nmtuan201091/tuan-forward`.
+- [ ] Mở rộng (tuỳ chọn): đồng bộ theme giữa các máy qua tài khoản/backend; tuỳ chỉnh màu nhấn; theme theo giờ; `color-scheme` cho form/scrollbar tinh chỉnh thêm; tách dark theme thành file token riêng khi refactor CSS; chạy QA cả 2 theme trong 1 lệnh.
+
+---
+
 ---
 
 ## 2. Phase 2 — MVP thật cho 1 luồng forwarder
@@ -268,7 +281,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ## 5. Thứ tự ưu tiên gợi ý
 
-1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.14; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn (test trình duyệt thật, gộp CSS, đồng bộ dữ liệu mẫu).
+1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.15; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; tiếp tục dọn kỹ thuật tuỳ chọn (test trình duyệt thật, gộp CSS, đồng bộ dữ liệu mẫu).
 2. Chốt mục tiêu A/B/C; nếu B, chốt đúng 1 luồng hẹp + 1 khách hàng/đội vận hành thử nghiệm.
 3. Dựng backend + DB + auth/RBAC + CRUD lô hàng + audit log.
 4. Làm chứng từ: upload → OCR → đối chiếu → duyệt → xuất email/PDF thật.

@@ -186,6 +186,122 @@
     updateAuthUI();
   }
 
+  // ==========================================================================
+  // Phase 1.15 — Light / Dark / System theme (localStorage per device)
+  // ==========================================================================
+  const THEME_STORAGE_KEY = "logiai-theme";
+  const THEME_MODES = ["light", "dark", "system"];
+  const THEME_LABELS = { light: "Sáng", dark: "Tối", system: "Theo hệ thống" };
+  const THEME_ICONS = {
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+  };
+
+  function readThemeMode() {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return THEME_MODES.includes(saved) ? saved : "light";
+    } catch (err) {
+      return "light";
+    }
+  }
+
+  function systemPrefersDark() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  function resolveThemeFor(mode) {
+    if (mode === "dark") return "dark";
+    if (mode === "system") return systemPrefersDark() ? "dark" : "light";
+    return "light";
+  }
+
+  function updateThemeUI(mode, effective) {
+    const btn = $("#btnThemeToggle");
+    if (btn) {
+      const label = `Giao diện: ${THEME_LABELS[mode] || mode} — hiển thị ${effective === "dark" ? "Tối" : "Sáng"}. Bấm để chọn giao diện.`;
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+      btn.dataset.mode = mode;
+      btn.dataset.effectiveTheme = effective;
+      btn.innerHTML = effective === "dark" ? THEME_ICONS.moon : THEME_ICONS.sun;
+    }
+    const menu = $("#themeMenu");
+    if (menu) {
+      $$(".theme-option").forEach((opt) => {
+        const active = opt.dataset.themeMode === mode;
+        opt.setAttribute("aria-checked", active ? "true" : "false");
+        opt.classList.toggle("is-active", active);
+      });
+    }
+  }
+
+  function applyThemeMode(mode) {
+    const valid = THEME_MODES.includes(mode) ? mode : "light";
+    const effective = resolveThemeFor(valid);
+    if (document.documentElement) {
+      document.documentElement.setAttribute("data-theme", effective);
+      document.documentElement.setAttribute("data-theme-mode", valid);
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, valid);
+    } catch (err) {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", effective === "dark" ? "#05080f" : "#1a4f9c");
+    updateThemeUI(valid, effective);
+    return effective;
+  }
+
+  function initThemeUI() {
+    applyThemeMode(readThemeMode());
+    if (window.matchMedia) {
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
+      const onSystemThemeChange = () => {
+        if (readThemeMode() === "system") {
+          const eff = applyThemeMode("system");
+          showToast(`Giao diện theo hệ thống đổi sang <strong>${eff === "dark" ? "Tối" : "Sáng"}</strong>.`, "info");
+        }
+      };
+      if (mql.addEventListener) mql.addEventListener("change", onSystemThemeChange);
+      else if (mql.addListener) mql.addListener(onSystemThemeChange);
+    }
+    const btn = $("#btnThemeToggle");
+    const menu = $("#themeMenu");
+    if (!btn || !menu) return;
+    const closeMenu = () => {
+      menu.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      menu.hidden = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        const active = menu.querySelector('.theme-option[aria-checked="true"]') || menu.querySelector(".theme-option");
+        if (active) active.focus();
+      }
+    });
+    $$(".theme-option").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        const mode = opt.dataset.themeMode;
+        const eff = applyThemeMode(mode);
+        closeMenu();
+        btn.focus();
+        showToast(`Đã đổi giao diện: <strong>${THEME_LABELS[mode] || mode}</strong> (${eff === "dark" ? "Tối" : "Sáng"}, lưu trên máy này).`, "info");
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!menu.hidden && !e.target.closest("#themeSwitch")) closeMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !menu.hidden) {
+        closeMenu();
+        btn.focus();
+      }
+    });
+  }
+
   // Phase 1.13 — document auto-numbering, audit log, print & CSV helpers
   function isValidDdMmYyyy(value) {
     const str = String(value || "").trim();
@@ -767,6 +883,7 @@
     updateActiveAgentsCounter();
     updateContactCount();
     updateShipmentCount();
+    initThemeUI();
     initAuthUI();
     renderCopilotMessages();
     renderView();
@@ -1123,22 +1240,22 @@
     const gridLines = [85, 90, 95, 100]
       .map(
         (v) => `
-      <line x1="${padL}" y1="${yOf(v)}" x2="${W - padR}" y2="${yOf(v)}" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="2,3"/>
-      <text x="${padL - 8}" y="${yOf(v) + 4}" text-anchor="end" font-size="11" font-weight="600" fill="rgba(255,255,255,0.9)">${v}%</text>
+      <line x1="${padL}" y1="${yOf(v)}" x2="${W - padR}" y2="${yOf(v)}" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="2,3"/>
+      <text x="${padL - 8}" y="${yOf(v) + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--chart-label)">${v}%</text>
     `
       )
       .join("");
 
     const xLabels = mc.labels
-      .map((lbl, i) => `<text x="${xOf(i)}" y="${H - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="rgba(255,255,255,0.9)">${lbl}</text>`)
+      .map((lbl, i) => `<text x="${xOf(i)}" y="${H - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--chart-label)">${lbl}</text>`)
       .join("");
 
     const actualDots = actualValid
-      .map((pt) => `<circle cx="${pt.x}" cy="${pt.y}" r="4" fill="#ffffff" stroke="#2a6cc0" stroke-width="1.8"><title>${pt.label}: OTIF ${pt.v}%</title></circle>`)
+      .map((pt) => `<circle cx="${pt.x}" cy="${pt.y}" r="4" fill="var(--chart-dot-fill)" stroke="var(--chart-dot-stroke)" stroke-width="1.8"><title>${pt.label}: OTIF ${pt.v}%</title></circle>`)
       .join("");
 
     const forecastDots = mc.aiForecast
-      .map((v, i) => (v !== null ? `<circle cx="${xOf(i)}" cy="${yOf(v)}" r="4" fill="#a9dcff" stroke="#2a6cc0" stroke-width="1.8"><title>${mc.labels[i]}: Dự báo ${v}%</title></circle>` : ""))
+      .map((v, i) => (v !== null ? `<circle cx="${xOf(i)}" cy="${yOf(v)}" r="4" fill="var(--chart-forecast)" stroke="var(--chart-dot-stroke)" stroke-width="1.8"><title>${mc.labels[i]}: Dự báo ${v}%</title></circle>` : ""))
       .join("");
 
     return `
@@ -1146,15 +1263,15 @@
         <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Biểu đồ OTIF thực tế và dự báo theo tháng">
           ${gridLines}
           ${xLabels}
-          <path d="${areaPath}" fill="rgba(255,255,255,0.14)"/>
-          <path d="${makePath(mc.target)}" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-dasharray="6,4"/>
-          <path d="${makePath(mc.actual)}" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="${makePath(mc.aiForecast)}" fill="none" stroke="#a9dcff" stroke-width="3" stroke-dasharray="6,4" stroke-linecap="round"/>
+          <path d="${areaPath}" fill="var(--chart-area)"/>
+          <path d="${makePath(mc.target)}" fill="none" stroke="var(--chart-target)" stroke-width="2" stroke-dasharray="6,4"/>
+          <path d="${makePath(mc.actual)}" fill="none" stroke="var(--chart-line)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="${makePath(mc.aiForecast)}" fill="none" stroke="var(--chart-forecast)" stroke-width="3" stroke-dasharray="6,4" stroke-linecap="round"/>
           ${actualDots}
           ${forecastDots}
           <g transform="translate(${lastActual.x - 42}, ${lastActual.y - 30})">
-            <rect width="84" height="22" rx="8" ry="8" fill="rgba(8,30,68,0.82)"/>
-            <text x="42" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">OTIF ${lastActual.v}%</text>
+            <rect width="84" height="22" rx="8" ry="8" fill="var(--chart-tip-bg)"/>
+            <text x="42" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="var(--chart-tip-text)">OTIF ${lastActual.v}%</text>
           </g>
         </svg>
       </div>
@@ -5021,9 +5138,9 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
       <div class="drawer-section-title drawer-section-gap">Xu hướng OTIF 9 tuần gần nhất (Ngưỡng SLA 90%)</div>
       <div class="drawer-trend-box">
         <svg viewBox="0 0 430 92" class="chart-svg" role="img" aria-label="Xu hướng OTIF ${c.name} trong 9 tuần gần nhất">
-          <line x1="0" y1="${targetY}" x2="420" y2="${targetY}" stroke="rgba(255,255,255,0.55)" stroke-dasharray="5,4" stroke-width="1.5"/>
-          <text x="418" y="${targetY - 4}" text-anchor="end" font-size="10" font-weight="600" fill="rgba(255,255,255,0.9)">SLA: 90%</text>
-          <polyline fill="none" stroke="${c.aiScore < 75 ? "#ffd1a6" : "#ffffff"}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>
+          <line x1="0" y1="${targetY}" x2="420" y2="${targetY}" stroke="var(--chart-target)" stroke-dasharray="5,4" stroke-width="1.5"/>
+          <text x="418" y="${targetY - 4}" text-anchor="end" font-size="10" font-weight="600" fill="var(--chart-label)">SLA: 90%</text>
+          <polyline fill="none" stroke="${c.aiScore < 75 ? "var(--chart-warn)" : "var(--chart-line)"}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>
         </svg>
       </div>
 

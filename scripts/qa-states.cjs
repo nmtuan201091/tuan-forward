@@ -214,5 +214,43 @@ const tag = tagIdx >= 0 && process.argv[tagIdx + 1] ? process.argv[tagIdx + 1] :
   await sleep(100);
   await cdpShoot("after-contacts-390.png", true);
 
+  // 9. Dark theme states (Phase 1.15)
+  await setViewport(cdp, 1440, 900, false);
+  await navigate(cdp, pageUrl);
+  await evaluate(cdp, `(() => { localStorage.setItem("logiai-theme", "dark"); return true; })()`);
+  await navigate(cdp, pageUrl);
+  await sleep(300);
+  await clearToasts();
+  await go("dashboard");
+  await evaluate(cdp, `window.scrollTo(0, 0); true`);
+  await sleep(200);
+  await cdpShoot("after-dark-ui-dashboard-1440.png", true);
+
+  // 9b. Dark quote print preview (paper stays white)
+  await go("shipments");
+  await click('.ship-tab[data-ship-tab="quote"]');
+  await sleep(150);
+  await click("#btnPrintQuote");
+  await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#printArea")`, { label: "dark quote print preview" });
+  await sleep(150);
+  await cdpShoot("after-dark-ui-quote-print-1440.png");
+  await click("#btnClosePrint");
+  await sleep(150);
+
+  // 9c. Dark theme menu open
+  await click("#btnThemeToggle");
+  await sleep(180);
+  await cdpShoot("after-dark-ui-theme-menu-1440.png");
+  await evaluate(cdp, `(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; })()`);
+  await sleep(120);
+
+  // 9d. Dark permission matrix
+  await click("#btnAuthInfo");
+  await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("Phân quyền")`, { label: "dark permission matrix" });
+  await sleep(150);
+  await cdpShoot("after-dark-ui-permission-1440.png");
+  await click("#btnClosePermInfo");
+  await sleep(120);
+
   await session.close();
 })().catch((e) => { console.error("qa-states failed:", e); process.exit(1); });

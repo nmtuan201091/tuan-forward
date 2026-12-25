@@ -13,17 +13,17 @@ Bản `baseline/` giữ nguyên (không sửa). Chưa commit/push.
 | `node scripts/smoke-test.cjs` | PASS — render dashboard, 9 shipments, nhãn copy/label, theme link |
 | `node scripts/visual-qa.cjs --tag after` | 7 màn × 1440/1280/390, `issues: none`, không tràn ngang document (theme ERP trung tính trước Phase 1.6) |
 | `node scripts/visual-qa.cjs --tag brutal` | 7 màn × 1440/1280/390 dưới theme brutalism, `issues: none`, không tràn ngang |
-| `node scripts/e2e-test.cjs` | PASS 35/35 checks (desktop 1440, 1280, mobile 390; gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cảnh báo cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + nhập CSV/rate card/lịch sử + danh bạ) |
+| `node scripts/e2e-test.cjs` | PASS **36/36** checks (desktop 1440, 1280, mobile 390; gồm upload + hộp thư + tracking tàu + phân bổ container + tính cước + soát giấy tờ + cảnh báo cut-off + nghiệp vụ lõi lô hàng + RBAC + in/CSV/lịch sử + nhập CSV/rate card/lịch sử + **theme Sáng/Tối/Hệ thống** + danh bạ) |
 | `node scripts/qa-states.cjs` | Chụp 13 ảnh trạng thái theme ERP (`after-*`) |
 | `node scripts/qa-states.cjs --tag brutal` | Chụp 15 ảnh trạng thái theme brutalism (`brutal-*`, thêm allocation + allocation LCL) |
 | `node scripts/brutal-audit.cjs` | **PASS 10/10 states** — audit computed style theo checklist skill `brutalism` |
-| `node scripts/visual-qa.cjs --tag glass` | 8 màn × 1440/1280/390 dưới theme glassmorphism hiện tại, `issues: none`, không tràn ngang |
-| `node scripts/qa-states.cjs --tag glass` | Chụp 20 ảnh trạng thái theme glassmorphism (`glass-*`, gồm allocation + allocation LCL + cargo calc + shipments + permission matrix + quote print + quote ratecard) |
-| `node scripts/glass-audit.cjs` | **PASS 11/11 states** — audit computed style theo checklist skill `glassmorphism` |
+| `node scripts/visual-qa.cjs --tag glass` | 8 màn × 1440/1280/390 dưới theme Sáng hiện tại, `issues: none`, không tràn ngang; chạy thêm `--theme dark` (theme Tối) cũng `issues: none`, 24 ảnh Tối `glass-dark-*` |
+| `node scripts/qa-states.cjs --tag glass` | Chụp 24 ảnh trạng thái (`glass-*`, gồm allocation + allocation LCL + cargo calc + shipments + permission matrix + quote print + quote ratecard + 4 ảnh dark-ui) |
+| `node scripts/glass-audit.cjs` | **PASS 11/11 states** theme Sáng + **PASS 11/11** theme Tối (`--theme dark`) — audit computed style theo checklist skill `glassmorphism` |
 
 Ảnh so sánh: `assets/qa/before-<view>-<width>.png` và
 `assets/qa/after-<view>-<width>.png` cho 7 màn × 3 độ rộng (màn contacts chưa có ảnh before vì thêm mới).
-Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 20 ảnh trạng thái `glass-*` (41 ảnh unique; 3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
+Ảnh theme glassmorphism hiện tại: `assets/qa/glass-<view>-<width>.png` + 20 ảnh trạng thái Sáng + 4 ảnh trạng thái Tối `glass-dark-ui-*` + 24 ảnh view Tối `glass-dark-*` → tổng **69 ảnh `glass-*`** unique (3 ảnh contacts-1440/390 + shipments-1440 trùng tên giữa view và state nên được ảnh state ghi đè);
 `brutal-*` (Phase 1.6–1.7) và `after-*` (theme ERP trung tính trước Phase 1.6) giữ lại làm lịch sử.
 Ảnh trạng thái: `assets/qa/after-docs-analyzed-1440.png`,
 `after-doc-intake-1440.png` (upload + hộp thư),
@@ -681,3 +681,44 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Dữ liệu mẫu vẫn còn lệch sâu: ops tracking vs queue khác mode/ngày ở vài lô (vd SHP-261204 ops 3×40'DC ETA 09/01 vs core 4×40'HC ETA 08/01; SHP-261211 ops ETD 02/12 ETA 28/12 vs queue 18/12 → 20/01), KPI Dashboard tĩnh; chưa đồng bộ hai nguồn.
 - [ ] `qa-states` thêm ảnh `glass-quote-ratecard-1440.png`; chưa đưa tab Báo giá/CSV import vào `glass-audit`/contrast-audit (chỉ E2E + ảnh chụp).
 - [ ] Toàn bộ dữ liệu vẫn lưu RAM (F5 reset); repo GitHub private `nmtuan201091/tuan-forward` đã có push.
+
+
+## 19. Phase 1.15 — Nút đổi giao diện Sáng / Tối / Theo hệ thống (25/12/2026)
+
+### 19.1. Yêu cầu & triển khai
+
+- Yêu cầu người dùng: thêm nút đổi giao diện light/dark → chốt Phương án A gốc: **Sáng** = giao diện xanh kính hiện tại (mặc định), **Tối** = đen kính, **Theo hệ thống** = tự đổi Sáng/Tối theo OS.
+- **UI (`index.html`, `app.js`):**
+  - `<meta name="theme-color" content="#1a4f9c" id="metaThemeColor">` + script inline trong `<head>` đọc `localStorage['logiai-theme']` (`light|dark|system`, mặc định light), kiểm `matchMedia('(prefers-color-scheme: dark)')` nếu system, đặt `html[data-theme]` (light/dark) + `html[data-theme-mode]` trước khi CSS nạp để tránh nháy (FOUC); bọc try/catch.
+  - Topbar `.theme-switch#themeSwitch`: nút `.btn.theme-outline.theme-toggle#btnThemeToggle` (icon mặt trời/mặt trăng, `aria-haspopup="menu"`, `aria-expanded`, `aria-label` dạng “Giao diện: <mode> — hiển thị <Sáng|Tối>. Bấm để chọn giao diện.”, `title`); popover `#themeMenu[role=menu]` 3 nút `.theme-option[role=menuitemradio]` `data-theme-mode="light|dark|system"` (Sáng — Xanh kính hiện tại; Tối — Đen kính; Theo hệ thống — Tự đổi Sáng/Tối) có aria-checked + class `is-active`.
+  - JS mới: `THEME_STORAGE_KEY='logiai-theme'`, `THEME_MODES`, `THEME_LABELS`, `THEME_ICONS`; `readThemeMode()`, `systemPrefersDark()`, `resolveThemeFor(mode)`, `updateThemeUI(mode, effective)` (icon/aria/option active), `applyThemeMode(mode)` (attr + localStorage + meta theme-color light `#1a4f9c` / dark `#05080f` + UI), `initThemeUI()` gọi trong `init()` (đăng ký listener `matchMedia` change cho mode system + toast; mở/đóng menu, chọn option → apply + toast + focus, click ngoài/Esc đóng).
+  - Chart SVG: `renderOtifChartSVG` + sparkline drawer chuyển màu cứng sang `var(--chart-grid|label|line|forecast|dot-fill|dot-stroke|area|target|tip-bg|tip-text|warn)`.
+- **CSS (`glass.css`):**
+  - `:root` thêm token chart màu Sáng + `color-scheme: light`; `.theme-switch/.theme-toggle/.theme-menu/.theme-option*` (menu nền xanh đậm gần đục để đọc rõ trên nền sáng).
+  - `html[data-theme="dark"]`: `color-scheme: dark`; token glass (`--glass-bg .07`, `--glass-border .16`, tint đen, shadow đen), `--gradient-bg` đen `#05080f → #0a1524 → #0f1f36 → #070d17`, legacy tokens + chart tokens; override: `html/body` gradient đen + radial xanh mờ; `.card/.kpi-card/.../.letter-paper` bg trắng `.07` + tint đen `.34` + border trắng `.14` + shadow đen; `.kpi-card.highlight-ai`; `.modal-box/.drawer-panel/.copilot-window` bg trắng `.08` + tint đen `.5` + border trắng `.2`; backdrop `.62` đen; `.toast`; `.sidebar/.topbar`; `.nav-item` hover/active; `.tab-pill`; `.project-selector-wrap`; `select/textarea/.search-input/.form-input/.copilot-input-bar input` + `select option` nền `#0b1628`; `input/select/textarea:focus`; `th` + row hover; modal/drawer header/footer; `.auth-box`; `.theme-menu/.theme-option`.
+  - Phiếu in: `html[data-theme="dark"] .print-doc / .print-table th / .print-table td` được ép lại nền trắng `#f7fbff`, chữ `#16233d`/`#123a72`, border `#b7cbe3`/`#d7e3f0` để in luôn trắng; phần Sáng giữ nguyên 100%.
+- **Scripts QA:** `glass-audit.cjs --theme dark` (đặt localStorage + reload); `contrast-audit.cjs --theme dark` (+ fallback sampling khi glyph chữ đậm chiếm bucket nền của heading dài — không đổi kết quả light); `visual-qa.cjs --theme dark` (đặt localStorage + reload; ảnh `glass-dark-<view>-<width>.png`, report `qa-report-glass-dark.json`); `qa-states.cjs` thêm 4 state Tối: dashboard full-page, quote print preview, theme menu mở, permission matrix → `glass-dark-ui-*.png`.
+
+### 19.2. Kiểm thử
+
+- [x] `node --check redesigned/app.js` / `data.js`; `node scripts/smoke-test.cjs` → PASS: index có `#btnThemeToggle/#themeMenu/data-theme-mode/logiai-theme/prefers-color-scheme/metaThemeColor`; JS có theme functions; chart tokens; CSS có dark selector/token/chart tokens.
+- [x] `node scripts/e2e-test.cjs` → **PASS 36/36**; kịch bản mới **theme toggle**:
+  - Mặc định: `data-theme=light`, nhãn nút chứa “Sáng”, menu ẩn.
+  - Mở menu: 3 option; chọn `dark`: `data-theme=dark`, `data-theme-mode=dark`, `localStorage['logiai-theme']='dark'`, nhãn chứa “Tối”, menu đóng, cardBg `rgba(255, 255, 255, 0.07)`, body giữ gradient.
+  - Reload → vẫn dark, nhãn “Tối”.
+  - Dark → mở SHP-261201 tab Báo giá → In: `#printArea` nền `rgb(247, 251, 255)` (giấy trắng).
+  - Giả lập OS dark (`Emulation.setEmulatedMedia` prefers-color-scheme dark) → chọn “Theo hệ thống”: `data-theme=dark`, mode/storage system, nhãn chứa “Theo hệ thống”.
+  - Giả lập OS light → (listener tự đổi hoặc chọn lại system) `data-theme=light`; trả emulation về mặc định; chọn lại Sáng: attr/mode/storage light, nhãn “Sáng”, menu ẩn; reload.
+- [x] `node scripts/glass-audit.cjs` → **PASS 11/11** (theme Sáng); `--theme dark` → **PASS 11/11** (theme Tối; giữ glass trắng mờ, border sáng, blur ≥15px, không chữ đen thuần, không panel đục).
+- [x] `node scripts/visual-qa.cjs --tag glass` → 8 màn × 3 viewport, `issues: none`; `--theme dark` → 8 màn × 3 viewport, `issues: none`; 24 ảnh view Sáng + 24 ảnh `glass-dark-<view>-<width>.png`; không tràn ngang ở cả 2 theme (1440/1280/390).
+- [x] `node scripts/qa-states.cjs --tag glass` → 24 ảnh trạng thái, thêm `glass-dark-ui-dashboard-1440.png`, `glass-dark-ui-quote-print-1440.png`, `glass-dark-ui-theme-menu-1440.png`, `glass-dark-ui-permission-1440.png`; tổng **69 ảnh `glass-*`**; đã xem ảnh: dark dashboard/shipments/docs/audit hợp lý, menu đọc rõ, phiếu in vẫn trắng.
+- [x] `node scripts/contrast-audit.cjs --theme dark` → 8 màn: **0 phần tử dưới AA, 0 dưới 3:1**; thấp nhất ~5.63:1 (docs); các màn khác 6.13–8.96:1. Theme Sáng giữ nguyên: 0 dưới 3:1, 39/1.519 nhãn nhỏ dưới AA (≥4.03:1).
+
+### 19.3. Giới hạn / lưu ý
+
+- [ ] Theme lưu `localStorage` theo trình duyệt/máy — không đồng bộ giữa các máy hay qua GitHub; xoá dữ liệu trình duyệt sẽ về mặc định Sáng.
+- [ ] Mặc định là **Sáng** (không tự theo OS) để giữ trải nghiệm hiện tại; ai muốn tự động chọn “Theo hệ thống”. “Theo hệ thống” chỉ theo `prefers-color-scheme`, không theo giờ.
+- [ ] Theme Tối là block token + override ở cuối `glass.css` (không tách file riêng); một số màu trắng-alpha trang trí của theme Sáng giữ nguyên; chưa có tuỳ chỉnh màu nhấn/theme riêng.
+- [ ] Ảnh dark dùng chung `assets/qa/`; scripts QA hỗ trợ `--theme dark` nhưng chưa tự chạy cả 2 theme trong một lệnh; contrast-audit có fallback sampling cho heading dài (đã kiểm lại không đổi kết quả Sáng).
+- [ ] Phiếu in luôn nền trắng ở cả 2 theme (không có bản in nền tối); modal in trong theme Tối vẫn dùng modal glass tối.
+- [ ] Chưa test Firefox/Safari/Edge thật; mới test Chromium headless; chưa test `color-scheme` native select trên từng OS.

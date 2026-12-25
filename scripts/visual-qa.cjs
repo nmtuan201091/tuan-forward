@@ -19,6 +19,8 @@ const opt = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const tag = opt("tag", "qa");
+const theme = opt("theme", "light");
+const themeSuffix = theme === "dark" ? "-dark" : "";
 const outDir = path.resolve(root, opt("out", path.join("assets", "qa")));
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -126,7 +128,7 @@ async function main() {
     }
   });
 
-  const report = { tag, pageUrl, views: {}, issues };
+  const report = { tag, theme, pageUrl, views: {}, issues };
 
   for (const vp of VIEWPORTS) {
     await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -136,6 +138,12 @@ async function main() {
     await cdp.send("Page.navigate", { url: pageUrl });
     await sleep(300);
     await waitReady(cdp);
+    if (theme === "dark") {
+      await evaluate(cdp, `(() => { localStorage.setItem("logiai-theme", "dark"); return true; })()`);
+      await cdp.send("Page.navigate", { url: pageUrl });
+      await sleep(300);
+      await waitReady(cdp);
+    }
 
     // let inline transitions settle
     await sleep(250);
@@ -173,7 +181,7 @@ async function main() {
         format: "png", fromSurface: true, captureBeyondViewport: true,
         clip: { x: 0, y: 0, width, height, scale: 1 }
       });
-      const file = path.join(outDir, `${tag}-${view}-${vp.name}.png`);
+      const file = path.join(outDir, `${tag}${themeSuffix}-${view}-${vp.name}.png`);
       fs.writeFileSync(file, Buffer.from(shot.data, "base64"));
       vpReport.overflow[view].screenshot = path.relative(root, file);
       vpReport.overflow[view].size = { width, height };
@@ -184,10 +192,10 @@ async function main() {
     await evaluate(cdp, "window.scrollTo(0, 0)");
   }
 
-  fs.writeFileSync(path.join(outDir, `qa-report-${tag}.json`), JSON.stringify(report, null, 2));
+  fs.writeFileSync(path.join(outDir, `qa-report-${tag}${themeSuffix}.json`), JSON.stringify(report, null, 2));
 
   // human-readable summary
-  console.log(`QA tag: ${tag}`);
+  console.log(`QA tag: ${tag}${theme !== "light" ? " theme=" + theme : ""}`);
   for (const vpName of Object.keys(report.views)) {
     const vpr = report.views[vpName];
     console.log(`\n== viewport ${vpName} ==`);

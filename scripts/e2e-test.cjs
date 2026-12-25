@@ -1007,6 +1007,82 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.strictEqual(await evaluate(cdp, `document.querySelector("#copilotWindow").getAttribute("aria-hidden")`), "true");
   });
 
+  await check("theme toggle: light/dark/system, persistence, print stays white", async () => {
+    await go("dashboard");
+    const initial = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label"), menuHidden: document.querySelector("#themeMenu").hidden })`);
+    assert.strictEqual(initial.theme, "light", "default theme should be light");
+    assert.ok(initial.label.includes("Sáng"), "default label should mention Sáng: " + initial.label);
+    assert.strictEqual(initial.menuHidden, true, "theme menu should start hidden");
+    await click("#btnThemeToggle");
+    await sleep(120);
+    assert.strictEqual(await evaluate(cdp, `document.querySelector("#themeMenu").hidden`), false, "theme menu should open");
+    assert.strictEqual(await count("#themeMenu .theme-option"), 3, "theme menu should have 3 options");
+    await click('.theme-option[data-theme-mode="dark"]');
+    await sleep(150);
+    const dark = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label"), expanded: document.querySelector("#btnThemeToggle").getAttribute("aria-expanded"), menuHidden: document.querySelector("#themeMenu").hidden, cardBg: getComputedStyle(document.querySelector(".card")).backgroundColor, bodyBg: getComputedStyle(document.body).backgroundImage })`);
+    assert.strictEqual(dark.theme, "dark");
+    assert.strictEqual(dark.mode, "dark");
+    assert.strictEqual(dark.stored, "dark", "dark should persist to localStorage");
+    assert.ok(dark.label.includes("Tối"), "dark label should mention Tối: " + dark.label);
+    assert.strictEqual(dark.expanded, "false");
+    assert.strictEqual(dark.menuHidden, true);
+    assert.strictEqual(dark.cardBg, "rgba(255, 255, 255, 0.07)", "dark card glass bg: " + dark.cardBg);
+    assert.ok(dark.bodyBg.includes("linear-gradient"), "dark body should keep gradient background");
+    // reload keeps dark
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+    const afterReload = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label") })`);
+    assert.strictEqual(afterReload.theme, "dark", "dark theme should persist after reload");
+    assert.ok(afterReload.label.includes("Tối"));
+    // dark print preview keeps white paper
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261201"]');
+    await waitFor(cdp, `document.querySelector("#shipDetailCard").innerText.includes("SHP-261201")`, { label: "theme test shipment" });
+    await click('.ship-tab[data-ship-tab="quote"]');
+    await sleep(120);
+    await click("#btnPrintQuote");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#printArea")`, { label: "dark print preview" });
+    const paper = await evaluate(cdp, `(() => { const p = document.querySelector("#printArea"); const cs = getComputedStyle(p); return { bg: cs.backgroundColor, color: cs.color }; })()`);
+    assert.strictEqual(paper.bg, "rgb(247, 251, 255)", "print paper should stay white in dark: " + JSON.stringify(paper));
+    await click("#btnClosePrint");
+    await sleep(120);
+    // system mode follows OS preference
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await click("#btnThemeToggle");
+    await sleep(100);
+    await click('.theme-option[data-theme-mode="system"]');
+    await sleep(150);
+    const sysDark = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label") })`);
+    assert.strictEqual(sysDark.stored, "system", "system mode persisted");
+    assert.strictEqual(sysDark.mode, "system");
+    assert.strictEqual(sysDark.theme, "dark", "system mode should follow emulated dark OS");
+    assert.ok(sysDark.label.includes("Theo hệ thống"), "system label should mention Theo hệ thống: " + sysDark.label);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await sleep(250);
+    let sysLightTheme = await evaluate(cdp, `document.documentElement.getAttribute("data-theme")`);
+    if (sysLightTheme !== "light") {
+      await click("#btnThemeToggle");
+      await sleep(100);
+      await click('.theme-option[data-theme-mode="system"]');
+      await sleep(150);
+      sysLightTheme = await evaluate(cdp, `document.documentElement.getAttribute("data-theme")`);
+    }
+    assert.strictEqual(sysLightTheme, "light", "system mode should follow emulated light OS");
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+    await click("#btnThemeToggle");
+    await sleep(100);
+    await click('.theme-option[data-theme-mode="light"]');
+    await sleep(150);
+    const back = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label"), menuHidden: document.querySelector("#themeMenu").hidden })`);
+    assert.strictEqual(back.theme, "light");
+    assert.strictEqual(back.mode, "light");
+    assert.strictEqual(back.stored, "light");
+    assert.ok(back.label.includes("Sáng"));
+    assert.strictEqual(back.menuHidden, true);
+    await navigate(cdp, pageUrl);
+    await sleep(250);
+  });
+
   console.log("== Desktop 1280x800 ==");
   await setViewport(cdp, 1280, 800, false);
   await navigate(cdp, pageUrl);

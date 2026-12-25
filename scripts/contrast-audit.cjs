@@ -13,6 +13,8 @@ const pageUrl = "file://" + path.join(__dirname, "..", "redesigned", "index.html
 const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts", "vision", "workflows"];
 const argMin = process.argv.indexOf("--min");
 const minReport = argMin >= 0 ? parseFloat(process.argv[argMin + 1]) : 0;
+const themeArg = process.argv.indexOf("--theme");
+const THEME = themeArg >= 0 && process.argv[themeArg + 1] === "dark" ? "dark" : "light";
 
 async function captureFull(cdp) {
   const m = await cdp.send("Page.getLayoutMetrics");
@@ -102,7 +104,30 @@ const auditExpr = (b64) => `(async () => {
     if (w < 4 || h < 4) continue;
     const bg = sampleBg(x, y, w, h);
     const fg = { r: fgRaw.r * fgRaw.a + bg.r * (1 - fgRaw.a), g: fgRaw.g * fgRaw.a + bg.g * (1 - fgRaw.a), b: fgRaw.b * fgRaw.a + bg.b * (1 - fgRaw.a) };
-    const ratio = contrast(fg, bg);
+    let ratio = contrast(fg, bg);
+    let finalBg = bg;
+    if (ratio < 1.5 && surf === el) {
+      // Bold/long glyphs can dominate the sampled buckets of the element's own box.
+      // Fall back to the nearest ancestor/body background in that case.
+      let alt = document.body;
+      let p = el.parentElement;
+      while (p && p !== document.body) {
+        const pcs = getComputedStyle(p);
+        if (pcs.backgroundColor !== "rgba(0, 0, 0, 0)" || pcs.backgroundImage !== "none") { alt = p; break; }
+        p = p.parentElement;
+      }
+      const ar = alt.getBoundingClientRect();
+      const ax = Math.max(0, Math.round(ar.left + window.scrollX));
+      const ay = Math.max(0, Math.round(ar.top + window.scrollY));
+      const aw = Math.min(W - ax, Math.round(ar.width));
+      const ah = Math.min(H - ay, Math.round(ar.height));
+      if (aw >= 4 && ah >= 4) {
+        const bg2 = sampleBg(ax, ay, aw, ah);
+        const fg2 = { r: fgRaw.r * fgRaw.a + bg2.r * (1 - fgRaw.a), g: fgRaw.g * fgRaw.a + bg2.g * (1 - fgRaw.a), b: fgRaw.b * fgRaw.a + bg2.b * (1 - fgRaw.a) };
+        ratio = contrast(fg2, bg2);
+        finalBg = bg2;
+      }
+    }
     const fs = parseFloat(cs.fontSize);
     const fw = parseInt(cs.fontWeight, 10) || 400;
     const large = fs >= 24 || (fs >= 18.66 && fw >= 700);
@@ -111,7 +136,7 @@ const auditExpr = (b64) => `(async () => {
     out.push({
       label: label(el), text, ratio: +ratio.toFixed(2), fs, fw, large, need,
       fg: cs.color,
-      bg: "rgb(" + Math.round(bg.r) + ", " + Math.round(bg.g) + ", " + Math.round(bg.b) + ")"
+      bg: "rgb(" + Math.round(finalBg.r) + ", " + Math.round(finalBg.g) + ", " + Math.round(finalBg.b) + ")"
     });
   }
   out.sort((a, b) => a.ratio - b.ratio);
@@ -122,6 +147,12 @@ const auditExpr = (b64) => `(async () => {
   const session = await launch({ width: 1440, height: 900 });
   const { cdp } = session;
   await navigate(cdp, pageUrl);
+  if (THEME === "dark") {
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-theme", "dark"); return true; })()`);
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+  }
+  console.log(`\n=== Contrast audit — theme: ${THEME} ===`);
   const all = [];
   for (const view of VIEWS) {
     await evaluate(cdp, `(() => { const b = document.querySelector('.nav-item[data-view="${view}"]'); b.click(); return true; })()`);

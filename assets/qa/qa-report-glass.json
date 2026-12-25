@@ -1,5 +1,6 @@
 {
   "tag": "glass",
+  "theme": "light",
   "pageUrl": "file:///mnt/D/DSH/LogisticWeb/redesigned/index.html",
   "views": {
     "390": {
@@ -51,12 +52,12 @@
             }
           ],
           "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
-          "htmlLength": 23406,
+          "htmlLength": 23759,
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dashboard-390.png",
           "size": {
             "width": 390,
-            "height": 3322
+            "height": 3326
           }
         },
         "shipments": {
@@ -111,7 +112,7 @@
           "screenshot": "assets/qa/glass-shipments-390.png",
           "size": {
             "width": 390,
-            "height": 2411
+            "height": 2416
           }
         },
         "docs": {
@@ -166,7 +167,7 @@
           "screenshot": "assets/qa/glass-docs-390.png",
           "size": {
             "width": 390,
-            "height": 5998
+            "height": 6002
           }
         },
         "audit": {
@@ -221,7 +222,7 @@
           "screenshot": "assets/qa/glass-audit-390.png",
           "size": {
             "width": 390,
-            "height": 1425
+            "height": 1430
           }
         },
         "carriers": {
@@ -276,7 +277,7 @@
           "screenshot": "assets/qa/glass-carriers-390.png",
           "size": {
             "width": 390,
-            "height": 1433
+            "height": 1438
           }
         },
         "contacts": {
@@ -331,7 +332,7 @@
           "screenshot": "assets/qa/glass-contacts-390.png",
           "size": {
             "width": 390,
-            "height": 3015
+            "height": 3020
           }
         },
         "vision": {
@@ -386,7 +387,7 @@
           "screenshot": "assets/qa/glass-vision-390.png",
           "size": {
             "width": 390,
-            "height": 2172
+            "height": 2177
           }
         },
         "workflows": {
@@ -441,7 +442,7 @@
           "screenshot": "assets/qa/glass-workflows-390.png",
           "size": {
             "width": 390,
-            "height": 2402
+            "height": 2407
           }
         }
       },
@@ -455,12 +456,12 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
-          "htmlLength": 23406,
+          "htmlLength": 23759,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dashboard-1280.png",
           "size": {
             "width": 1280,
-            "height": 2165
+            "height": 2170
           }
         },
         "shipments": {
@@ -515,7 +516,7 @@
           "screenshot": "assets/qa/glass-shipments-1280.png",
           "size": {
             "width": 1280,
-            "height": 1631
+            "height": 1635
           }
         },
         "docs": {
@@ -570,7 +571,7 @@
           "screenshot": "assets/qa/glass-docs-1280.png",
           "size": {
             "width": 1280,
-            "height": 3654
+            "height": 3659
           }
         },
         "audit": {
@@ -584,7 +585,7 @@
           "screenshot": "assets/qa/glass-audit-1280.png",
           "size": {
             "width": 1280,
-            "height": 888
+            "height": 893
           }
         },
         "carriers": {
@@ -598,7 +599,7 @@
           "screenshot": "assets/qa/glass-carriers-1280.png",
           "size": {
             "width": 1280,
-            "height": 999
+            "height": 1004
           }
         },
         "contacts": {
@@ -612,7 +613,7 @@
           "screenshot": "assets/qa/glass-contacts-1280.png",
           "size": {
             "width": 1280,
-            "height": 2064
+            "height": 2068
           }
         },
         "vision": {
@@ -626,7 +627,7 @@
           "screenshot": "assets/qa/glass-vision-1280.png",
           "size": {
             "width": 1280,
-            "height": 1201
+            "height": 1205
           }
         },
         "workflows": {
@@ -640,7 +641,7 @@
           "screenshot": "assets/qa/glass-workflows-1280.png",
           "size": {
             "width": 1280,
-            "height": 1720
+            "height": 1724
           }
         }
       },
@@ -654,7 +655,7 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Vận hành Xuất khẩu Biển & Hàng không (Tuyến US / EU)",
-          "htmlLength": 23406,
+          "htmlLength": 23759,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dashboard-1440.png",
           "size": {

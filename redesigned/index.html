@@ -4,6 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LogiAI OS — Điều hành logistics &amp; chứng từ XNK</title>
+  <meta name="theme-color" content="#1a4f9c" id="metaThemeColor" />
+  <!-- Phase 1.15 — apply saved theme before first paint (avoid flash); default = light (blue glass) -->
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("logiai-theme") || "light";
+        if (mode !== "light" && mode !== "dark" && mode !== "system") mode = "light";
+        var effective = mode === "dark" ? "dark" : mode === "system"
+          ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+          : "light";
+        document.documentElement.setAttribute("data-theme", effective);
+        document.documentElement.setAttribute("data-theme-mode", mode);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+        document.documentElement.setAttribute("data-theme-mode", "light");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="theme.css" />
   <!-- Glassmorphism theme layer (dsh-design-skills: glassmorphism); remove to roll back to the neutral theme -->
@@ -117,6 +135,25 @@
         </div>
 
         <div class="topbar-actions">
+          <div class="theme-switch" id="themeSwitch">
+            <button class="btn btn-outline theme-toggle" id="btnThemeToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Giao diện: Sáng — bấm để đổi" title="Giao diện: Sáng">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            </button>
+            <div class="theme-menu" id="themeMenu" role="menu" aria-label="Chọn giao diện" hidden>
+              <button class="theme-option is-active" type="button" role="menuitemradio" aria-checked="true" data-theme-mode="light">
+                <span class="theme-option-title">Sáng</span>
+                <span class="theme-option-sub">Xanh kính hiện tại</span>
+              </button>
+              <button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-mode="dark">
+                <span class="theme-option-title">Tối</span>
+                <span class="theme-option-sub">Đen kính</span>
+              </button>
+              <button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-mode="system">
+                <span class="theme-option-title">Theo hệ thống</span>
+                <span class="theme-option-sub">Tự đổi Sáng / Tối</span>
+              </button>
+            </div>
+          </div>
           <button class="btn btn-primary" id="btnRunLiveSim">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             <span>Chạy mô phỏng</span>

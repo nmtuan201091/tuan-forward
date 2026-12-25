@@ -357,6 +357,20 @@ data.rateCardTemplates.forEach((r) => {
   assert.ok(appJs.includes(needle), `phase 1.14 code missing: ${needle}`);
 });
 
+// Phase 1.15: theme switch (Sáng / Tối / Theo hệ thống) + dark theme tokens
+['id="btnThemeToggle"', 'id="themeMenu"', 'data-theme-mode="light"', 'data-theme-mode="dark"', 'data-theme-mode="system"', "logiai-theme", "prefers-color-scheme", "metaThemeColor"].forEach((needle) => {
+  assert.ok(index.includes(needle), `index missing theme hook: ${needle}`);
+});
+["THEME_STORAGE_KEY", "readThemeMode", "resolveThemeFor", "applyThemeMode", "initThemeUI", "updateThemeUI"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `theme code missing: ${needle}`);
+});
+["var(--chart-grid)", "var(--chart-label)", "var(--chart-line)", "var(--chart-forecast)", "var(--chart-tip-bg)", "var(--chart-target)"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `chart token missing: ${needle}`);
+});
+['html[data-theme="dark"]', ".theme-menu", ".theme-option", "--chart-grid", "--chart-tip-bg", "color-scheme: dark"].forEach((needle) => {
+  assert.ok(glass.includes(needle), `dark theme style missing: ${needle}`);
+});
+
 console.log("PASS: dashboard render, queue rows, data, theme link, phase 1.2 copy/labels");
 console.log("PASS: phase 1.3 document intake data/structure (3 mails, 5 attachments)");
 console.log("PASS: phase 1.4 vessel tracking samples/structure (5 voyages)");
@@ -369,5 +383,6 @@ console.log("PASS: phase 1.11 core shipments (8 stages, 5 core samples, sub-reco
 console.log("PASS: phase 1.12 RBAC (admin wildcard, staff limited, auth users/permissions + guards)");
 console.log("PASS: phase 1.13 auto doc numbers, print docs, CSV export, audit history hooks");
 console.log("PASS: phase 1.14 CSV import/template, rate card quote suggestion, history CSV");
+console.log("PASS: phase 1.15 theme switch (light/dark/system), dark tokens + chart tokens");
 console.log("shipments:", data.shipments.length);
 console.log("dashboard html length:", html.length);
