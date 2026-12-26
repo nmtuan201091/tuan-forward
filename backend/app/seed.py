@@ -1,0 +1,240 @@
+import json
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from . import models
+
+SEED_FILE = Path(__file__).resolve().parent.parent / "seed_data.json"
+
+STAGE_DEFS: list[dict[str, str]] = [
+    {"id": "new", "label": "Mới tạo"},
+    {"id": "booking", "label": "Booking"},
+    {"id": "docs", "label": "Chuẩn bị chứng từ"},
+    {"id": "customs", "label": "Hải quan"},
+    {"id": "transit", "label": "Đang vận chuyển"},
+    {"id": "delivered", "label": "Đã giao hàng"},
+    {"id": "billed", "label": "Đã xuất hoá đơn"},
+    {"id": "closed", "label": "Đã đóng lô"},
+]
+
+
+def seed_if_empty(db: Session) -> None:
+    """Nạp dữ liệu mẫu từ seed_data.json khi database còn trống."""
+    if db.query(models.Operation).first() is not None:
+        return
+    data = json.loads(SEED_FILE.read_text(encoding="utf-8"))
+
+    for o in data["operations"]:
+        db.add(
+            models.Operation(
+                id=o["id"],
+                code=o["code"],
+                name=o["name"],
+                short_name=o["shortName"],
+                hub=o["hub"],
+                manager=o["manager"],
+                active_shipments=o["activeShipments"],
+                planned_shipments=o["plannedShipments"],
+                otif_rate=o["otifRate"],
+                otif_target=o["otifTarget"],
+                freight_cost_m=o["freightCostM"],
+                dem_det_risk_m=o["demDetRiskM"],
+                status=o["status"],
+                status_label=o["statusLabel"],
+                ai_saved_hours=o["aiSavedHours"],
+                ai_saved_money_m=o["aiSavedMoneyM"],
+            )
+        )
+    db.flush()
+
+    for r in data["risks"]:
+        db.add(
+            models.Risk(
+                id=r["id"],
+                ops_id=r["opsId"],
+                severity=r["severity"],
+                category=r["category"],
+                title=r["title"],
+                detail=r["detail"],
+                impact=r["impact"],
+                action_label=r["actionLabel"],
+                action_type=r["actionType"],
+                timestamp=r["timestamp"],
+            )
+        )
+
+    for q in data["queue"]:
+        db.add(
+            models.QueueShipment(
+                id=q["id"],
+                ops_id=q["opsId"],
+                customer=q["customer"],
+                route=q["route"],
+                mode=q["mode"],
+                etd=q["etd"],
+                eta=q["eta"],
+                status=q["status"],
+                status_label=q["statusLabel"],
+                next_action=q["nextAction"],
+                owner=q["owner"],
+            )
+        )
+
+    for c in data["cutoffs"]:
+        db.add(
+            models.CutOffDeadline(
+                id=c["id"],
+                shipment_id=c["shipmentId"],
+                ops_id=c["opsId"],
+                customer=c["customer"],
+                mode=c["mode"],
+                cfs_cutoff=c["cfsCutoff"],
+                si_cutoff=c["siCutoff"],
+                docs_updated=bool(c["docsUpdated"]),
+                docs_note=c.get("docsNote", ""),
+            )
+        )
+
+    for s in data["shipments"]:
+        db.add(
+            models.Shipment(
+                id=s["id"],
+                ops_id=s["opsId"],
+                customer=s["customer"],
+                route=s["route"],
+                mode=s["mode"],
+                service=s.get("service", ""),
+                incoterm=s.get("incoterm", ""),
+                etd=s["etd"],
+                eta=s["eta"],
+                owner=s["owner"],
+                cargo=s.get("cargo", ""),
+                hs_code=s.get("hsCode", ""),
+                cartons=int(s.get("cartons", 0)),
+                gross_kg=float(s.get("grossKg", 0)),
+                cbm=float(s.get("cbm", 0)),
+                note=s.get("note", ""),
+                stage=s.get("stage", "new"),
+                created_at=s.get("createdAt", ""),
+                updated_at=s.get("updatedAt", ""),
+                booking_no=s.get("bookingNo", ""),
+                carrier=s.get("carrier", ""),
+                vessel=s.get("vessel", ""),
+                voyage=s.get("voyage", ""),
+                quote_status=s.get("quoteStatus", ""),
+                quote_amount=float(s.get("quoteAmount", 0)),
+                customs_status=s.get("customsStatus", ""),
+                customs_decl=s.get("customsDecl", ""),
+                invoice_no=s.get("invoiceNo", ""),
+                invoice_amount=float(s.get("invoiceAmount", 0)),
+                paid_amount=float(s.get("paidAmount", 0)),
+            )
+        )
+
+    for c in data["contacts"]:
+        db.add(
+            models.Contact(
+                id=c["id"],
+                name=c["name"],
+                group=c["group"],
+                contact_name=c.get("contactName", ""),
+                title=c.get("title", ""),
+                phone=c.get("phone", ""),
+                email=c.get("email", ""),
+                zalo=c.get("zalo", ""),
+                address=c.get("address", ""),
+                tags=c.get("tags", []),
+                notes=c.get("notes", ""),
+                related_shipments=c.get("relatedShipments", []),
+                updated_at=c.get("updatedAt", ""),
+            )
+        )
+
+    for c in data["carriers"]:
+        db.add(
+            models.Carrier(
+                id=c["id"],
+                name=c["name"],
+                code=c.get("code", ""),
+                category=c.get("category", ""),
+                routes=c.get("routes", ""),
+                monthly_spend_m=float(c.get("monthlySpendM", 0)),
+                shipments_month=int(c.get("shipmentsMonth", 0)),
+                ai_score=int(c.get("aiScore", 0)),
+                status=c.get("status", "ok"),
+                status_text=c.get("statusText", ""),
+                otif_score=int(c.get("otifScore", 0)),
+                claim_free_score=int(c.get("claimFreeScore", 0)),
+                price_score=int(c.get("priceScore", 0)),
+                docs_score=int(c.get("docsScore", 0)),
+                on_time_trips=int(c.get("onTimeTrips", 0)),
+                total_trips=int(c.get("totalTrips", 0)),
+                open_claims=int(c.get("openClaims", 0)),
+                contact_name=c.get("contactName", ""),
+                phone=c.get("phone", ""),
+                email=c.get("email", ""),
+                ai_diagnosis=c.get("aiDiagnosis", ""),
+            )
+        )
+
+    for c in data["claims"]:
+        db.add(
+            models.Claim(
+                id=c["id"],
+                date=c.get("date", ""),
+                shipment=c.get("shipment", ""),
+                vendor=c.get("vendor", ""),
+                type=c.get("type", ""),
+                severity=c.get("severity", "medium"),
+                desc=c.get("desc", ""),
+                value_m=c.get("valueM", ""),
+                status=c.get("status", "open"),
+            )
+        )
+
+    for n in data["debitNotes"]:
+        db.add(
+            models.DebitNote(
+                id=n["id"],
+                code=n["code"],
+                vendor=n.get("vendor", ""),
+                shipment=n.get("shipment", ""),
+                submitted_date=n.get("submittedDate", ""),
+                billed_amount_m=float(n.get("billedAmountM", 0)),
+                ai_verified_amount_m=float(n.get("aiVerifiedAmountM", 0)),
+                discrepancy_m=float(n.get("discrepancyM", 0)),
+                status=n.get("status", "pending_audit"),
+                items=n.get("items", []),
+            )
+        )
+
+    for w in data["workflows"]:
+        db.add(
+            models.Workflow(
+                id=w["id"],
+                name=w["name"],
+                category=w.get("category", ""),
+                trigger=w.get("trigger", ""),
+                active=bool(w.get("active", True)),
+                runs_today=int(w.get("runsToday", 0)),
+                time_saved=w.get("timeSaved", ""),
+                nodes=w.get("nodes", []),
+                sample_logs=w.get("sampleLogs", []),
+            )
+        )
+
+    for f in data["visionFeeds"]:
+        db.add(
+            models.VisionFeed(
+                id=f["id"],
+                name=f["name"],
+                status=f.get("status", "ok"),
+                metric_left=f.get("metricLeft", ""),
+                metric_right=f.get("metricRight", ""),
+                last_alert=f.get("lastAlert", ""),
+                zones=f.get("zones", []),
+            )
+        )
+
+    db.commit()

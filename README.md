@@ -14,7 +14,10 @@ Ngày đóng gói: **25/12/2026** — làm việc nhiều máy qua repo private 
 - Xem bản đã sửa: mở `redesigned/index.html` bằng Chrome/Edge (double-click là chạy, không cần server).
 - Hoặc chạy: `scripts\preview.cmd` (Windows) / `scripts/preview.sh` (macOS/Linux).
 - Bản gốc để so sánh: `baseline/index.html`.
-- **Frontend MVP (React + Vite + TS + TanStack Query)**: `frontend/` — `cd frontend && npm install && npm run dev` (mặc định dùng mock API trong trình duyệt; chi tiết `frontend/README.md`); build `npm run build`. Demo tĩnh 8 màn vẫn ở `redesigned/`.
+- **Frontend MVP (React + Vite + TS + TanStack Query)**: `frontend/` — **8/8 màn đã chuyển sang React** (Lô hàng & Booking dùng TanStack Table + Virtual, form React Hook Form + Zod, mutation + invalidate, auth dev/OIDC, RBAC UI). Chạy: `cd frontend && npm install && npm run dev` (mặc định mock API); chi tiết `frontend/README.md`.
+- **Backend MVP (FastAPI + SQLAlchemy 2 + PostgreSQL/SQLite)**: `backend/` — API cho 8 màn (operations/shipments/cutoffs/contacts/carriers/claims/debit-notes/workflows/vision-feeds), seed 60 lô · 17 liên hệ · 7 hãng tàu · 4 claim · 3 Debit Note · 6 workflow, auth dev token hoặc OIDC JWT/JWKS, RBAC admin/staff (xoá & bật/tắt workflow chỉ admin); chi tiết `backend/README.md`.
+- **Chạy toàn bộ stack:** `docker compose up --build` → web http://localhost:8080 (nginx + React, proxy `/api`), api http://localhost:8000/docs, db `postgres:16-alpine`. Hoặc local: backend SQLite + `VITE_USE_MOCK=false VITE_API_BASE_URL=/api npm run dev`.
+- Demo tĩnh 8 màn vẫn ở `redesigned/` (JS thuần, giữ làm bản trình diễn).
 - Kiểm tra nhanh sau khi sửa:
   - `node scripts/smoke-test.cjs` — smoke test DOM giả, không cần trình duyệt.
   - `node scripts/visual-qa.cjs --tag ops` — chụp 8 màn × 1440/1280/390 vào `assets/qa/` (ảnh `ops-*`; thêm `--theme dark` → `ops-dark-*`), báo lỗi console/tràn ngang (cần Chromium + Node ≥ 22).

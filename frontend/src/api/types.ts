@@ -2,13 +2,13 @@
 // (openapi-typescript/Orval) thay vì khai báo tay.
 
 export type OperationStatus = "warning" | "risk" | "ok" | (string & {});
-
 export type ShipmentStatus = "critical" | "warning" | "on_track" | "done" | (string & {});
-
 export type RiskSeverity = "high" | "medium" | "low" | (string & {});
+export type UserRole = "admin" | "staff";
 
 export interface Risk {
   id: string;
+  opsId: string;
   severity: RiskSeverity;
   category: string;
   title: string;
@@ -67,4 +67,210 @@ export interface CutOffDeadline {
   siCutoff: string;
   docsUpdated: boolean;
   docsNote: string;
+}
+
+export interface StageDef {
+  id: string;
+  label: string;
+}
+
+export interface Shipment {
+  id: string;
+  opsId: string;
+  customer: string;
+  route: string;
+  mode: string;
+  service: string;
+  incoterm: string;
+  etd: string;
+  eta: string;
+  owner: string;
+  cargo: string;
+  hsCode: string;
+  cartons: number;
+  grossKg: number;
+  cbm: number;
+  note: string;
+  stage: string;
+  createdAt: string;
+  updatedAt: string;
+  bookingNo: string;
+  carrier: string;
+  vessel: string;
+  voyage: string;
+  quoteStatus: string;
+  quoteAmount: number;
+  customsStatus: string;
+  customsDecl: string;
+  invoiceNo: string;
+  invoiceAmount: number;
+  paidAmount: number;
+}
+
+/** Dữ liệu form tạo/sửa lô hàng (khớp ShipmentCreate/ShipmentUpdate của backend). */
+export interface ShipmentInput {
+  opsId: string;
+  customer: string;
+  route: string;
+  mode: string;
+  service: string;
+  incoterm: string;
+  etd: string;
+  eta: string;
+  owner: string;
+  cargo: string;
+  hsCode: string;
+  cartons: number;
+  grossKg: number;
+  cbm: number;
+  note: string;
+  stage: string;
+}
+
+export type ContactGroup = "customer" | "carrier" | "trucking" | "logistics" | "internal";
+
+export interface Contact {
+  id: string;
+  name: string;
+  group: ContactGroup | (string & {});
+  contactName: string;
+  title: string;
+  phone: string;
+  email: string;
+  zalo: string;
+  address: string;
+  tags: string[];
+  notes: string;
+  relatedShipments: string[];
+  updatedAt: string;
+}
+
+export interface ContactInput {
+  name: string;
+  group: string;
+  contactName: string;
+  title: string;
+  phone: string;
+  email: string;
+  zalo: string;
+  address: string;
+  tags: string[];
+  notes: string;
+  relatedShipments: string[];
+}
+
+export interface Carrier {
+  id: string;
+  name: string;
+  code: string;
+  category: string;
+  routes: string;
+  monthlySpendM: number;
+  shipmentsMonth: number;
+  aiScore: number;
+  status: string;
+  statusText: string;
+  otifScore: number;
+  claimFreeScore: number;
+  priceScore: number;
+  docsScore: number;
+  onTimeTrips: number;
+  totalTrips: number;
+  openClaims: number;
+  contactName: string;
+  phone: string;
+  email: string;
+  aiDiagnosis: string;
+}
+
+export type ClaimStatus = "open" | "in_progress" | "closed" | (string & {});
+
+export interface Claim {
+  id: string;
+  date: string;
+  shipment: string;
+  vendor: string;
+  type: string;
+  severity: RiskSeverity;
+  desc: string;
+  valueM: string;
+  status: ClaimStatus;
+}
+
+export interface DebitNoteItem {
+  feeCode: string;
+  desc: string;
+  unit: string;
+  qty: number;
+  contractRateM: number;
+  billedRateM: number;
+  issue: string;
+  severity: RiskSeverity;
+  diffM: number;
+}
+
+export interface DebitNote {
+  id: string;
+  code: string;
+  vendor: string;
+  shipment: string;
+  submittedDate: string;
+  billedAmountM: number;
+  aiVerifiedAmountM: number;
+  discrepancyM: number;
+  status: string;
+  items: DebitNoteItem[];
+}
+
+export interface DebitNoteReconcileResult {
+  note: DebitNote;
+  message: string;
+}
+
+export interface WorkflowNode {
+  label: string;
+  sub: string;
+}
+
+export interface Workflow {
+  id: string;
+  name: string;
+  category: string;
+  trigger: string;
+  active: boolean;
+  runsToday: number;
+  timeSaved: string;
+  nodes: WorkflowNode[];
+  sampleLogs: string[];
+}
+
+export interface WorkflowRunResult {
+  workflow: Workflow;
+  message: string;
+}
+
+export interface VisionZone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  ok: boolean;
+}
+
+export interface VisionFeed {
+  id: string;
+  name: string;
+  status: string;
+  metricLeft: string;
+  metricRight: string;
+  lastAlert: string;
+  zones: VisionZone[];
+}
+
+export interface Me {
+  name: string;
+  email: string;
+  role: UserRole;
+  mode: "dev" | "oidc";
 }

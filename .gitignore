@@ -18,3 +18,12 @@ node_modules/
 # npm cache tạm / build output của frontend MVP
 dist/
 .npm-cache/
+
+# Backend Python (venv, cache, SQLite local)
+backend/.venv/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+backend/*.db
+backend/tests/*.db

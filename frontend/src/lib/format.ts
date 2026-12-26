@@ -16,3 +16,9 @@ export function cutoffMinutes(value: string): number | null {
   if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
   return h * 60 + min;
 }
+
+/** 101500000 → "101.500.000 ₫". */
+export function formatVnd(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value)} ₫`;
+}

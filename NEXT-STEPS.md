@@ -363,3 +363,13 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 - [ ] Xuất được email/PDF thật (không còn toast giả).
 - [ ] Có ít nhất 1 tích hợp thật (email hoặc tracking) chạy ổn định.
 - [ ] Có backup, monitoring, test E2E và tài liệu vận hành.
+
+
+### 1.15. MVP v0.2 — 8 màn React + form/mutation + OIDC + backend FastAPI ✅ ĐÃ XONG (26/12/2026)
+
+- [x] Chuyển 7 màn còn lại sang React (Shipments dùng TanStack Table + Virtual).
+- [x] Form + mutation: Shipment (RHF + Zod), Contact (RHF + Zod), cut-off toggle, claim close, Debit Note reconcile, workflow toggle/run.
+- [x] Auth dev + OIDC (oidc-client-ts PKCE) + RBAC UI/API.
+- [x] Backend FastAPI + SQLAlchemy 2 + seed 60 lô/17 liên hệ/…; PostgreSQL config + docker-compose + Dockerfile + nginx.
+- [x] Kiểm thử: backend pytest 7 passed; frontend typecheck/build PASS; E2E full-stack ALL PASS; mock mode & OIDC gate OK.
+- [ ] Tiếp theo: Alembic migrations, phân trang server `/shipments` + `useInfiniteQuery`, upload S3/MinIO, audit log, code-split bundle, test PostgreSQL + IdP OIDC thật, upload file/thật & tích hợp ngoài (hãng tàu, hải quan, email/Zalo).

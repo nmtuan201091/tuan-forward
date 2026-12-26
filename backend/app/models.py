@@ -1,0 +1,212 @@
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+class Operation(Base):
+    __tablename__ = "operations"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    code: Mapped[str] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(240))
+    short_name: Mapped[str] = mapped_column(String(160))
+    hub: Mapped[str] = mapped_column(String(240))
+    manager: Mapped[str] = mapped_column(String(200))
+    active_shipments: Mapped[int] = mapped_column(Integer, default=0)
+    planned_shipments: Mapped[int] = mapped_column(Integer, default=0)
+    otif_rate: Mapped[float] = mapped_column(Float, default=0)
+    otif_target: Mapped[float] = mapped_column(Float, default=0)
+    freight_cost_m: Mapped[float] = mapped_column(Float, default=0)
+    dem_det_risk_m: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="ok")
+    status_label: Mapped[str] = mapped_column(String(200), default="")
+    ai_saved_hours: Mapped[int] = mapped_column(Integer, default=0)
+    ai_saved_money_m: Mapped[float] = mapped_column(Float, default=0)
+
+    risks: Mapped[list["Risk"]] = relationship(
+        back_populates="operation", cascade="all, delete-orphan", order_by="Risk.id"
+    )
+
+
+class Risk(Base):
+    __tablename__ = "risks"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    ops_id: Mapped[str] = mapped_column(ForeignKey("operations.id", ondelete="CASCADE"), index=True)
+    severity: Mapped[str] = mapped_column(String(20), default="medium")
+    category: Mapped[str] = mapped_column(String(120), default="")
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    impact: Mapped[str] = mapped_column(Text, default="")
+    action_label: Mapped[str] = mapped_column(String(160), default="")
+    action_type: Mapped[str] = mapped_column(String(60), default="")
+    timestamp: Mapped[str] = mapped_column(String(60), default="")
+
+    operation: Mapped[Operation] = relationship(back_populates="risks")
+
+
+class QueueShipment(Base):
+    __tablename__ = "queue_shipments"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    ops_id: Mapped[str] = mapped_column(String(40), index=True)
+    customer: Mapped[str] = mapped_column(String(200), default="")
+    route: Mapped[str] = mapped_column(String(200), default="")
+    mode: Mapped[str] = mapped_column(String(80), default="")
+    etd: Mapped[str] = mapped_column(String(20), default="")
+    eta: Mapped[str] = mapped_column(String(20), default="")
+    status: Mapped[str] = mapped_column(String(300), default="on_track")
+    status_label: Mapped[str] = mapped_column(String(80), default="")
+    next_action: Mapped[str] = mapped_column(String(300), default="")
+    owner: Mapped[str] = mapped_column(String(120), default="")
+
+
+class CutOffDeadline(Base):
+    __tablename__ = "cutoff_deadlines"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(String(40), default="")
+    ops_id: Mapped[str] = mapped_column(String(40), index=True)
+    customer: Mapped[str] = mapped_column(String(200), default="")
+    mode: Mapped[str] = mapped_column(String(80), default="")
+    cfs_cutoff: Mapped[str] = mapped_column(String(30), default="")
+    si_cutoff: Mapped[str] = mapped_column(String(30), default="")
+    docs_updated: Mapped[bool] = mapped_column(Boolean, default=False)
+    docs_note: Mapped[str] = mapped_column(String(300), default="")
+
+
+class Shipment(Base):
+    __tablename__ = "shipments"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    ops_id: Mapped[str] = mapped_column(String(40), index=True)
+    customer: Mapped[str] = mapped_column(String(200))
+    route: Mapped[str] = mapped_column(String(200))
+    mode: Mapped[str] = mapped_column(String(80))
+    service: Mapped[str] = mapped_column(String(60), default="")
+    incoterm: Mapped[str] = mapped_column(String(20), default="")
+    etd: Mapped[str] = mapped_column(String(20), default="")
+    eta: Mapped[str] = mapped_column(String(20), default="")
+    owner: Mapped[str] = mapped_column(String(120), default="")
+    cargo: Mapped[str] = mapped_column(String(160), default="")
+    hs_code: Mapped[str] = mapped_column(String(40), default="")
+    cartons: Mapped[int] = mapped_column(Integer, default=0)
+    gross_kg: Mapped[float] = mapped_column(Float, default=0)
+    cbm: Mapped[float] = mapped_column(Float, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    stage: Mapped[str] = mapped_column(String(30), default="new")
+    created_at: Mapped[str] = mapped_column(String(20), default="")
+    updated_at: Mapped[str] = mapped_column(String(20), default="")
+    booking_no: Mapped[str] = mapped_column(String(80), default="")
+    carrier: Mapped[str] = mapped_column(String(80), default="")
+    vessel: Mapped[str] = mapped_column(String(100), default="")
+    voyage: Mapped[str] = mapped_column(String(30), default="")
+    quote_status: Mapped[str] = mapped_column(String(30), default="draft")
+    quote_amount: Mapped[float] = mapped_column(Float, default=0)
+    customs_status: Mapped[str] = mapped_column(String(30), default="pending")
+    customs_decl: Mapped[str] = mapped_column(String(60), default="")
+    invoice_no: Mapped[str] = mapped_column(String(60), default="")
+    invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    paid_amount: Mapped[float] = mapped_column(Float, default=0)
+
+
+class Contact(Base):
+    __tablename__ = "contacts"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    group: Mapped[str] = mapped_column(String(30), default="customer")
+    contact_name: Mapped[str] = mapped_column(String(120), default="")
+    title: Mapped[str] = mapped_column(String(160), default="")
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    email: Mapped[str] = mapped_column(String(160), default="")
+    zalo: Mapped[str] = mapped_column(String(60), default="")
+    address: Mapped[str] = mapped_column(String(240), default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    related_shipments: Mapped[list[str]] = mapped_column(JSON, default=list)
+    updated_at: Mapped[str] = mapped_column(String(20), default="")
+
+
+class Carrier(Base):
+    __tablename__ = "carriers"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    code: Mapped[str] = mapped_column(String(20), default="")
+    category: Mapped[str] = mapped_column(String(120), default="")
+    routes: Mapped[str] = mapped_column(String(240), default="")
+    monthly_spend_m: Mapped[float] = mapped_column(Float, default=0)
+    shipments_month: Mapped[int] = mapped_column(Integer, default=0)
+    ai_score: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="ok")
+    status_text: Mapped[str] = mapped_column(String(120), default="")
+    otif_score: Mapped[int] = mapped_column(Integer, default=0)
+    claim_free_score: Mapped[int] = mapped_column(Integer, default=0)
+    price_score: Mapped[int] = mapped_column(Integer, default=0)
+    docs_score: Mapped[int] = mapped_column(Integer, default=0)
+    on_time_trips: Mapped[int] = mapped_column(Integer, default=0)
+    total_trips: Mapped[int] = mapped_column(Integer, default=0)
+    open_claims: Mapped[int] = mapped_column(Integer, default=0)
+    contact_name: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    email: Mapped[str] = mapped_column(String(160), default="")
+    ai_diagnosis: Mapped[str] = mapped_column(Text, default="")
+
+
+class Claim(Base):
+    __tablename__ = "claims"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    date: Mapped[str] = mapped_column(String(30), default="")
+    shipment: Mapped[str] = mapped_column(String(160), default="")
+    vendor: Mapped[str] = mapped_column(String(200), default="")
+    type: Mapped[str] = mapped_column(String(160), default="")
+    severity: Mapped[str] = mapped_column(String(20), default="medium")
+    desc: Mapped[str] = mapped_column("description", Text, default="")
+    value_m: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(30), default="open")
+
+
+class DebitNote(Base):
+    __tablename__ = "debit_notes"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    code: Mapped[str] = mapped_column(String(200))
+    vendor: Mapped[str] = mapped_column(String(160), default="")
+    shipment: Mapped[str] = mapped_column(String(160), default="")
+    submitted_date: Mapped[str] = mapped_column(String(20), default="")
+    billed_amount_m: Mapped[float] = mapped_column(Float, default=0)
+    ai_verified_amount_m: Mapped[float] = mapped_column(Float, default=0)
+    discrepancy_m: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="pending_audit")
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+
+
+class Workflow(Base):
+    __tablename__ = "workflows"
+
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(300))
+    category: Mapped[str] = mapped_column(String(120), default="")
+    trigger: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    runs_today: Mapped[int] = mapped_column(Integer, default=0)
+    time_saved: Mapped[str] = mapped_column(String(80), default="")
+    nodes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    sample_logs: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class VisionFeed(Base):
+    __tablename__ = "vision_feeds"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(260))
+    status: Mapped[str] = mapped_column(String(30), default="ok")
+    metric_left: Mapped[str] = mapped_column(String(200), default="")
+    metric_right: Mapped[str] = mapped_column(String(200), default="")
+    last_alert: Mapped[str] = mapped_column(Text, default="")
+    zones: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

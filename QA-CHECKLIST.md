@@ -869,3 +869,31 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] `ops.css` phụ thuộc thứ tự nạp sau `theme.css`; dark override tự sinh từ `theme.css` (nếu sửa màu nền theme.css cần regenerate/kiểm tra lại).
 - [ ] Môi trường chỉ có Chromium/Google Chrome — chưa test Firefox/Safari/Edge thật.
 - [ ] Chưa commit/push (Phase 1.16, 1.18, 1.19, 1.20).
+
+
+## 26. MVP v0.2 — 8 màn React, form/mutation, OIDC, backend FastAPI (26/12/2026)
+
+### 26.1. Đã triển khai
+
+- [x] Frontend `frontend/`: chuyển đủ **8/8 màn** sang React + TanStack Query (Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows); xoá placeholder.
+- [x] **Lô hàng & Booking**: TanStack Table v8 + TanStack Virtual v3 (bảng ảo hoá 60 lô), sort 3 trạng thái, tìm kiếm, lọc chặng, panel chi tiết + stepper; tạo/sửa/xoá lô bằng **React Hook Form + Zod** (validate ngày dd/mm/yyyy, chặng, số ≥ 0, tên khách ≥ 2 ký tự…).
+- [x] **Danh bạ**: tìm/lọc nhóm, tạo/sửa/xoá bằng RHF + Zod (email, nhóm), xoá chỉ admin.
+- [x] Mutation các màn khác: toggle chứng từ cut-off, đóng claim, đối soát Debit Note, bật/tắt + chạy thử workflow.
+- [x] **Auth**: dev mode (chọn Quản trị/Nhân viên trong sidebar → Bearer `dev-admin`/`dev-staff`) + **OIDC** (oidc-client-ts Authorization Code + PKCE, route `/auth/callback`, `RequireAuth`, env `VITE_OIDC_*`); RBAC UI (ẩn nút xoá / disable switch với staff).
+- [x] **Backend `backend/`**: FastAPI + SQLAlchemy 2 + Pydantic v2; SQLite local/PostgreSQL production (`postgresql+psycopg`); models + seed 60 lô · 17 liên hệ · 7 hãng tàu · 4 claim · 3 Debit Note · 6 workflow · 5 cut-off · 3 feed; endpoints đủ 8 màn + `/health`, `/me`, `/stages`; auth dev/OIDC (JWKS), RBAC admin/staff (403); Dockerfile, docker-compose (db/api/web), nginx proxy `/api`.
+- [x] Mock API trong trình duyệt có state CRUD cho mọi endpoint (mock mode chạy đủ tạo/sửa/xoá).
+
+### 26.2. Kiểm thử
+
+- [x] Backend: `.venv/bin/python -m pytest -q` → **7 passed** (auth 401/403, dashboard, shipments CRUD/validate/RBAC, cutoffs, contacts CRUD/validate/RBAC, carriers/claims/debit/vision, workflows toggle/run).
+- [x] Frontend: `npm run typecheck` PASS, `npm run build` PASS.
+- [x] **E2E full-stack** `frontend/scripts/e2e-check.cjs` (backend FastAPI + SQLite DB sạch + Vite dev + Chromium): **ALL PASS**, 0 lỗi console, ảnh `frontend/screenshots/*.png`.
+- [x] Mock mode (`vite preview` build mặc định): dashboard, shipments 60/36 lô, tạo liên hệ 17→18, toggle workflow — OK, 0 lỗi console.
+- [x] OIDC gate (Vite dev có `VITE_OIDC_AUTHORITY`): hiện màn “Đăng nhập OIDC”, không render app shell, 0 lỗi console.
+
+### 26.3. Giới hạn
+
+- [ ] Môi trường không có Docker daemon/PostgreSQL server → **chưa chạy thực tế** `docker compose up` / PostgreSQL; đã kiểm thử bằng SQLite (cùng schema SQLAlchemy).
+- [ ] OIDC chưa test với IdP thật; chưa có refresh-token flow ngoài automaticSilentRenew của oidc-client-ts.
+- [ ] Chưa phân trang server cho `/shipments`; ảo hoá đang chạy phía client trên 60 lô.
+- [ ] Chưa upload file thật (S3/MinIO), chưa audit log, chưa Alembic migration; bundle chưa code-split (814 kB).

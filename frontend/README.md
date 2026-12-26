@@ -1,76 +1,128 @@
 # LogiAI OS — MVP frontend (React + Vite + TS + TanStack Query)
 
 Project frontend cho **MVP nội bộ** LogiAI OS, tách khỏi bản demo tĩnh (`../redesigned/`).
-Hướng giao diện: **Theme B “Bàn điều phối”** + **trục giờ cut-off 06:00–24:00** (giống bản demo Phase 1.20).
+Hướng giao diện: **Theme B “Bàn điều phối”** + **trục giờ cut-off 06:00–24:00**.
 
 ## Stack
 
 - **React 19 + Vite 6 + TypeScript (strict)**
-- **TanStack Query v5** cho dữ liệu server (cache, refetch, loading/error state)
-- **React Router v7** (`createBrowserRouter`) với 8 route theo 8 màn
-- **Mock API trong trình duyệt** (`VITE_USE_MOCK=true`, mặc định) để chạy standalone, cùng đường dẫn với API thật
+- **TanStack Query v5** — cache, refetch, mutation + invalidate
+- **TanStack Table v8 + TanStack Virtual v3** — bảng Lô hàng ảo hoá (60 lô seed, cuộn dọc)
+- **React Hook Form + Zod v4 + @hookform/resolvers** — form & validate (lô hàng, liên hệ)
+- **React Router v7** (`createBrowserRouter`) — 8 màn + `/auth/callback`
+- **oidc-client-ts** — OIDC Authorization Code + PKCE; mặc định chế độ dev (Bearer `dev-admin`/`dev-staff`)
+- **Mock API** trong trình duyệt (`VITE_USE_MOCK=true`, mặc định): CRUD đầy đủ bằng state trong bộ nhớ, cùng đường dẫn với API thật
 
 ## Chạy nhanh
 
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 (mock API, không cần backend)
+npm run typecheck  # tsc --noEmit
 npm run build      # tsc --noEmit + vite build
-npm run preview    # xem bản build
+npm run preview
 ```
 
 Node ≥ 20 (khuyến nghị Node 22+).
 
-## Biến môi trường
+### Nối backend thật (FastAPI ở `../backend/`)
 
-Sao chép `.env.example` → `.env` khi cần:
+```bash
+cd backend && AUTH_MODE=dev .venv/bin/python -m uvicorn app.main:app --port 8000
+cd frontend && VITE_USE_MOCK=false VITE_API_BASE_URL=/api npm run dev
+# Dev server Vite proxy /api → http://127.0.0.1:8000 (đổi bằng VITE_PROXY_TARGET)
+```
+
+Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục gốc (web http://localhost:8080).
+
+## Biến môi trường (`.env.example`)
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `VITE_USE_MOCK` | `true` | `true`: dùng mock API trong trình duyệt; `false`: gọi backend thật |
-| `VITE_API_BASE_URL` | `/api` (dev proxy) | URL gốc của API (FastAPI/NestJS); dev server Vite proxy `/api` → `http://127.0.0.1:8000` (`VITE_PROXY_TARGET`) |
+| `VITE_USE_MOCK` | `true` | `true`: mock API trong trình duyệt; `false`: gọi backend thật |
+| `VITE_API_BASE_URL` | `/api` | URL gốc API (dev: Vite proxy; docker: nginx `/api/`) |
+| `VITE_OIDC_AUTHORITY` | — | Bỏ trống → chế độ dev (chọn Quản trị/Nhân viên ở sidebar). Có giá trị → bật OIDC |
+| `VITE_OIDC_CLIENT_ID` | `logiai-web` | Client ID OIDC |
+| `VITE_OIDC_SCOPE` | `openid profile email` | Scope |
+| `VITE_OIDC_REDIRECT_URI` | `{origin}/auth/callback` | Redirect URI sau đăng nhập |
+| `VITE_OIDC_ROLE_CLAIM` | `roles` | Claim vai trò (hỗ trợ thêm `realm_access.roles`) |
 
-## Hợp đồng API dự kiến
+> Dev mode: người dùng mô phỏng chọn trong sidebar (lưu `logiai-frontend-dev-role`), frontend gửi `Authorization: Bearer dev-admin|dev-staff`.
+> OIDC mode: chưa đăng nhập → màn đăng nhập; sau callback, access token được gắn vào mọi request; role `admin` nếu claim khớp `VITE_OIDC_ADMIN_ROLES` phía backend.
 
-| Method | Đường dẫn | Trả về |
+## 8 màn đã chuyển sang React
+
+| Route | Màn | Dữ liệu / thao tác |
 |---|---|---|
-| GET | `/operations` | `Operation[]` (gồm cả `risks` của từng mảng) |
-| GET | `/operations/:id` | `Operation` |
-| GET | `/operations/:id/cutoffs` | `CutOffDeadline[]` |
-| GET | `/operations/:id/queue` | `QueueShipment[]` |
-| GET | `/operations/:id/risks` | `Risk[]` |
+| `/dashboard` | Tổng quan | 4 KPI, **CutoffTimeline 06:00–24:00**, bảng hàng chờ, việc cần xử lý |
+| `/shipments` | **Lô hàng & Booking** | TanStack Table (sort, lọc chặng, tìm kiếm) + **Virtual**; thêm/sửa/xoá lô (RHF + Zod); panel chi tiết + stepper 8 chặng |
+| `/docs` | Chứng từ XNK & Tracking | Bảng cut-off theo mảng/tất cả; đánh dấu chứng từ đã/chưa cập nhật (`PATCH /cutoffs/:id`) |
+| `/vision` | POD, Container & Claims | 3 feed kiểm tra (khung zone mô phỏng) + bảng claim; đóng claim (`PATCH /claims/:id`) |
+| `/audit` | Kiểm soát cước & Debit | Chọn Debit Note, bảng đối soát items, chạy đối soát (`POST /debit-notes/:id/reconcile`) |
+| `/carriers` | Đánh giá Nhà vận chuyển | 7 hãng tàu, điểm AI/OTIF, thanh điểm chi tiết + chẩn đoán |
+| `/contacts` | Danh bạ | Tìm kiếm/lọc nhóm, thêm/sửa/xoá (RHF + Zod); xoá chỉ admin (RBAC) |
+| `/workflows` | Quy trình tự động hóa | 6 quy trình, bật/tắt (admin), chạy thử, xem nhật ký mẫu |
 
-Types nằm ở `src/api/types.ts`; khi backend có OpenAPI nên sinh type bằng `openapi-typescript`/Orval để tránh lệch hợp đồng.
+## Hợp đồng API đã dùng
+
+| Method | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/operations`, `/operations/:id` | 3 mảng vận hành (kèm `risks`) |
+| GET | `/operations/:id/{cutoffs,queue,risks}` | Dữ liệu dashboard |
+| GET/POST/PATCH/DELETE | `/shipments[/:id]` | DELETE yêu cầu admin |
+| GET | `/cutoffs`; PATCH `/cutoffs/:id` | `{ docsUpdated }` |
+| GET/POST/PATCH/DELETE | `/contacts[/:id]` | DELETE yêu cầu admin |
+| GET | `/carriers`, `/vision-feeds` | |
+| GET/PATCH | `/claims[/:id]` | `{ status }` |
+| GET | `/debit-notes`; POST `/debit-notes/:id/reconcile` | |
+| GET | `/workflows`; PATCH `/workflows/:id` (admin); POST `/workflows/:id/run` | |
+| GET | `/stages` | Danh sách 8 chặng |
+
+Types: `src/api/types.ts`; hooks & query keys: `src/api/hooks.ts`; mock: `src/api/mockApi.ts` + `src/data/mockData.ts`.
 
 ## Cấu trúc
 
 ```
 frontend/
   src/
-    api/        client.ts (fetch + ApiError), mockApi.ts, hooks.ts (useOperations/useCutoffs/useQueue/useRisks), types.ts
-    data/       mockData.ts (dữ liệu mẫu chuyển từ redesigned/data.js, có type)
-    layout/     AppLayout.tsx (sidebar tối, topbar chọn mảng, theme sáng/tối, menu mobile)
-    components/ CutoffTimeline.tsx, icons.tsx
-    pages/      DashboardPage.tsx (đã nối dữ liệu qua TanStack Query), PlaceholderPage.tsx
-    router.tsx  /dashboard, /shipments, /docs, /vision, /audit, /carriers, /contacts, /workflows
-    styles/     app.css (token Theme B light/dark)
+    api/        client.ts (fetch + ApiError + Bearer token), mockApi.ts, hooks.ts, types.ts
+    auth/       AuthContext.tsx (dev + OIDC), RequireAuth.tsx
+    components/ CutoffTimeline, ShipmentFormModal, ContactFormModal, icons, ui (PageHeader/Modal/Field/Banner)
+    data/       mockData.ts (dữ liệu mẫu có type)
+    layout/     AppLayout.tsx (sidebar tối, chọn mảng, theme sáng/tối, đổi user dev/đăng xuất OIDC, menu mobile)
+    lib/        format.ts (tiền/ngày), shipment.ts (nhãn chặng, badge, nhóm liên hệ)
+    pages/      Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, AuthCallback
+    styles/     app.css (Theme B light/dark, form, modal, virtual table, …)
+  scripts/e2e-check.cjs   E2E full-stack (cần backend + vite dev)
+  screenshots/            ảnh chụp từ E2E (dashboard, shipments, docs, vision, audit, carriers, contacts, workflows)
 ```
 
-## Đã làm
+## Kiểm thử
 
-- [x] Scaffold React + Vite + TS strict + TanStack Query + React Router
-- [x] `apiGet` + `ApiError` + mock API cùng path với API thật; query keys & hooks có `signal` để huỷ request
-- [x] Layout Theme B: sidebar tối 8 mục với icon nét mảnh, topbar chọn mảng vận hành, nút sáng/tối (lưu `logiai-frontend-theme`), menu mobile
-- [x] Màn **Tổng quan** thực sự: 4 KPI, `CutoffTimeline` 06:00–24:00, bảng hàng chờ, danh sách việc cần xử lý; trạng thái loading/error + nút thử lại; đổi mảng vận hành tự refetch theo `opsId`
-- [x] 7 màn còn lại là placeholder có tiêu đề + mô tả (chờ chuyển tiếp)
+- `npm run typecheck` / `npm run build` — PASS.
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá 60 lô, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS**.
+- Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
+- Backend pytest: xem `../backend/README.md` (7 tests PASS).
 
-## Việc tiếp theo (đề xuất)
+### Chạy E2E
 
-1. Chuyển 7 màn còn lại sang React theo cùng pattern (hook + query key + page), bắt đầu từ **Lô hàng & Booking** (bảng dữ liệu lớn → thêm TanStack Table + Virtual).
-2. Form & validate: React Hook Form + Zod; mutation + `queryClient.invalidateQueries({ queryKey: ['operations', opsId] })`.
-3. Auth: OIDC (Keycloak/Supabase) — token ở cookie `httpOnly` hoặc BFF; route guard trong `AppLayout`.
-4. Backend: FastAPI hoặc NestJS + PostgreSQL; thay `VITE_USE_MOCK=false`; xoá `src/data/mockData.ts` khỏi bundle production.
-5. Realtime: `refetchInterval` 30–60s cho hàng chờ/việc cần xử lý; sau đó SSE/WebSocket cho thông báo/tracking.
+```bash
+# terminal 1 — backend DB sạch
+cd backend && rm -f e2e_logiai.db && DATABASE_URL=sqlite:///./e2e_logiai.db AUTH_MODE=dev .venv/bin/python -m uvicorn app.main:app --port 8000
+# terminal 2 — frontend nối backend
+cd frontend && VITE_USE_MOCK=false VITE_API_BASE_URL=/api npm run dev
+# terminal 3
+cd frontend && node scripts/e2e-check.cjs
+```
+
+## Giới hạn hiện tại / việc tiếp theo
+
+- Bảng Lô hàng đang lọc/tìm/sắp xếp phía client trên 60 lô; khi dữ liệu lớn cần phân trang server (`page/pageSize`) + `useInfiniteQuery` + giữ Virtual.
+- Chưa có form cho các màn Docs/Vision/Audit/Carriers/Workflows ngoài các mutation nút bấm; chưa upload file thật (S3/MinIO).
+- Chưa có route-level code splitting (bundle ~814 kB, cảnh báo chunk > 500 kB) — thêm `React.lazy` theo route khi cần.
+- OIDC mới ở mức code + kiểm tra màn đăng nhập (chưa có IdP thật để test end-to-end); refresh token dùng automaticSilentRenew của oidc-client-ts.
+- RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403).
+- Chưa i18n, chưa test Firefox/Safari/Edge thật.
 
 Bản demo tĩnh đầy đủ 8 màn vẫn ở `../redesigned/index.html` (mở trực tiếp, không cần build).

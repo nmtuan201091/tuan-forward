@@ -1,0 +1,119 @@
+# LogiAI OS — Backend API (FastAPI + SQLAlchemy 2 + PostgreSQL)
+
+Backend cho MVP nội bộ LogiAI OS: REST API cho 8 màn của frontend (`../frontend/`), seed dữ liệu mẫu, auth dev/OIDC và RBAC.
+
+## Stack
+
+- **FastAPI** + **SQLAlchemy 2.0** (ORM) + **Pydantic v2** (validate/alias camelCase)
+- **PostgreSQL** (`psycopg` v3) cho production; **SQLite** cho chạy local/test nhanh (cùng models)
+- **Auth**: `dev` (Bearer `dev-admin` / `dev-staff`) hoặc `oidc` (xác minh JWT bằng JWKS, hỗ trợ Keycloak)
+- **PyJWT**, **httpx**, **uvicorn**, **pytest**
+
+## Chạy nhanh (local, SQLite)
+
+```bash
+cd backend
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+AUTH_MODE=dev .venv/bin/python -m uvicorn app.main:app --reload --port 8000
+# API docs: http://127.0.0.1:8000/docs
+```
+
+Lần đầu chạy, app tự tạo bảng (`Base.metadata.create_all`) và nạp seed từ `seed_data.json` nếu DB trống.
+Đặt `DATABASE_URL=sqlite:///./logiai.db` (mặc định trong `app/config.py`).
+
+## PostgreSQL
+
+```bash
+createdb logiai
+DATABASE_URL=postgresql+psycopg://logiai:logiai@localhost:5432/logiai \
+AUTH_MODE=dev .venv/bin/python -m uvicorn app.main:app --port 8000
+```
+
+Hoặc dùng stack Docker ở thư mục gốc repo:
+
+```bash
+docker compose up --build
+# web  http://localhost:8080 (nginx + React, proxy /api → api:8000)
+# api  http://localhost:8000/docs
+# db   postgres:16-alpine (volume pgdata)
+```
+
+> Môi trường phát triển này **không có Docker daemon/PostgreSQL server**, nên đường PostgreSQL được cấu hình + viết code nhưng chưa chạy thực tế tại đây; toàn bộ API đã kiểm thử bằng SQLite (cùng schema SQLAlchemy, JSON column tương thích Postgres).
+
+## Biến môi trường
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `DATABASE_URL` | `sqlite:///./logiai.db` | Chuỗi kết nối SQLAlchemy (Postgres: `postgresql+psycopg://user:pass@host:5432/db`) |
+| `AUTH_MODE` | `dev` | `dev` hoặc `oidc` |
+| `OIDC_ISSUER` | — | Issuer URL (dùng để lấy `/.well-known/openid-configuration`) |
+| `OIDC_AUDIENCE` | — | Audience của access token (nếu bật kiểm tra `aud`) |
+| `OIDC_JWKS_URL` | — | Ghi đè URL JWKS (bỏ trống → lấy từ discovery) |
+| `OIDC_ROLE_CLAIM` | `roles` | Claim chứa vai trò (hỗ trợ thêm `realm_access.roles` của Keycloak) |
+| `OIDC_ADMIN_ROLES` | `admin,administrator,logiai-admin,logistics-admin` | Các role được map thành `admin` |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin cách nhau dấu phẩy |
+
+## Auth & phân quyền
+
+- **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
+- **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`.
+- **RBAC:**
+  - `staff`: xem tất cả; tạo/sửa lô hàng, liên hệ; cập nhật cut-off, claim; đối soát Debit Note; chạy thử workflow.
+  - `admin`: thêm quyền **xoá lô hàng**, **xoá liên hệ**, **bật/tắt workflow**.
+  - Thiếu token → `401`; sai role → `403` (JSON `{ "detail": "..." }`).
+
+## Endpoints
+
+| Method | Path | Auth | Ghi chú |
+|---|---|---|---|
+| GET | `/health` | — | `{status, authMode, database}` |
+| GET | `/me` | user | Người dùng hiện tại + role + mode |
+| GET | `/operations` | user | 3 mảng vận hành kèm `risks` |
+| GET | `/operations/{id}` | user | Chi tiết mảng |
+| GET | `/operations/{id}/cutoffs` | user | Mốc cut-off theo mảng |
+| GET | `/operations/{id}/queue` | user | Hàng chờ xử lý |
+| GET | `/operations/{id}/risks` | user | Cảnh báo |
+| GET | `/stages` | user | 8 chặng lô hàng |
+| GET | `/shipments?opsId=&q=` | user | 60 lô seed (lọc theo mảng/từ khoá) |
+| POST | `/shipments` | user | Tạo lô (validate ngày, chặng, số ≥ 0…) |
+| GET | `/shipments/{id}` | user | Chi tiết lô |
+| PATCH | `/shipments/{id}` | user | Sửa lô |
+| DELETE | `/shipments/{id}` | **admin** | Xoá lô |
+| GET | `/cutoffs` | user | Tất cả mốc cut-off |
+| PATCH | `/cutoffs/{id}` | user | `{ docsUpdated: bool }` |
+| GET | `/contacts` | user | 17 liên hệ seed |
+| POST | `/contacts` | user | Tạo liên hệ (validate email/nhóm) |
+| PATCH | `/contacts/{id}` | user | Sửa liên hệ |
+| DELETE | `/contacts/{id}` | **admin** | Xoá liên hệ |
+| GET | `/carriers` | user | 7 nhà vận chuyển |
+| GET | `/claims` | user | 4 claim |
+| PATCH | `/claims/{id}` | user | `{ status: open/in_progress/closed }` |
+| GET | `/debit-notes` | user | 3 Debit Note kèm items |
+| POST | `/debit-notes/{id}/reconcile` | user | Đối soát → status `audited` |
+| GET | `/workflows` | user | 6 quy trình |
+| PATCH | `/workflows/{id}` | **admin** | `{ active: bool }` |
+| POST | `/workflows/{id}/run` | user | Chạy thử (tăng `runsToday`) |
+| GET | `/vision-feeds` | user | 3 feed kiểm tra POD/container |
+
+Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng nhận camelCase (và snake_case nhờ `populate_by_name`).
+
+## Seed & dữ liệu mẫu
+
+- `seed_data.json` sinh từ bộ dữ liệu demo (`../redesigned/data.js`): 3 mảng vận hành, 5 cảnh báo, 9 hàng chờ, 5 cut-off, **60 lô hàng** (5 lô gốc + 55 lô sinh tự động để thử bảng ảo hoá), 17 liên hệ, 7 hãng tàu, 4 claim, 3 Debit Note, 6 workflow, 3 vision feed.
+- `app/seed.py` nạp seed khi bảng `operations` trống. Muốn seed lại: xoá DB (`rm logiai.db`) rồi chạy lại.
+
+## Test
+
+```bash
+cd backend
+.venv/bin/python -m pytest -q     # 7 test: auth, dashboard, shipments CRUD + RBAC + validate, cutoffs, contacts, claims/debit/vision, workflows
+```
+
+## Giới hạn hiện tại / việc tiếp theo
+
+- Chưa có Alembic migration (đang `create_all`); khi schema ổn định nên thêm Alembic.
+- Chưa phân trang phía server cho `/shipments` (trả tối đa 60 lô; frontend ảo hoá phía client) — MVP tiếp theo thêm `page/pageSize` + TanStack Query infinite.
+- Chưa lưu audit log, chưa upload file thật (S3/MinIO), chưa tích hợp hãng tàu/hải quan/email/Zalo thật.
+- OIDC đã viết đường xác minh JWT/JWKS nhưng chưa chạy với IdP thật trong môi trường này (chỉ test dev token + unit logic role map).
+- Xoá là xoá cứng (chưa soft-delete/thùng rác).

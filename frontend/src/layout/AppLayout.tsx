@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useOperations } from "../api/hooks";
-import type { Operation } from "../api/types";
+import type { Operation, UserRole } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { BrandMark, MenuIcon, NavIcon, ThemeIcon, type ViewKey } from "../components/icons";
 
 const NAV: { view: ViewKey; label: string }[] = [
@@ -36,6 +37,7 @@ export function AppLayout() {
   const [opsId, setOpsId] = useState("ops-export");
   const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
+  const { user, isDev, switchDevUser, logout } = useAuth();
   const operationsQuery = useOperations();
   const operations = operationsQuery.data ?? [];
   const selectedOperation = operations.find((o) => o.id === opsId) ?? null;
@@ -83,9 +85,42 @@ export function AppLayout() {
           ))}
         </nav>
         <div className="sidebar-footer">
+          {isDev && user ? (
+            <div className="auth-box">
+              <div className="auth-box-head">
+                <span>Người dùng mô phỏng</span>
+                <span className="badge badge-demo">dev</span>
+              </div>
+              <select
+                className="input"
+                aria-label="Chọn người dùng mô phỏng"
+                value={user.role}
+                onChange={(e) => switchDevUser(e.target.value as UserRole)}
+              >
+                <option value="admin">Trần Minh Quân — Quản trị</option>
+                <option value="staff">Nguyễn Thu Hà — Nhân viên</option>
+              </select>
+              <p className="side-note-text">
+                {user.role === "admin"
+                  ? "Toàn quyền: xem, thêm, sửa, xoá, duyệt."
+                  : "Được xem/thêm/sửa; không được xoá, duyệt hoặc bật/tắt quy trình."}
+              </p>
+            </div>
+          ) : user ? (
+            <div className="auth-box">
+              <div className="auth-box-head">
+                <span>{user.name}</span>
+                <span className="badge badge-demo">{user.role === "admin" ? "Quản trị" : "Nhân viên"}</span>
+              </div>
+              <p className="side-note-text">{user.email}</p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>
+                Đăng xuất
+              </button>
+            </div>
+          ) : null}
           <div className="side-note">
             <strong>MVP nội bộ</strong>
-            <span>React + Vite + TS + TanStack Query — dữ liệu mẫu, chưa nối backend.</span>
+            <span>React + Vite + TS + TanStack Query · {isDev ? "mock API" : "OIDC"} · dữ liệu mẫu.</span>
           </div>
         </div>
       </aside>

@@ -1,0 +1,405 @@
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.alias_generators import to_camel
+
+DATE_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+STAGES = {"new", "booking", "docs", "customs", "transit", "delivered", "billed", "closed"}
+CONTACT_GROUPS = {"customer", "carrier", "trucking", "logistics", "internal"}
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+
+# ---------------- Operations & dashboard ----------------
+
+
+class RiskOut(CamelModel):
+    id: str
+    ops_id: str
+    severity: str
+    category: str
+    title: str
+    detail: str
+    impact: str
+    action_label: str
+    action_type: str
+    timestamp: str
+
+
+class OperationOut(CamelModel):
+    id: str
+    code: str
+    name: str
+    short_name: str
+    hub: str
+    manager: str
+    active_shipments: int
+    planned_shipments: int
+    otif_rate: float
+    otif_target: float
+    freight_cost_m: float
+    dem_det_risk_m: float
+    status: str
+    status_label: str
+    ai_saved_hours: int
+    ai_saved_money_m: float
+    risks: list[RiskOut] = []
+
+
+class QueueShipmentOut(CamelModel):
+    id: str
+    ops_id: str
+    customer: str
+    route: str
+    mode: str
+    etd: str
+    eta: str
+    status: str
+    status_label: str
+    next_action: str
+    owner: str
+
+
+class CutOffOut(CamelModel):
+    id: str
+    shipment_id: str
+    ops_id: str
+    customer: str
+    mode: str
+    cfs_cutoff: str
+    si_cutoff: str
+    docs_updated: bool
+    docs_note: str
+
+
+class CutOffUpdate(CamelModel):
+    docs_updated: bool
+
+
+class StageOut(CamelModel):
+    id: str
+    label: str
+
+
+# ---------------- Shipments ----------------
+
+
+class ShipmentOut(CamelModel):
+    id: str
+    ops_id: str
+    customer: str
+    route: str
+    mode: str
+    service: str
+    incoterm: str
+    etd: str
+    eta: str
+    owner: str
+    cargo: str
+    hs_code: str
+    cartons: int
+    gross_kg: float
+    cbm: float
+    note: str
+    stage: str
+    created_at: str
+    updated_at: str
+    booking_no: str
+    carrier: str
+    vessel: str
+    voyage: str
+    quote_status: str
+    quote_amount: float
+    customs_status: str
+    customs_decl: str
+    invoice_no: str
+    invoice_amount: float
+    paid_amount: float
+
+
+class ShipmentBase(CamelModel):
+    ops_id: str = Field(min_length=1)
+    customer: str = Field(min_length=2)
+    route: str = Field(min_length=3)
+    mode: str = Field(min_length=2)
+    service: str = ""
+    incoterm: str = ""
+    etd: str
+    eta: str
+    owner: str = Field(min_length=2)
+    cargo: str = ""
+    hs_code: str = ""
+    cartons: int = Field(default=0, ge=0)
+    gross_kg: float = Field(default=0, ge=0)
+    cbm: float = Field(default=0, ge=0)
+    note: str = ""
+    stage: str = "new"
+
+    @field_validator("etd", "eta")
+    @classmethod
+    def _check_date(cls, v: str) -> str:
+        v = v.strip()
+        if not DATE_RE.match(v):
+            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        return v
+
+    @field_validator("stage")
+    @classmethod
+    def _check_stage(cls, v: str) -> str:
+        if v not in STAGES:
+            raise ValueError("Chặng không hợp lệ")
+        return v
+
+
+class ShipmentCreate(ShipmentBase):
+    pass
+
+
+class ShipmentUpdate(CamelModel):
+    ops_id: str | None = None
+    customer: str | None = Field(default=None, min_length=2)
+    route: str | None = Field(default=None, min_length=3)
+    mode: str | None = Field(default=None, min_length=2)
+    service: str | None = None
+    incoterm: str | None = None
+    etd: str | None = None
+    eta: str | None = None
+    owner: str | None = Field(default=None, min_length=2)
+    cargo: str | None = None
+    hs_code: str | None = None
+    cartons: int | None = Field(default=None, ge=0)
+    gross_kg: float | None = Field(default=None, ge=0)
+    cbm: float | None = Field(default=None, ge=0)
+    note: str | None = None
+    stage: str | None = None
+
+    @field_validator("etd", "eta")
+    @classmethod
+    def _check_date(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not DATE_RE.match(v):
+            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        return v
+
+    @field_validator("stage")
+    @classmethod
+    def _check_stage(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if v not in STAGES:
+            raise ValueError("Chặng không hợp lệ")
+        return v
+
+
+# ---------------- Contacts ----------------
+
+
+class ContactOut(CamelModel):
+    id: str
+    name: str
+    group: str
+    contact_name: str
+    title: str
+    phone: str
+    email: str
+    zalo: str
+    address: str
+    tags: list[str]
+    notes: str
+    related_shipments: list[str]
+    updated_at: str
+
+
+class ContactBase(CamelModel):
+    name: str = Field(min_length=2)
+    group: str = "customer"
+    contact_name: str = ""
+    title: str = ""
+    phone: str = ""
+    email: str = ""
+    zalo: str = ""
+    address: str = ""
+    tags: list[str] = []
+    notes: str = ""
+    related_shipments: list[str] = []
+
+    @field_validator("group")
+    @classmethod
+    def _check_group(cls, v: str) -> str:
+        if v not in CONTACT_GROUPS:
+            raise ValueError("Nhóm liên hệ không hợp lệ")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str) -> str:
+        v = v.strip()
+        if v and not EMAIL_RE.match(v):
+            raise ValueError("Email không hợp lệ")
+        return v
+
+
+class ContactCreate(ContactBase):
+    pass
+
+
+class ContactUpdate(CamelModel):
+    name: str | None = Field(default=None, min_length=2)
+    group: str | None = None
+    contact_name: str | None = None
+    title: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    zalo: str | None = None
+    address: str | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+    related_shipments: list[str] | None = None
+
+    @field_validator("group")
+    @classmethod
+    def _check_group(cls, v: str | None) -> str | None:
+        if v is not None and v not in CONTACT_GROUPS:
+            raise ValueError("Nhóm liên hệ không hợp lệ")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if v and not EMAIL_RE.match(v):
+            raise ValueError("Email không hợp lệ")
+        return v
+
+
+# ---------------- Carriers, claims, debit notes, workflows, vision ----------------
+
+
+class CarrierOut(CamelModel):
+    id: str
+    name: str
+    code: str
+    category: str
+    routes: str
+    monthly_spend_m: float
+    shipments_month: int
+    ai_score: int
+    status: str
+    status_text: str
+    otif_score: int
+    claim_free_score: int
+    price_score: int
+    docs_score: int
+    on_time_trips: int
+    total_trips: int
+    open_claims: int
+    contact_name: str
+    phone: str
+    email: str
+    ai_diagnosis: str
+
+
+class ClaimOut(CamelModel):
+    id: str
+    date: str
+    shipment: str
+    vendor: str
+    type: str
+    severity: str
+    desc: str
+    value_m: str
+    status: str
+
+
+class ClaimUpdate(CamelModel):
+    status: Literal["open", "in_progress", "closed"]
+
+
+class DebitNoteItemOut(CamelModel):
+    fee_code: str
+    desc: str
+    unit: str
+    qty: float
+    contract_rate_m: float
+    billed_rate_m: float
+    issue: str
+    severity: str
+    diff_m: float
+
+
+class DebitNoteOut(CamelModel):
+    id: str
+    code: str
+    vendor: str
+    shipment: str
+    submitted_date: str
+    billed_amount_m: float
+    ai_verified_amount_m: float
+    discrepancy_m: float
+    status: str
+    items: list[DebitNoteItemOut] = []
+
+
+class DebitNoteReconcileOut(CamelModel):
+    note: DebitNoteOut
+    message: str
+
+
+class WorkflowNodeOut(CamelModel):
+    label: str
+    sub: str
+
+
+class WorkflowOut(CamelModel):
+    id: str
+    name: str
+    category: str
+    trigger: str
+    active: bool
+    runs_today: int
+    time_saved: str
+    nodes: list[WorkflowNodeOut] = []
+    sample_logs: list[str] = []
+
+
+class WorkflowUpdate(CamelModel):
+    active: bool
+
+
+class WorkflowRunOut(CamelModel):
+    workflow: WorkflowOut
+    message: str
+
+
+class VisionZoneOut(CamelModel):
+    x: float
+    y: float
+    w: float
+    h: float
+    label: str
+    ok: bool
+
+
+class VisionFeedOut(CamelModel):
+    id: str
+    name: str
+    status: str
+    metric_left: str
+    metric_right: str
+    last_alert: str
+    zones: list[VisionZoneOut] = []
+
+
+class MeOut(CamelModel):
+    name: str
+    email: str
+    role: str
+    mode: str
