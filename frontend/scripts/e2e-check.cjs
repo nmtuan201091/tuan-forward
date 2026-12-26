@@ -250,6 +250,25 @@ const check = (name, ok, detail = "") => {
   const gone = await apiJson(`/shipments/${newId}`);
   check("shipments: deleted row returns 404 from backend", gone.status === 404, "status " + gone.status);
 
+  // Thùng rác: lô vừa xoá xuất hiện, staff không thấy nút khôi phục, admin khôi phục
+  await click('a[href="/trash"]');
+  await waitFor(`Array.from(document.querySelectorAll('.trash-ship-row')).some(r => r.innerText.includes(${JSON.stringify(newId)}))`, "trash shipment row");
+  const trashInfo = await evaluate(cdp, `({ path: location.pathname, shipRows: document.querySelectorAll('.trash-ship-row').length, hasRestore: !!Array.from(document.querySelectorAll('.trash-ship-row')).find(r => r.innerText.includes(${JSON.stringify(newId)}))?.querySelector('button') })`);
+  check("trash: deleted shipment listed in /trash", trashInfo.path === "/trash" && trashInfo.shipRows >= 1 && trashInfo.hasRestore, JSON.stringify(trashInfo));
+  await shot("trash-light");
+  await setVal(".auth-box select", "staff");
+  await sleep(300);
+  const staffTrash = await evaluate(cdp, `({ restoreButtons: Array.from(document.querySelectorAll('.trash-ship-row button')).length, note: document.querySelector('.banner-info')?.textContent || '', rowNote: document.querySelector('.trash-ship-row')?.innerText.includes('Chỉ Quản trị') })`);
+  check("trash: staff sees no restore button", staffTrash.restoreButtons === 0 && staffTrash.note.includes("Nhân viên") && staffTrash.rowNote, JSON.stringify(staffTrash));
+  await setVal(".auth-box select", "admin");
+  await sleep(300);
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.trash-ship-row')).find(r => r.innerText.includes(${JSON.stringify(newId)})); row.querySelector('button').click(); return true; })()`);
+  const restoredMsg = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã khôi phục lô') ? b.textContent : null; })()`, "restore shipment banner");
+  check("trash: admin restores shipment", restoredMsg.includes(newId), restoredMsg);
+  const restoredApi = await apiJson(`/shipments/${newId}`);
+  check("trash: restored shipment active again in backend (deletedAt null)", restoredApi.status === 200 && restoredApi.body.deletedAt === null, JSON.stringify({ status: restoredApi.status, deletedAt: restoredApi.body && restoredApi.body.deletedAt }));
+  await waitFor(`!Array.from(document.querySelectorAll('.trash-ship-row')).some(r => r.innerText.includes(${JSON.stringify(newId)}))`, "trash row gone after restore");
+
   /* ---------------- Docs ---------------- */
   await go("docs");
   await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 3`, "docs cutoffs");
@@ -337,9 +356,25 @@ const check = (name, ok, detail = "") => {
   await click('.modal-box .btn-danger');
   const cDel = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá liên hệ') ? b.textContent : null; })()`, "contact delete banner");
   check("contacts: delete mutation (admin)", cDel.includes(contactName), cDel);
+
+  // Thùng rác liên hệ: xoá mềm → khôi phục → xoá lại
+  await click('a[href="/trash"]');
+  await waitFor(`Array.from(document.querySelectorAll('.trash-contact-row')).some(r => r.innerText.includes(${JSON.stringify(contactName)}))`, "trash contact row");
+  check("trash: deleted contact listed in /trash", true);
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.trash-contact-row')).find(r => r.innerText.includes(${JSON.stringify(contactName)})); row.querySelector('button').click(); return true; })()`);
+  const cRestored = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã khôi phục liên hệ') ? b.textContent : null; })()`, "restore contact banner");
+  check("trash: admin restores contact", cRestored.includes(contactName), cRestored);
+  await go("contacts");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 18 && Array.from(document.querySelectorAll('.data-table tbody tr')).some(r => r.innerText.includes(${JSON.stringify(contactName)}))`, "contact back in contacts list");
+  await setVal(".toolbar-search", "E2E Liên hệ");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 1 && document.querySelector('.data-table tbody tr').innerText.includes(${JSON.stringify(contactName)})`, "contact filtered for re-delete");
+  await click('.data-table tbody tr:first-child .row-actions .btn-soft-danger');
+  await waitFor(`!!document.querySelector('.modal-box .btn-danger')`, "contact delete confirm again");
+  await click('.modal-box .btn-danger');
+  const cDel2 = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá liên hệ') ? b.textContent : null; })()`, "contact delete again banner");
+  check("trash: restored contact can be deleted again (soft)", cDel2.includes(contactName), cDel2);
   await setVal(".toolbar-search", "");
-  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 17`, "contacts back to 17");
-  await shot("contacts-light");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 17`, "contacts back to 17 after restore test");
 
   /* ---------------- Workflows ---------------- */
   await go("workflows");

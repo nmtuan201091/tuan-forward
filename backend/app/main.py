@@ -61,9 +61,16 @@ def get_op(db: Session, ops_id: str) -> models.Operation:
 
 def get_ship(db: Session, ship_id: str) -> models.Shipment:
     ship = db.get(models.Shipment, ship_id)
-    if ship is None:
+    if ship is None or ship.deleted_at is not None:
         raise HTTPException(404, "Không tìm thấy lô hàng.")
     return ship
+
+
+def get_contact(db: Session, contact_id: str) -> models.Contact:
+    contact = db.get(models.Contact, contact_id)
+    if contact is None or contact.deleted_at is not None:
+        raise HTTPException(404, "Không tìm thấy liên hệ.")
+    return contact
 
 
 def get_or_404(db: Session, model: type, ident: str, label: str):
@@ -260,7 +267,7 @@ def list_shipments(
     if sort not in SHIPMENT_SORTS:
         raise HTTPException(422, f"Trường sắp xếp không hợp lệ: {sort}. Hợp lệ: {', '.join(SHIPMENT_SORTS)}.")
 
-    stmt = select(models.Shipment)
+    stmt = select(models.Shipment).where(models.Shipment.deleted_at.is_(None))
     if ops_id:
         stmt = stmt.where(models.Shipment.ops_id == ops_id)
     if stage:
@@ -363,22 +370,28 @@ def update_shipment(
 
 @app.delete("/shipments/{ship_id}", status_code=204)
 def delete_shipment(ship_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    """Xoá mềm: chuyển lô vào thùng rác (giữ tài liệu/tasks/approvals/payments để khôi phục)."""
     ship = get_ship(db, ship_id)
-    docs = db.scalars(select(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship.id)).all()
-    for doc in docs:
-        try:
-            storage.delete_object(doc.storage_key)
-        except Exception:
-            pass
-        db.delete(doc)
-    for task in db.scalars(select(models.ShipmentTask).where(models.ShipmentTask.shipment_id == ship.id)).all():
-        db.delete(task)
-    for approval in db.scalars(select(models.ShipmentApproval).where(models.ShipmentApproval.shipment_id == ship.id)).all():
-        db.delete(approval)
-    log_audit(db, admin, "Xoá lô hàng", "shipment", ship.id, {"customer": ship.customer})
-    db.delete(ship)
+    ship.deleted_at = now_stamp()
+    ship.updated_at = today()
+    log_audit(db, admin, "Xoá lô hàng", "shipment", ship.id, {"customer": ship.customer, "softDelete": True, "deletedAt": ship.deleted_at})
     db.commit()
     return Response(status_code=204)
+
+
+@app.post("/shipments/{ship_id}/restore", response_model=schemas.ShipmentOut)
+def restore_shipment(ship_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    ship = db.get(models.Shipment, ship_id)
+    if ship is None:
+        raise HTTPException(404, "Không tìm thấy lô hàng.")
+    if ship.deleted_at is None:
+        raise HTTPException(409, "Lô hàng không nằm trong thùng rác.")
+    ship.deleted_at = None
+    ship.updated_at = today()
+    log_audit(db, admin, "Khôi phục lô hàng", "shipment", ship.id, {"customer": ship.customer})
+    db.commit()
+    db.refresh(ship)
+    return ship
 
 
 # ---------------- Shipment tabs: payments, tasks, approvals, documents ----------------
@@ -675,7 +688,9 @@ def update_cutoff(
 
 @app.get("/contacts", response_model=list[schemas.ContactOut])
 def list_contacts(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return db.scalars(select(models.Contact).order_by(models.Contact.id)).all()
+    return db.scalars(
+        select(models.Contact).where(models.Contact.deleted_at.is_(None)).order_by(models.Contact.id)
+    ).all()
 
 
 @app.post("/contacts", response_model=schemas.ContactOut, status_code=201)
@@ -698,7 +713,7 @@ def update_contact(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    contact = get_or_404(db, models.Contact, contact_id, "liên hệ")
+    contact = get_contact(db, contact_id)
     data = payload.model_dump(exclude_unset=True)
     for key, value in data.items():
         setattr(contact, key, value)
@@ -711,11 +726,46 @@ def update_contact(
 
 @app.delete("/contacts/{contact_id}", status_code=204)
 def delete_contact(contact_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
-    contact = get_or_404(db, models.Contact, contact_id, "liên hệ")
-    log_audit(db, admin, "Xoá liên hệ", "contact", contact.id, {"name": contact.name})
-    db.delete(contact)
+    """Xoá mềm: chuyển liên hệ vào thùng rác."""
+    contact = get_contact(db, contact_id)
+    contact.deleted_at = now_stamp()
+    contact.updated_at = today()
+    log_audit(db, admin, "Xoá liên hệ", "contact", contact.id, {"name": contact.name, "softDelete": True, "deletedAt": contact.deleted_at})
     db.commit()
     return Response(status_code=204)
+
+
+@app.post("/contacts/{contact_id}/restore", response_model=schemas.ContactOut)
+def restore_contact(contact_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    contact = db.get(models.Contact, contact_id)
+    if contact is None:
+        raise HTTPException(404, "Không tìm thấy liên hệ.")
+    if contact.deleted_at is None:
+        raise HTTPException(409, "Liên hệ không nằm trong thùng rác.")
+    contact.deleted_at = None
+    contact.updated_at = today()
+    log_audit(db, admin, "Khôi phục liên hệ", "contact", contact.id, {"name": contact.name})
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@app.get("/trash", response_model=schemas.TrashOut)
+def get_trash(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    ships = db.scalars(
+        select(models.Shipment)
+        .where(models.Shipment.deleted_at.is_not(None))
+        .order_by(models.Shipment.deleted_at.desc(), models.Shipment.id.desc())
+    ).all()
+    contacts = db.scalars(
+        select(models.Contact)
+        .where(models.Contact.deleted_at.is_not(None))
+        .order_by(models.Contact.deleted_at.desc(), models.Contact.id.desc())
+    ).all()
+    return schemas.TrashOut(
+        shipments=[schemas.ShipmentOut.model_validate(s) for s in ships],
+        contacts=[schemas.ContactOut.model_validate(c) for c in contacts],
+    )
 
 
 # ---------------- Carriers, claims, debit notes, workflows, vision ----------------

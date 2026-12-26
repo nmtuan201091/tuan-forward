@@ -107,6 +107,7 @@ export interface Shipment {
   paidAmount: number;
   quoteItems: QuoteItem[];
   payments: Payment[];
+  deletedAt?: string | null;
 }
 
 export interface QuoteItem {
@@ -246,6 +247,12 @@ export interface Contact {
   notes: string;
   relatedShipments: string[];
   updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface TrashResponse {
+  shipments: Shipment[];
+  contacts: Contact[];
 }
 
 export interface ContactInput {

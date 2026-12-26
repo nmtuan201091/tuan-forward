@@ -244,6 +244,7 @@ class ShipmentOut(CamelModel):
     paid_amount: float
     quote_items: list[QuoteItemOut] = []
     payments: list[PaymentOut] = []
+    deleted_at: str | None = None
 
 
 class ShipmentDetailOut(ShipmentOut):
@@ -354,6 +355,12 @@ class ContactOut(CamelModel):
     notes: str
     related_shipments: list[str]
     updated_at: str
+    deleted_at: str | None = None
+
+
+class TrashOut(CamelModel):
+    shipments: list[ShipmentOut] = []
+    contacts: list[ContactOut] = []
 
 
 class ContactBase(CamelModel):

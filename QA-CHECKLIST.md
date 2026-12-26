@@ -934,3 +934,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend: `ShipmentDetailPanel` 8 tab + mutations + mock API; CSS; E2E 42/42 PASS trên PostgreSQL; mock mode OK.
 - [x] Backend pytest 16 passed SQLite & PostgreSQL; ảnh `shipment-detail-light.png`.
 - [ ] Giới hạn: S3/MinIO chưa nghiệm thu thật; chưa sửa quote items/tờ khai trên UI; mock mode không chặn RBAC duyệt.
+
+
+## 31. Nhóm ưu tiên cao #5 — Audit log + soft-delete/thùng rác (26/12/2026)
+
+- [x] Migration `2092a8181de2_soft_delete_shipments_and_contacts`: thêm `deleted_at` cho `shipments`, `contacts`; upgrade/check/downgrade OK SQLite & PostgreSQL.
+- [x] `DELETE` lô/liên hệ = xoá mềm; danh sách/tìm kiếm ẩn mục đã xoá; GET detail/PATCH mục đã xoá → 404; `GET /trash`; `POST .../restore` (admin; 403 staff; 409 nếu active).
+- [x] Audit log ghi xoá mềm + khôi phục (kèm `softDelete`, `deletedAt`), test kiểm tra.
+- [x] Frontend `TrashPage` (`/trash`, link sidebar, icon “Thùng rác”), hooks `useTrash/useRestoreShipment/useRestoreContact`, invalidate `["trash"]`; mock API soft-delete/trash/restore.
+- [x] Backend pytest **17 passed** SQLite & PostgreSQL; E2E PostgreSQL **49/49 PASS**; mock mode check OK (state reset khi reload).
+- [ ] Giới hạn: chưa hard delete/tự dọn thùng rác; audit log chưa có màn hình toàn cục.

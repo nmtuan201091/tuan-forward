@@ -258,3 +258,84 @@ def test_workflows_toggle_rbac_and_run(client, admin, staff):
     assert "Đã chạy thử" in ran.json()["message"]
 
     assert client.patch("/workflows/khong-co", json={"active": True}, headers=admin).status_code == 404
+
+
+def test_soft_delete_trash_restore(client, admin, staff):
+    payload = {
+        "opsId": "ops-export",
+        "customer": "KH Thùng Rác",
+        "route": "Hải Phòng → Los Angeles",
+        "mode": "FCL 1×40'HC",
+        "service": "FCL export",
+        "incoterm": "FOB",
+        "etd": "20/12/2026",
+        "eta": "20/01/2027",
+        "owner": "Nguyễn Thu Hà",
+        "cargo": "Hàng mẫu",
+        "hsCode": "1234.56.78",
+        "cartons": 10,
+        "grossKg": 100.5,
+        "cbm": 2.5,
+        "note": "test trash",
+        "stage": "booking",
+    }
+    created = client.post("/shipments", json=payload, headers=staff).json()
+    sid = created["id"]
+
+    # RBAC: staff không được xoá, admin xoá mềm
+    assert client.delete(f"/shipments/{sid}", headers=staff).status_code == 403
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204
+    assert client.get("/shipments", params={"q": sid}, headers=staff).json()["total"] == 0
+    assert client.get(f"/shipments/{sid}", headers=staff).status_code == 404
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 404  # đã ở thùng rác
+
+    # Thùng rác có lô + deletedAt
+    trash = client.get("/trash", headers=staff).json()
+    item = next((s for s in trash["shipments"] if s["id"] == sid), None)
+    assert item is not None and item["deletedAt"] and item["customer"] == "KH Thùng Rác"
+
+    # Khôi phục: staff 403, admin 200; đã active thì 409
+    assert client.post(f"/shipments/{sid}/restore", headers=staff).status_code == 403
+    restored = client.post(f"/shipments/{sid}/restore", headers=admin)
+    assert restored.status_code == 200 and restored.json()["deletedAt"] is None
+    assert client.get(f"/shipments/{sid}", headers=staff).status_code == 200
+    assert not any(s["id"] == sid for s in client.get("/trash", headers=admin).json()["shipments"])
+    assert client.post(f"/shipments/{sid}/restore", headers=admin).status_code == 409
+
+    logs = client.get("/audit-logs", params={"entityType": "shipment", "entityId": sid}, headers=admin).json()
+    actions = [item["action"] for item in logs]
+    assert "Xoá lô hàng" in actions and "Khôi phục lô hàng" in actions
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204  # dọn khỏi danh sách
+
+    # Liên hệ: xoá mềm → thùng rác → khôi phục → xoá lại (giữ danh sách 17)
+    cpayload = {
+        "name": "Liên hệ Thùng Rác",
+        "group": "customer",
+        "contactName": "A",
+        "title": "",
+        "phone": "",
+        "email": "trash@example.com",
+        "zalo": "",
+        "address": "",
+        "tags": [],
+        "notes": "",
+        "relatedShipments": [],
+    }
+    cid = client.post("/contacts", json=cpayload, headers=staff).json()["id"]
+    assert client.delete(f"/contacts/{cid}", headers=admin).status_code == 204
+    assert all(x["id"] != cid for x in client.get("/contacts", headers=staff).json())
+    assert client.patch(f"/contacts/{cid}", json={"group": "carrier"}, headers=staff).status_code == 404
+    trash = client.get("/trash", headers=staff).json()
+    tc = next((x for x in trash["contacts"] if x["id"] == cid), None)
+    assert tc is not None and tc["deletedAt"] and tc["name"] == "Liên hệ Thùng Rác"
+    assert client.post(f"/contacts/{cid}/restore", headers=staff).status_code == 403
+    rc = client.post(f"/contacts/{cid}/restore", headers=admin)
+    assert rc.status_code == 200 and rc.json()["deletedAt"] is None
+    assert any(x["id"] == cid for x in client.get("/contacts", headers=staff).json())
+    assert client.post(f"/contacts/{cid}/restore", headers=admin).status_code == 409
+    assert client.delete(f"/contacts/{cid}", headers=admin).status_code == 204
+    assert len(client.get("/contacts", headers=staff).json()) == 17
+
+    logs_c = client.get("/audit-logs", params={"entityType": "contact", "entityId": cid}, headers=admin).json()
+    c_actions = [item["action"] for item in logs_c]
+    assert "Xoá liên hệ" in c_actions and "Khôi phục liên hệ" in c_actions

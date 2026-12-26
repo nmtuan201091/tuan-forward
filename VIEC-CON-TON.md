@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server + #4 tab lô hàng & upload tài liệu).
+Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server + #4 tab lô hàng & upload tài liệu + #5 audit log & thùng rác).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -45,9 +45,12 @@ Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang se
 
 ### 5. Audit log + soft-delete/thùng rác
 
-- [ ] Bảng `audit_logs`, ghi log mọi mutation (ai, lúc nào, làm gì, entity nào).
-- [ ] Soft-delete cho lô hàng & liên hệ (`deleted_at`), API `GET /trash`, `POST /shipments/:id/restore`, `POST /contacts/:id/restore` (admin).
-- [ ] Trang “Thùng rác” trên frontend + tab Lịch sử trong lô hàng; mock + E2E.
+- [x] **Audit log:** bảng `audit_logs` + ghi log **mọi mutation** (ai, lúc nào, làm gì, entity nào, detail) đã có từ #4 (`log_audit` trong main.py, `GET /audit-logs?entityType&entityId&limit`, tab **Lịch sử** trong hồ sơ lô); #5 bổ sung audit log cho xoá mềm & khôi phục (`Xoá lô hàng`/`Khôi phục lô hàng`, `Xoá liên hệ`/`Khôi phục liên hệ`, detail có `softDelete: true`, `deletedAt`).
+- [x] **Soft-delete:** thêm cột `deleted_at` (nullable) cho `shipments` & `contacts` — migration **`2092a8181de2_soft_delete_shipments_and_contacts.py`**; `DELETE /shipments/:id` & `DELETE /contacts/:id` (admin) giờ là xoá mềm (giữ tasks/approvals/documents/payments/file để khôi phục). Danh sách + tìm kiếm + thống kê ẩn mục đã xoá; `GET /shipments/:id` & PATCH contact với mục đã xoá → 404.
+- [x] **Thùng rác & khôi phục:** `GET /trash` → `{ shipments, contacts }` (kèm `deletedAt`); `POST /shipments/:id/restore` (admin), `POST /contacts/:id/restore` (admin) → 200 (409 nếu mục không nằm trong thùng rác, 403 với staff, 404 nếu không tồn tại); audit log ghi nhận xoá/khôi phục.
+- [x] **Frontend:** trang **“Thùng rác”** (`/trash`, `TrashPage.tsx`) + link “Thùng rác” trong sidebar (icon mới) — 2 bảng lô hàng/liên hệ đã xoá kèm thời điểm xoá, nút **Khôi phục** chỉ hiện với admin (staff thấy “Chỉ Quản trị” + banner); mutation `useDeleteShipment/useDeleteContact` invalidate thêm `["trash"]`, hooks mới `useTrash`, `useRestoreShipment`, `useRestoreContact`; mock API mô phỏng xoá mềm/`/trash`/restore đúng như backend. E2E thêm luồng: xoá lô → thùng rác → staff không thấy nút khôi phục → admin khôi phục → lô active lại (`deletedAt: null`); xoá liên hệ → thùng rác → khôi phục → xuất hiện lại trong danh bạ → xoá lại (doanh sách về 17).
+- [x] **Kiểm thử:** backend thêm `test_soft_delete_trash_restore` → pytest **17 passed** cả SQLite & PostgreSQL (embedded, schema Alembic 3 migration, `alembic check` sạch); E2E full-stack PostgreSQL qua `entrypoint.sh` → **49/49 PASS** (0 lỗi console); mock mode kiểm tra riêng xoá mềm → thùng rác → khôi phục (lưu ý: state mock là trong bộ nhớ nên F5/reload trang sẽ reset về seed).
+- [ ] Giới hạn #5: mock mode reset state khi reload trang (backend thật lưu DB); thùng rác chưa có “xoá vĩnh viễn” (hard delete) hay tự dọn sau N ngày; audit log chưa có màn hình xem toàn cục trên UI (chỉ xem trong tab Lịch sử của lô + endpoint `/audit-logs`).
 
 ### 6. OIDC thật với Keycloak
 

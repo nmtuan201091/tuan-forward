@@ -8,6 +8,7 @@ import { ContactsPage } from "./pages/ContactsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DocsPage } from "./pages/DocsPage";
 import { ShipmentsPage } from "./pages/ShipmentsPage";
+import { TrashPage } from "./pages/TrashPage";
 import { VisionPage } from "./pages/VisionPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
       { path: "carriers", element: <CarriersPage /> },
       { path: "contacts", element: <ContactsPage /> },
       { path: "workflows", element: <WorkflowsPage /> },
+      { path: "trash", element: <TrashPage /> },
     ],
   },
   { path: "*", element: <Navigate to="/dashboard" replace /> },

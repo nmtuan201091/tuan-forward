@@ -22,6 +22,7 @@ import type {
   ShipmentPage,
   ShipmentTask,
   ShipmentTaskInput,
+  TrashResponse,
   VisionFeed,
   Workflow,
   WorkflowRunResult,
@@ -42,6 +43,7 @@ export const queryKeys = {
   debitNotes: ["debit-notes"] as const,
   workflows: ["workflows"] as const,
   visionFeeds: ["vision-feeds"] as const,
+  trash: ["trash"] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -250,8 +252,43 @@ export function useDeleteShipment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiDelete(`/shipments/${id}`),
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipment(id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+    },
+  });
+}
+
+/* ---------------- Trash (soft-delete) ---------------- */
+
+export function useTrash() {
+  return useQuery({
+    queryKey: queryKeys.trash,
+    queryFn: ({ signal }) => apiGet<TrashResponse>("/trash", signal),
+    staleTime: 5_000,
+  });
+}
+
+export function useRestoreShipment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiPost<Shipment>(`/shipments/${id}/restore`, {}),
+    onSuccess: (_data, id) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipment(id) });
+    },
+  });
+}
+
+export function useRestoreContact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiPost<Contact>(`/contacts/${id}/restore`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+      void qc.invalidateQueries({ queryKey: queryKeys.contacts });
     },
   });
 }
@@ -315,6 +352,7 @@ export function useDeleteContact() {
     mutationFn: (id: string) => apiDelete(`/contacts/${id}`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.contacts });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
     },
   });
 }

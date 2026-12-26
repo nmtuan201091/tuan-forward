@@ -145,7 +145,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "shipments") {
       if (id) {
         const ship = state.shipments.find((s) => s.id === id);
-        if (!ship) notFound(method, path);
+        if (!ship || ship.deletedAt) notFound(method, path);
         return {
           ...ship,
           tasks: state.tasks[id] ?? [],
@@ -169,6 +169,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         return `${y ?? ""}${m ?? ""}${d ?? ""}`;
       };
       const list = state.shipments.filter((s) => {
+        if (s.deletedAt) return false;
         if (opsId && s.opsId !== opsId) return false;
         if (stage && s.stage !== stage) return false;
         if (!q) return true;
@@ -207,13 +208,19 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const items = list.slice((page - 1) * pageSize, page * pageSize);
       return { items, total, page, pageSize, pages } as T;
     }
-    if (root === "contacts") return state.contacts as T;
+    if (root === "contacts") return state.contacts.filter((c) => !c.deletedAt) as T;
     if (root === "carriers") return state.carriers as T;
     if (root === "claims") return state.claims as T;
     if (root === "debit-notes") return state.debitNotes as T;
     if (root === "workflows") return state.workflows as T;
     if (root === "vision-feeds") return state.visionFeeds as T;
     if (root === "stages") return state.stages as T;
+    if (root === "trash") {
+      return {
+        shipments: state.shipments.filter((s) => s.deletedAt),
+        contacts: state.contacts.filter((c) => c.deletedAt),
+      } as T;
+    }
     if (root === "audit-logs") {
       const et = params.get("entityType");
       const eid = params.get("entityId");
@@ -289,7 +296,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       ];
       return ship as T;
     }
-    if (root === "contacts") {
+    if (root === "contacts" && !action) {
       const input = bodyOf<ContactInput>(body);
       let newId = "";
       do {
@@ -414,6 +421,23 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       addHistory(id, "Tải lên tài liệu", { documentId: docId, name, size: doc.size });
       return doc as T;
     }
+    if (root === "shipments" && id && action === "restore") {
+      const ship = state.shipments.find((s) => s.id === id);
+      if (!ship) notFound(method, path);
+      if (!ship.deletedAt) throw new MockHttpError(409, "Lô hàng không nằm trong thùng rác.");
+      ship.deletedAt = null;
+      ship.updatedAt = todayStr();
+      addHistory(id, "Khôi phục lô hàng", { customer: ship.customer });
+      return ship as T;
+    }
+    if (root === "contacts" && id && action === "restore") {
+      const contact = state.contacts.find((c) => c.id === id);
+      if (!contact) notFound(method, path);
+      if (!contact.deletedAt) throw new MockHttpError(409, "Liên hệ không nằm trong thùng rác.");
+      contact.deletedAt = null;
+      contact.updatedAt = todayStr();
+      return contact as T;
+    }
     notFound(method, path);
   }
 
@@ -477,7 +501,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       return state.cutoffs[idx] as T;
     }
     if (root === "contacts" && id) {
-      const idx = state.contacts.findIndex((c) => c.id === id);
+      const idx = state.contacts.findIndex((c) => c.id === id && !c.deletedAt);
       if (idx < 0) notFound(method, path);
       const patch = bodyOf<Partial<ContactInput>>(body);
       const updated: Contact = { ...state.contacts[idx], ...patch, updatedAt: todayStr() };
@@ -521,19 +545,18 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       return undefined as T;
     }
     if (root === "shipments" && id && !action) {
-      const idx = state.shipments.findIndex((s) => s.id === id);
-      if (idx < 0) notFound(method, path);
-      state.shipments.splice(idx, 1);
-      delete state.tasks[id];
-      delete state.approvals[id];
-      delete state.documents[id];
-      delete state.history[id];
+      const ship = state.shipments.find((s) => s.id === id && !s.deletedAt);
+      if (!ship) notFound(method, path);
+      ship.deletedAt = nowStamp();
+      ship.updatedAt = todayStr();
+      addHistory(id, "Xoá lô hàng", { customer: ship.customer, softDelete: true, deletedAt: ship.deletedAt });
       return undefined as T;
     }
     if (root === "contacts" && id) {
-      const idx = state.contacts.findIndex((c) => c.id === id);
-      if (idx < 0) notFound(method, path);
-      state.contacts.splice(idx, 1);
+      const contact = state.contacts.find((c) => c.id === id && !c.deletedAt);
+      if (!contact) notFound(method, path);
+      contact.deletedAt = nowStamp();
+      contact.updatedAt = todayStr();
       return undefined as T;
     }
     notFound(method, path);

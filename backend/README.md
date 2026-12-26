@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **16 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **16 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (42/42)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử.
+- pytest full suite trên PostgreSQL: **17 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **17 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (49/49)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục lô & liên hệ (RBAC).
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (2 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…`); pytest **16 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (3 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts`); pytest **17 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -136,7 +136,8 @@ cd backend
 | POST | `/shipments` | user | Tạo lô (validate ngày, chặng, số ≥ 0…) |
 | GET | `/shipments/{id}` | user | **Chi tiết lô**: `ShipmentOut` + `quoteItems`, `payments`, `tasks`, `approvals`, `documents`, `history` |
 | PATCH | `/shipments/{id}` | user | Sửa lô |
-| DELETE | `/shipments/{id}` | **admin** | Xoá lô (kèm tasks/approvals/documents + file) |
+| DELETE | `/shipments/{id}` | **admin** | **Xoá mềm** → thùng rác (`deleted_at`), giữ tasks/approvals/documents/payments/file; ẩn khỏi danh sách, GET chi tiết → 404 |
+| POST | `/shipments/{id}/restore` | **admin** | Khôi phục lô từ thùng rác (409 nếu không nằm trong thùng rác) |
 | POST | `/shipments/{id}/payments` | user | Ghi thanh toán → cập nhật `paidAmount` (tổng payments) |
 | POST/PATCH/DELETE | `/shipments/{id}/tasks[/{taskId}]` | user | Công việc của lô (thêm/tick/xoá) |
 | POST | `/shipments/{id}/approvals` | user | Yêu cầu duyệt cấp 1–3 |
@@ -150,7 +151,9 @@ cd backend
 | GET | `/contacts` | user | 17 liên hệ seed |
 | POST | `/contacts` | user | Tạo liên hệ (validate email/nhóm) |
 | PATCH | `/contacts/{id}` | user | Sửa liên hệ |
-| DELETE | `/contacts/{id}` | **admin** | Xoá liên hệ |
+| DELETE | `/contacts/{id}` | **admin** | **Xoá mềm** liên hệ → thùng rác |
+| POST | `/contacts/{id}/restore` | **admin** | Khôi phục liên hệ từ thùng rác |
+| GET | `/trash` | user | `{ shipments, contacts }` đã xoá mềm (kèm `deletedAt`) |
 | GET | `/carriers` | user | 7 nhà vận chuyển |
 | GET | `/claims` | user | 4 claim |
 | PATCH | `/claims/{id}` | user | `{ status: open/in_progress/closed }` |
@@ -172,11 +175,11 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 16 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, migrations
+.venv/bin/python -m pytest -q     # 17 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, migrations
 ```
 
 ## Giới hạn hiện tại / việc tiếp theo
 
 - Chưa lưu audit log, chưa upload file thật (S3/MinIO), chưa tích hợp hãng tàu/hải quan/email/Zalo thật.
 - OIDC đã viết đường xác minh JWT/JWKS nhưng chưa chạy với IdP thật trong môi trường này (chỉ test dev token + unit logic role map).
-- Xoá là xoá cứng (chưa soft-delete/thùng rác).
+- Xoá lô/liên hệ là **xoá mềm** → `GET /trash`, khôi phục bằng `POST .../restore` (admin); chưa có xoá vĩnh viễn/tự dọn thùng rác.

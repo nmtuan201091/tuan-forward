@@ -644,3 +644,8 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
   .history-row { flex-direction: column; gap: 2px; }
   .history-time { flex: none; }
 }
+
+
+/* Trash link in sidebar */
+.sidebar-trash { padding: 0 8px 8px; }
+.sidebar-trash .nav-item { min-height: 36px; }

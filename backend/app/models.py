@@ -114,6 +114,7 @@ class Shipment(Base):
     paid_amount: Mapped[float] = mapped_column(Float, default=0)
     quote_items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
     payments: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+    deleted_at: Mapped[str | None] = mapped_column(String(30), nullable=True, default=None)
 
 
 class Contact(Base):
@@ -132,6 +133,7 @@ class Contact(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     related_shipments: Mapped[list[str]] = mapped_column(JSON, default=list)
     updated_at: Mapped[str] = mapped_column(String(20), default="")
+    deleted_at: Mapped[str | None] = mapped_column(String(30), nullable=True, default=None)
 
 
 class Carrier(Base):

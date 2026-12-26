@@ -3,7 +3,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useOperations } from "../api/hooks";
 import type { Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { BrandMark, MenuIcon, NavIcon, ThemeIcon, type ViewKey } from "../components/icons";
+import { BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
 
 const NAV: { view: ViewKey; label: string }[] = [
   { view: "dashboard", label: "Tổng quan" },
@@ -84,6 +84,16 @@ export function AppLayout() {
             </NavLink>
           ))}
         </nav>
+        <div className="sidebar-trash">
+          <NavLink
+            to="/trash"
+            className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}
+            onClick={() => setMenuOpen(false)}
+          >
+            <TrashIcon />
+            <span>Thùng rác</span>
+          </NavLink>
+        </div>
         <div className="sidebar-footer">
           {isDev && user ? (
             <div className="auth-box">

@@ -63,6 +63,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | `/carriers` | Đánh giá Nhà vận chuyển | 7 hãng tàu, điểm AI/OTIF, thanh điểm chi tiết + chẩn đoán |
 | `/contacts` | Danh bạ | Tìm kiếm/lọc nhóm, thêm/sửa/xoá (RHF + Zod); xoá chỉ admin (RBAC) |
 | `/workflows` | Quy trình tự động hóa | 6 quy trình, bật/tắt (admin), chạy thử, xem nhật ký mẫu |
+| `/trash` | **Thùng rác** | Lô hàng & liên hệ đã xoá mềm (kèm thời điểm xoá); **Khôi phục** chỉ admin (staff chỉ xem); link ở sidebar |
 
 ## Hợp đồng API đã dùng
 
@@ -99,7 +100,7 @@ frontend/
     data/       mockData.ts (dữ liệu mẫu có type)
     layout/     AppLayout.tsx (sidebar tối, chọn mảng, theme sáng/tối, đổi user dev/đăng xuất OIDC, menu mobile)
     lib/        format.ts (tiền/ngày), shipment.ts (nhãn chặng, badge, nhóm liên hệ)
-    pages/      Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, AuthCallback
+    pages/      Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, Trash, AuthCallback
     styles/     app.css (Theme B light/dark, form, modal, virtual table, …)
   scripts/e2e-check.cjs   E2E full-stack (cần backend + vite dev)
   screenshots/            ảnh chụp từ E2E (dashboard, shipments, shipment-detail, docs, vision, audit, carriers, contacts, workflows)
@@ -108,9 +109,9 @@ frontend/
 ## Kiểm thử
 
 - `npm run typecheck` / `npm run build` — PASS.
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server (30/36 → tải thêm 36/36), tìm kiếm server (VinaTech → 12 lô), sort customer asc, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (42/42)**.
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server (30/36 → tải thêm 36/36), tìm kiếm server (VinaTech → 12 lô), sort customer asc, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (49/49)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
-- Backend pytest: xem `../backend/README.md` (**16 tests PASS** trên SQLite & PostgreSQL).
+- Backend pytest: xem `../backend/README.md` (**17 tests PASS** trên SQLite & PostgreSQL).
 
 ### Chạy E2E
 
@@ -129,7 +130,7 @@ cd frontend && node scripts/e2e-check.cjs
 - Mock mode không thực thi RBAC duyệt (UI ẩn nút Duyệt/Từ chối với staff; backend thật chặn 403).
 - Chưa có route-level code splitting (bundle ~814 kB, cảnh báo chunk > 500 kB) — thêm `React.lazy` theo route khi cần.
 - OIDC mới ở mức code + kiểm tra màn đăng nhập (chưa có IdP thật để test end-to-end); refresh token dùng automaticSilentRenew của oidc-client-ts.
-- RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403).
+- RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403). Mock mode lưu state trong bộ nhớ nên **F5/reload trang sẽ reset** dữ liệu (kể cả thùng rác) về seed.
 - Chưa i18n, chưa test Firefox/Safari/Edge thật.
 
 Bản demo tĩnh đầy đủ 8 màn vẫn ở `../redesigned/index.html` (mở trực tiếp, không cần build).
