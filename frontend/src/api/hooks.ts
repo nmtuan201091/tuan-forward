@@ -6,10 +6,14 @@ import type {
   Carrier,
   Claim,
   Contact,
+  ContactImportResult,
   ContactInput,
   CutOffDeadline,
   DebitNote,
+  DebitNoteInput,
   DebitNoteReconcileResult,
+  DebitNoteUpdateInput,
+  NotificationItem,
   Operation,
   Payment,
   PaymentInput,
@@ -20,6 +24,8 @@ import type {
   ShipmentDocument,
   ShipmentInput,
   ShipmentPage,
+  RateCard,
+  RateCardInput,
   ShipmentTask,
   ShipmentTaskInput,
   TrashResponse,
@@ -44,6 +50,8 @@ export const queryKeys = {
   workflows: ["workflows"] as const,
   visionFeeds: ["vision-feeds"] as const,
   trash: ["trash"] as const,
+  rateCards: ["rate-cards"] as const,
+  notifications: (role?: string) => ["notifications", role ?? ""] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -205,14 +213,19 @@ export function useDeleteTask(shipId: string) {
 }
 
 export function useCreateApproval(shipId: string) {
+  const qc = useQueryClient();
   const invalidate = useInvalidateShipment();
   return useMutation({
     mutationFn: (input: ApprovalInput) => apiPost<Approval>(`/shipments/${shipId}/approvals`, input),
-    onSuccess: () => invalidate(shipId),
+    onSuccess: () => {
+      invalidate(shipId);
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 }
 
 export function useDecideApproval(shipId: string) {
+  const qc = useQueryClient();
   const invalidate = useInvalidateShipment();
   return useMutation({
     mutationFn: ({
@@ -224,7 +237,10 @@ export function useDecideApproval(shipId: string) {
       status: "approved" | "rejected" | "withdrawn";
       decisionNote?: string;
     }) => apiPatch<Approval>(`/shipments/${shipId}/approvals/${approvalId}`, { status, decisionNote: decisionNote ?? "" }),
-    onSuccess: () => invalidate(shipId),
+    onSuccess: () => {
+      invalidate(shipId);
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 }
 
@@ -436,5 +452,112 @@ export function useRunWorkflow() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.workflows });
     },
+  });
+}
+
+
+/* ---------------- Feature parity: OCR, CSV danh bạ, rate card, Debit Note CRUD, thông báo ---------------- */
+
+export function useRunDocumentOcr(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (docId: string) => apiPost<ShipmentDocument>(`/shipments/${shipId}/documents/${docId}/ocr`, {}),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useImportContacts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return apiUpload<ContactImportResult>("/contacts/import", form);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contacts });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+    },
+  });
+}
+
+export function useRateCards() {
+  return useQuery({
+    queryKey: queryKeys.rateCards,
+    queryFn: ({ signal }) => apiGet<RateCard[]>("/rate-cards", signal),
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateRateCard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RateCardInput) => apiPost<RateCard>("/rate-cards", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.rateCards }),
+  });
+}
+
+export function useUpdateRateCard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<RateCardInput> }) => apiPatch<RateCard>(`/rate-cards/${id}`, patch),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.rateCards }),
+  });
+}
+
+export function useDeleteRateCard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiDelete(`/rate-cards/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.rateCards }),
+  });
+}
+
+export function useCreateDebitNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DebitNoteInput) => apiPost<DebitNote>("/debit-notes", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.debitNotes }),
+  });
+}
+
+export function useUpdateDebitNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: DebitNoteUpdateInput }) => apiPatch<DebitNote>(`/debit-notes/${id}`, patch),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.debitNotes }),
+  });
+}
+
+export function useDeleteDebitNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiDelete(`/debit-notes/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.debitNotes }),
+  });
+}
+
+export function useNotifications(role?: string) {
+  return useQuery({
+    queryKey: queryKeys.notifications(role),
+    queryFn: ({ signal }) => apiGet<NotificationItem[]>("/notifications", signal),
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useMarkNotificationRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, read }: { id: string; read: boolean }) => apiPatch<NotificationItem>(`/notifications/${id}`, { read }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+}
+
+export function useMarkAllNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<{ updated: number }>("/notifications/read-all", {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
 }

@@ -269,6 +269,8 @@ def seed_if_empty(db: Session) -> None:
                     decided_by=a.get("decidedBy", ""),
                     decided_at=a.get("decidedAt", ""),
                     decision_note=a.get("decisionNote", ""),
+                    approved_level=int(a.get("approvedLevel", 0)),
+                    decisions=a.get("decisions", []),
                 )
             )
 
@@ -285,5 +287,35 @@ def seed_if_empty(db: Session) -> None:
                     detail=entry.get("detail") or {},
                 )
             )
+
+    for rc in data.get("rateCards", []):
+        db.add(
+            models.RateCard(
+                id=rc["id"],
+                mode=rc.get("mode", ""),
+                kind=rc.get("kind", "fcl"),
+                unit=rc.get("unit", ""),
+                containers=int(rc.get("containers", 1)),
+                ocean_unit_price=float(rc.get("oceanUnitPrice", 0)),
+                thc_unit_price=float(rc.get("thcUnitPrice", 0)),
+                cfs_unit_price=float(rc.get("cfsUnitPrice", 0)),
+                docs_fee=float(rc.get("docsFee", 0)),
+                effective=rc.get("effective", ""),
+                note=rc.get("note", ""),
+            )
+        )
+
+    for n in data.get("notifications", []):
+        db.add(
+            models.Notification(
+                id=n["id"],
+                time=n.get("time", ""),
+                title=n.get("title", ""),
+                detail=n.get("detail", ""),
+                kind=n.get("kind", "info"),
+                read=bool(n.get("read", False)),
+                role=n.get("role", "all"),
+            )
+        )
 
     db.commit()

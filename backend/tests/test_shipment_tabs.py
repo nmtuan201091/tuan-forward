@@ -50,7 +50,8 @@ def test_approvals_request_and_admin_decision(client, admin, staff):
     )
     assert created.status_code == 201, created.text
     ap = created.json()
-    assert ap["status"] == "pending" and ap["level"] == 2 and ap["requestedBy"] == "Nguyễn Thu Hà"
+    assert ap["status"] == "pending" and ap["level"] == 2 and ap["approvedLevel"] == 0 and ap["decisions"] == []
+    assert ap["requestedBy"] == "Nguyễn Thu Hà"
 
     assert client.post("/shipments/SHP-261211/approvals", json={"title": ""}, headers=staff).status_code == 422
     assert client.post("/shipments/SHP-261211/approvals", json={"title": "X", "level": 9}, headers=staff).status_code == 422
@@ -63,15 +64,27 @@ def test_approvals_request_and_admin_decision(client, admin, staff):
     )
     assert denied.status_code == 403
 
-    ok = client.patch(
+    # Duyệt 2 cấp: cấp 1 xong vẫn pending (1/2), cấp 2 xong mới approved
+    first = client.patch(
         f"/shipments/SHP-261211/approvals/{ap['id']}",
-        json={"status": "approved", "decisionNote": "Đồng ý theo rate."},
+        json={"status": "approved", "decisionNote": "Đồng ý cấp 1."},
         headers=admin,
     )
-    assert ok.status_code == 200
-    body = ok.json()
-    assert body["status"] == "approved" and body["decidedBy"] == "Trần Minh Quân"
-    assert body["decisionNote"] == "Đồng ý theo rate." and body["decidedAt"]
+    assert first.status_code == 200
+    body = first.json()
+    assert body["status"] == "pending" and body["approvedLevel"] == 1 and len(body["decisions"]) == 1
+    assert body["decisions"][0]["level"] == 1 and body["decisions"][0]["by"] == "Trần Minh Quân"
+    assert body["decisions"][0]["status"] == "approved"
+
+    second = client.patch(
+        f"/shipments/SHP-261211/approvals/{ap['id']}",
+        json={"status": "approved", "decisionNote": "Đồng ý cấp 2."},
+        headers=admin,
+    )
+    assert second.status_code == 200
+    final = second.json()
+    assert final["status"] == "approved" and final["approvedLevel"] == 2 and len(final["decisions"]) == 2
+    assert final["decidedBy"] == "Trần Minh Quân" and final["decisionNote"] == "Đồng ý cấp 2."
 
     again = client.patch(f"/shipments/SHP-261211/approvals/{ap['id']}", json={"status": "rejected"}, headers=admin)
     assert again.status_code == 409

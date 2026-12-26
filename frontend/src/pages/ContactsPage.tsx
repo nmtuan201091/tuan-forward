@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { useContacts, useCreateContact, useDeleteContact, useUpdateContact } from "../api/hooks";
+import { apiDownload } from "../api/client";
+import { useContacts, useCreateContact, useDeleteContact, useImportContacts, useUpdateContact } from "../api/hooks";
 import type { Contact, ContactInput } from "../api/types";
 import { ContactFormModal } from "../components/ContactFormModal";
 import { Banner, LoadingCard, Modal, PageHeader, errorText } from "../components/ui";
@@ -30,6 +31,8 @@ export function ContactsPage() {
   const createContact = useCreateContact();
   const updateContact = useUpdateContact();
   const deleteContact = useDeleteContact();
+  const importContacts = useImportContacts();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState("");
   const [formState, setFormState] = useState<FormState>(null);
@@ -84,6 +87,41 @@ export function ContactsPage() {
     }
   };
 
+  const handleExport = async () => {
+    setActionError(null);
+    try {
+      const { blob, filename } = await apiDownload("/contacts/export");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename ?? "contacts.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setBanner(`Đã xuất danh bạ ra tệp ${filename}.`);
+    } catch (err) {
+      setActionError(errorText(err));
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setActionError(null);
+    setBanner(null);
+    try {
+      const res = await importContacts.mutateAsync(file);
+      setBanner(`Đã nhập CSV "${file.name}": ${res.created} thêm, ${res.updated} cập nhật, ${res.skipped} bỏ qua.`);
+      if (res.errors.length > 0) {
+        setActionError(`Dòng lỗi: ${res.errors.map((x) => `${x.row} (${x.message})`).join("; ")}`);
+      }
+    } catch (err) {
+      setActionError(errorText(err));
+    }
+  };
+
   const handleDelete = async () => {
     if (!pendingDelete) return;
     setActionError(null);
@@ -105,9 +143,25 @@ export function ContactsPage() {
         title="Danh bạ"
         subtitle="Khách hàng, hãng tàu, nhà xe và đại lý — thêm/sửa/xoá bằng form có kiểm tra dữ liệu (React Hook Form + Zod), lưu qua API."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
-            + Thêm liên hệ
-          </button>
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              aria-label="Tệp CSV liên hệ"
+              onChange={(e) => void handleImportFile(e)}
+            />
+            <button type="button" className="btn btn-outline" disabled={importContacts.isPending} onClick={() => fileInputRef.current?.click()}>
+              {importContacts.isPending ? "Đang nhập…" : "Nhập CSV"}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => void handleExport()}>
+              Xuất CSV
+            </button>
+            <button type="button" className="btn btn-primary" onClick={openCreate}>
+              + Thêm liên hệ
+            </button>
+          </>
         }
       />
 

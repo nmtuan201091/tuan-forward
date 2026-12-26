@@ -10,8 +10,10 @@ import {
   mockDebitNotes,
   mockDocumentsByShip,
   mockHistoryByShip,
+  mockNotifications,
   mockOperations,
   mockQueue,
+  mockRateCards,
   mockRisks,
   mockShipments,
   mockStages,
@@ -31,9 +33,17 @@ import type {
   DebitNote,
   DebitNoteReconcileResult,
   Operation,
+  ContactImportResult,
+  DebitNoteInput,
+  DebitNoteItemInput,
+  DebitNoteUpdateInput,
+  NotificationItem,
+  OcrField,
   Payment,
   PaymentInput,
   QueueShipment,
+  RateCard,
+  RateCardInput,
   Risk,
   Shipment,
   ShipmentDocument,
@@ -73,6 +83,8 @@ const state = {
   approvals: structuredClone(mockApprovalsByShip) as Record<string, Approval[]>,
   documents: structuredClone(mockDocumentsByShip) as Record<string, ShipmentDocument[]>,
   history: structuredClone(mockHistoryByShip) as Record<string, AuditLog[]>,
+  rateCards: structuredClone(mockRateCards) as RateCard[],
+  notifications: structuredClone(mockNotifications) as NotificationItem[],
 };
 
 let seq = 0;
@@ -122,13 +134,110 @@ function kindFor(name: string): string {
   return "file";
 }
 
+function currentDevRole(): string {
+  try {
+    return localStorage.getItem("logiai-frontend-dev-role") === "staff" ? "staff" : "admin";
+  } catch {
+    return "admin";
+  }
+}
+
+function addNotification(title: string, detail: string, kind: string, role: string): void {
+  const item: NotificationItem = {
+    id: `ntf-m${(++seq).toString(36)}`,
+    time: nowStamp(),
+    title,
+    detail,
+    kind,
+    read: false,
+    role,
+  };
+  state.notifications = [item, ...state.notifications];
+}
+
+function splitMulti(value: string): string[] {
+  return value
+    .replace(/;/g, ",")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+function mockOcr(name: string, contentType: string, text: string): { confidence: number; fields: OcrField[] } {
+  const lower = name.toLowerCase();
+  if (text) {
+    const fields: OcrField[] = [];
+    const find = (patterns: RegExp[], label: string, confidence: number) => {
+      for (const pat of patterns) {
+        const m = pat.exec(text);
+        if (m) {
+          fields.push({ label, value: (m[1] || "").trim().slice(0, 180), confidence });
+          return;
+        }
+      }
+    };
+    find([/Invoice\s*(?:No|Number|#):?\s*([A-Z0-9][A-Z0-9\-/]+)/i], "Số hoá đơn", 0.94);
+    find([/HS\s*Code:?\s*([0-9.]+)/i], "HS Code", 0.93);
+    find([/(?:Gross\s*Weight|G\.?W\.?|Trọng lượng):?\s*([0-9.,]+\s*(?:kg|KGS?)?)/i], "Trọng lượng gộp", 0.9);
+    find([/(?:Total\s*Value|Tổng\s*giá trị|Amount):?\s*([A-Z]{0,3}\s*[0-9.,]+)/i], "Tổng giá trị", 0.9);
+    find([/(?:Cartons|Số kiện|Packages):?\s*([0-9.,]+)/i], "Số kiện", 0.9);
+    if (fields.length === 0) fields.push({ label: "Loại tài liệu", value: name.slice(0, 120), confidence: 0.72 });
+    return { confidence: fields.length >= 2 ? 0.94 : 0.82, fields };
+  }
+  if (lower.endsWith(".pdf") || contentType === "application/pdf") {
+    if (/(invoice|hoa-don|inv)/.test(lower)) {
+      return {
+        confidence: 0.76,
+        fields: [
+          { label: "Loại tài liệu", value: "Commercial Invoice (mô phỏng)", confidence: 0.92 },
+          { label: "Tổng giá trị", value: "— cần người xác nhận", confidence: 0.55 },
+          { label: "HS Code", value: "— cần người xác nhận", confidence: 0.55 },
+        ],
+      };
+    }
+    if (/(packing|pl)/.test(lower)) {
+      return {
+        confidence: 0.76,
+        fields: [
+          { label: "Loại tài liệu", value: "Packing List (mô phỏng)", confidence: 0.92 },
+          { label: "Số kiện", value: "— cần người xác nhận", confidence: 0.6 },
+        ],
+      };
+    }
+    return { confidence: 0.72, fields: [{ label: "Loại tài liệu", value: "PDF — cần người kiểm tra", confidence: 0.72 }] };
+  }
+  if (contentType.startsWith("image/")) {
+    return {
+      confidence: 0.76,
+      fields: [
+        { label: "Loại tài liệu", value: "Ảnh chứng từ / POD (mô phỏng)", confidence: 0.8 },
+        { label: "Nội dung nhận dạng", value: "— OCR mô phỏng, chưa đọc ảnh thật", confidence: 0.5 },
+      ],
+    };
+  }
+  return { confidence: 0.65, fields: [{ label: "Loại tài liệu", value: "Tệp đính kèm — cần người kiểm tra", confidence: 0.65 }] };
+}
+
+function computeDebitItems(items: DebitNoteInput["items"]): { items: DebitNoteItemInput[]; billed: number; verified: number; discrepancy: number } {
+  let billed = 0;
+  let verified = 0;
+  const mapped = items.map((it) => {
+    billed += it.qty * it.billedRateM;
+    verified += it.qty * it.contractRateM;
+    return { ...it, feeCode: it.feeCode.trim(), desc: (it.desc || "").trim(), unit: (it.unit || "Cont").trim(), issue: (it.issue || "").trim() };
+  });
+  billed = Math.round(billed * 100) / 100;
+  verified = Math.round(verified * 100) / 100;
+  return { items: mapped, billed, verified, discrepancy: Math.round((billed - verified) * 100) / 100 };
+}
+
 export async function mockRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   await delay();
   const [pathname, queryString = ""] = path.split("?");
   const params = new URLSearchParams(queryString);
   const clean = pathname.replace(/\/+$/, "");
   const seg = clean.split("/").filter(Boolean);
-  const [root, id, action, subId] = seg;
+  const [root, id, action, subId, subAction] = seg;
 
   if (method === "GET") {
     if (root === "operations") {
@@ -212,6 +321,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "carriers") return state.carriers as T;
     if (root === "claims") return state.claims as T;
     if (root === "debit-notes") return state.debitNotes as T;
+    if (root === "rate-cards") return state.rateCards as T;
+    if (root === "notifications") {
+      const role = currentDevRole();
+      return state.notifications.filter((n) => n.role === "all" || n.role === role) as T;
+    }
     if (root === "workflows") return state.workflows as T;
     if (root === "vision-feeds") return state.visionFeeds as T;
     if (root === "stages") return state.stages as T;
@@ -296,7 +410,78 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       ];
       return ship as T;
     }
-    if (root === "contacts" && !action) {
+    if (root === "notifications" && id === "read-all" && !action) {
+      const role = currentDevRole();
+      let updated = 0;
+      for (const n of state.notifications) {
+        if ((n.role === "all" || n.role === role) && !n.read) { n.read = true; updated += 1; }
+      }
+      return { updated } as T;
+    }
+    if (root === "contacts" && id === "import" && !action) {
+      const up = bodyOf<{ mockUpload?: boolean; name?: string; text?: string }>(body);
+      const csv = (up.text || "").replace(/^\ufeff/, "");
+      const lines = csv.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length === 0) throw new MockHttpError(400, "Tệp CSV rỗng.");
+      const splitLine = (line: string): string[] => {
+        const out: string[] = [];
+        let cur = "";
+        let quoted = false;
+        for (let i = 0; i < line.length; i += 1) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (quoted && line[i + 1] === '"') { cur += '"'; i += 1; } else quoted = !quoted;
+          } else if (ch === "," && !quoted) { out.push(cur); cur = ""; } else cur += ch;
+        }
+        out.push(cur);
+        return out;
+      };
+      const header = splitLine(lines[0]).map((h) => h.trim());
+      if (!header.includes("name")) throw new MockHttpError(400, "CSV thiếu cột bắt buộc: name.");
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      const errors: { row: number; message: string }[] = [];
+      for (let li = 1; li < lines.length; li += 1) {
+        const cells = splitLine(lines[li]);
+        const row: Record<string, string> = {};
+        header.forEach((h, i) => { row[h] = (cells[i] ?? "").trim(); });
+        const name = row.name || "";
+        const email = row.email || "";
+        if (name.length < 2 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+          skipped += 1;
+          if (errors.length < 50) errors.push({ row: li + 1, message: name.length < 2 ? "Tên phải có ít nhất 2 ký tự" : "Email không hợp lệ" });
+          continue;
+        }
+        const group = row.group || "customer";
+        const payload = {
+          name,
+          group,
+          contactName: row.contactName || "",
+          title: row.title || "",
+          phone: row.phone || "",
+          email,
+          zalo: row.zalo || "",
+          address: row.address || "",
+          tags: splitMulti(row.tags || ""),
+          notes: row.notes || "",
+          relatedShipments: splitMulti(row.relatedShipments || ""),
+        };
+        const existing = email ? state.contacts.find((c) => !c.deletedAt && c.email.toLowerCase() === email.toLowerCase()) : undefined;
+        if (existing) {
+          Object.assign(existing, payload, { updatedAt: todayStr() });
+          updated += 1;
+        } else {
+          let newId = "";
+          do { seq += 1; newId = `ct-${String(100 + seq).padStart(3, "0")}`; } while (state.contacts.some((c) => c.id === newId));
+          state.contacts.unshift({ id: newId, ...payload, updatedAt: todayStr() });
+          created += 1;
+        }
+      }
+      const result: ContactImportResult = { created, updated, skipped, errors };
+      return result as T;
+    }
+    if (root === "contacts" && id !== "import" && !action) {
       const input = bodyOf<ContactInput>(body);
       let newId = "";
       do {
@@ -320,6 +505,45 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       };
       state.contacts.unshift(contact);
       return contact as T;
+    }
+    if (root === "rate-cards" && !id) {
+      const input = bodyOf<RateCardInput>(body);
+      if (!input.mode || !input.mode.trim()) throw new MockHttpError(422, "Chế độ (mode) không được để trống.");
+      const card: RateCard = { id: `rc-${(++seq).toString(36)}${Date.now().toString(36).slice(-2)}`, ...input, mode: input.mode.trim() };
+      state.rateCards = [...state.rateCards, card];
+      return card as T;
+    }
+    if (root === "debit-notes" && !id) {
+      const input = bodyOf<DebitNoteInput>(body);
+      if (!input.code || input.code.trim().length < 2) throw new MockHttpError(422, "Mã Debit Note phải có ít nhất 2 ký tự.");
+      if (!input.items || input.items.length === 0) throw new MockHttpError(422, "Cần ít nhất 1 dòng phí.");
+      const computed = computeDebitItems(input.items);
+      const seqNo = 900 + state.debitNotes.length + 1 + seq;
+      const newId = `DN-2026-${String(seqNo).padStart(4, "0")}`;
+      const note: DebitNote = {
+        id: newId,
+        code: input.code.trim(),
+        vendor: input.vendor.trim(),
+        shipment: (input.shipment || "").trim(),
+        submittedDate: (input.submittedDate || "").trim() || todayStr(),
+        billedAmountM: computed.billed,
+        aiVerifiedAmountM: computed.verified,
+        discrepancyM: computed.discrepancy,
+        status: "pending_audit",
+        items: computed.items.map((it) => ({
+          feeCode: it.feeCode,
+          desc: it.desc,
+          unit: it.unit,
+          qty: it.qty,
+          contractRateM: it.contractRateM,
+          billedRateM: it.billedRateM,
+          issue: it.issue,
+          severity: it.qty * (it.billedRateM - it.contractRateM) >= 10 ? "high" : it.qty * (it.billedRateM - it.contractRateM) > 0 ? "medium" : "low",
+          diffM: Math.round(it.qty * (it.billedRateM - it.contractRateM) * 100) / 100,
+        })),
+      };
+      state.debitNotes.unshift(note);
+      return note as T;
     }
     if (root === "debit-notes" && id && action === "reconcile") {
       const note = state.debitNotes.find((n) => n.id === id);
@@ -395,30 +619,52 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         decidedBy: "",
         decidedAt: "",
         decisionNote: "",
+        approvedLevel: 0,
+        decisions: [],
       };
       state.approvals[id] = [...(state.approvals[id] ?? []), approval];
       addHistory(id, "Yêu cầu duyệt", { approvalId: approval.id, title: approval.title });
+      const ship = state.shipments.find((s) => s.id === id);
+      addNotification("Yêu cầu duyệt mới", `${ship?.customer ?? id} — ${approval.title} (cần ${approval.level} cấp)`, "approval", "admin");
       return approval as T;
     }
-    if (root === "shipments" && id && action === "documents") {
+    if (root === "shipments" && id && action === "documents" && !subId) {
       if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
-      const up = bodyOf<{ mockUpload?: boolean; name?: string; size?: number; contentType?: string }>(body);
+      const up = bodyOf<{ mockUpload?: boolean; name?: string; size?: number; contentType?: string; text?: string }>(body);
       const docId = `doc-${(++seq).toString(36)}${Date.now().toString(36).slice(-3)}`;
       const name = up.name || "tai-lieu";
+      const contentType = up.contentType || "application/octet-stream";
+      const ocrRes = mockOcr(name, contentType, up.text || "");
       const doc: ShipmentDocument = {
         id: docId,
         shipmentId: id,
         name,
         kind: kindFor(name),
         size: Number(up.size) || 0,
-        contentType: up.contentType || "application/octet-stream",
+        contentType,
         uploadedAt: nowStamp(),
         uploadedBy: "Người dùng mô phỏng",
         downloadUrl: `/shipments/${id}/documents/${docId}/download`,
         presignedUrl: null,
+        ocrStatus: "done",
+        ocrConfidence: ocrRes.confidence,
+        ocrFields: ocrRes.fields,
       };
       state.documents[id] = [doc, ...(state.documents[id] ?? [])];
-      addHistory(id, "Tải lên tài liệu", { documentId: docId, name, size: doc.size });
+      addHistory(id, "Tải lên tài liệu", { documentId: docId, name, size: doc.size, ocrConfidence: doc.ocrConfidence });
+      return doc as T;
+    }
+    if (root === "shipments" && id && action === "documents" && subId && subAction === "ocr") {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const list = state.documents[id] ?? [];
+      const doc = list.find((d) => d.id === subId);
+      if (!doc) notFound(method, path);
+      const ocrRes = mockOcr(doc.name, doc.contentType, "");
+      doc.ocrStatus = "done";
+      doc.ocrConfidence = ocrRes.confidence;
+      doc.ocrFields = ocrRes.fields;
+      state.documents[id] = list;
+      addHistory(id, "Chạy OCR tài liệu", { documentId: doc.id, confidence: doc.ocrConfidence });
       return doc as T;
     }
     if (root === "shipments" && id && action === "restore") {
@@ -469,21 +715,90 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (idx < 0) notFound(method, path);
       if (list[idx].status !== "pending") throw new MockHttpError(409, "Yêu cầu này đã được xử lý.");
       const patch = bodyOf<{ status: string; decisionNote?: string }>(body);
-      const updated: Approval = {
-        ...list[idx],
-        status: patch.status,
-        decidedBy: "Người dùng mô phỏng",
-        decidedAt: nowStamp(),
-        decisionNote: (patch.decisionNote ?? (patch.status === "withdrawn" ? "Thu hồi yêu cầu." : "")).trim(),
-      };
+      const cur = list[idx];
+      const at = nowStamp();
+      const note = (patch.decisionNote ?? (patch.status === "withdrawn" ? "Thu hồi yêu cầu." : "")).trim();
+      const role = currentDevRole();
+      let nextStatus = cur.status;
+      let approvedLevel = cur.approvedLevel ?? 0;
+      const decisions = [...(cur.decisions ?? [])];
+      const ship = state.shipments.find((s) => s.id === id);
+      const customer = ship?.customer ?? id;
+      if (patch.status === "withdrawn") {
+        nextStatus = "withdrawn";
+        decisions.push({ level: approvedLevel + 1, by: "Người dùng mô phỏng", at, status: "withdrawn", note });
+        addNotification("Yêu cầu duyệt đã thu hồi", `${customer} — ${cur.title} (thu hồi)`, "approval", "admin");
+      } else if (patch.status === "rejected") {
+        if (role !== "admin") throw new MockHttpError(403, "Chỉ Quản trị (admin) được duyệt/từ chối yêu cầu.");
+        nextStatus = "rejected";
+        decisions.push({ level: approvedLevel + 1, by: "Người dùng mô phỏng", at, status: "rejected", note });
+        addNotification("Yêu cầu duyệt bị từ chối", `${customer} — ${cur.title} (từ chối ở cấp ${approvedLevel + 1}/${cur.level})`, "approval", "all");
+      } else {
+        if (role !== "admin") throw new MockHttpError(403, "Chỉ Quản trị (admin) được duyệt/từ chối yêu cầu.");
+        approvedLevel = Math.min(cur.level, approvedLevel + 1);
+        decisions.push({ level: approvedLevel, by: "Người dùng mô phỏng", at, status: "approved", note });
+        if (approvedLevel >= cur.level) {
+          nextStatus = "approved";
+          addNotification("Yêu cầu đã được duyệt", `${customer} — ${cur.title} (đã duyệt đủ ${cur.level} cấp)`, "approval", "all");
+        } else {
+          addNotification(`Đã duyệt cấp ${approvedLevel}/${cur.level}`, `${customer} — ${cur.title} (chờ duyệt cấp ${approvedLevel + 1}/${cur.level})`, "approval", "admin");
+        }
+      }
+      const updated: Approval = { ...cur, status: nextStatus, approvedLevel, decisions, decidedBy: "Người dùng mô phỏng", decidedAt: at, decisionNote: note };
       list[idx] = updated;
       state.approvals[id] = list;
       addHistory(
         id,
         patch.status === "approved" ? "Duyệt yêu cầu" : patch.status === "rejected" ? "Từ chối yêu cầu" : "Thu hồi yêu cầu duyệt",
-        { approvalId: updated.id, status: updated.status },
+        { approvalId: updated.id, status: updated.status, approvedLevel: updated.approvedLevel, requiredLevels: updated.level },
       );
       return updated as T;
+    }
+    if (root === "rate-cards" && id) {
+      const idx = state.rateCards.findIndex((c) => c.id === id);
+      if (idx < 0) notFound(method, path);
+      const patch = bodyOf<Partial<RateCardInput>>(body);
+      state.rateCards[idx] = { ...state.rateCards[idx], ...patch };
+      return state.rateCards[idx] as T;
+    }
+    if (root === "debit-notes" && id) {
+      const idx = state.debitNotes.findIndex((n) => n.id === id);
+      if (idx < 0) notFound(method, path);
+      const patch = bodyOf<DebitNoteUpdateInput>(body);
+      const cur = state.debitNotes[idx];
+      const updated = { ...cur };
+      if (patch.code !== undefined) updated.code = patch.code.trim();
+      if (patch.vendor !== undefined) updated.vendor = patch.vendor.trim();
+      if (patch.shipment !== undefined) updated.shipment = patch.shipment.trim();
+      if (patch.submittedDate !== undefined && patch.submittedDate.trim()) updated.submittedDate = patch.submittedDate.trim();
+      if (patch.items !== undefined) {
+        const computed = computeDebitItems(patch.items);
+        updated.items = computed.items.map((it) => ({
+          feeCode: it.feeCode,
+          desc: it.desc,
+          unit: it.unit,
+          qty: it.qty,
+          contractRateM: it.contractRateM,
+          billedRateM: it.billedRateM,
+          issue: it.issue,
+          severity: it.qty * (it.billedRateM - it.contractRateM) >= 10 ? "high" : it.qty * (it.billedRateM - it.contractRateM) > 0 ? "medium" : "low",
+          diffM: Math.round(it.qty * (it.billedRateM - it.contractRateM) * 100) / 100,
+        }));
+        updated.billedAmountM = computed.billed;
+        updated.aiVerifiedAmountM = computed.verified;
+        updated.discrepancyM = computed.discrepancy;
+        updated.status = "pending_audit";
+      }
+      state.debitNotes[idx] = updated;
+      return updated as T;
+    }
+    if (root === "notifications" && id) {
+      const role = currentDevRole();
+      const notif = state.notifications.find((n) => n.id === id && (n.role === "all" || n.role === role));
+      if (!notif) notFound(method, path);
+      const patch = bodyOf<{ read: boolean }>(body);
+      notif.read = Boolean(patch.read);
+      return notif as T;
     }
     if (root === "shipments" && id && !action) {
       const idx = state.shipments.findIndex((s) => s.id === id);
@@ -526,6 +841,18 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   }
 
   if (method === "DELETE") {
+    if (root === "rate-cards" && id) {
+      const idx = state.rateCards.findIndex((c) => c.id === id);
+      if (idx < 0) notFound(method, path);
+      state.rateCards.splice(idx, 1);
+      return undefined as T;
+    }
+    if (root === "debit-notes" && id) {
+      const idx = state.debitNotes.findIndex((n) => n.id === id);
+      if (idx < 0) notFound(method, path);
+      state.debitNotes.splice(idx, 1);
+      return undefined as T;
+    }
     if (root === "shipments" && id && action === "tasks" && subId) {
       const list = state.tasks[id] ?? [];
       const idx = list.findIndex((t) => t.id === subId);
@@ -563,4 +890,22 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   }
 
   notFound(method, path);
+}
+
+
+export async function mockDownload(path: string): Promise<{ content: string; filename: string; contentType: string }> {
+  await delay(80);
+  if (path.startsWith("/contacts/export")) {
+    const header = ["id", "name", "group", "contactName", "title", "phone", "email", "zalo", "address", "tags", "notes", "relatedShipments", "updatedAt"];
+    const esc = (v: unknown) => {
+      const str = String(v ?? "");
+      return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+    };
+    const lines = [header.join(",")];
+    for (const c of state.contacts.filter((x) => !x.deletedAt)) {
+      lines.push([c.id, c.name, c.group, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, (c.tags || []).join(";"), c.notes, (c.relatedShipments || []).join(";"), c.updatedAt].map(esc).join(","));
+    }
+    return { content: "\ufeff" + lines.join("\r\n"), filename: "contacts.csv", contentType: "text/csv; charset=utf-8" };
+  }
+  return { content: `Tệp mô phỏng (mock) cho ${path}`, filename: "mock-file.txt", contentType: "text/plain" };
 }

@@ -244,6 +244,8 @@ class ShipmentApproval(Base):
     decided_by: Mapped[str] = mapped_column(String(120), default="")
     decided_at: Mapped[str] = mapped_column(String(30), default="")
     decision_note: Mapped[str] = mapped_column(Text, default="")
+    approved_level: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    decisions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
 class ShipmentDocument(Base):
@@ -258,6 +260,9 @@ class ShipmentDocument(Base):
     storage_key: Mapped[str] = mapped_column(String(400), default="")
     uploaded_at: Mapped[str] = mapped_column(String(30), default="")
     uploaded_by: Mapped[str] = mapped_column(String(120), default="")
+    ocr_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
+    ocr_confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    ocr_fields: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
 class AuditLog(Base):
@@ -271,3 +276,31 @@ class AuditLog(Base):
     entity_type: Mapped[str] = mapped_column(String(40), default="", index=True)
     entity_id: Mapped[str] = mapped_column(String(60), default="", index=True)
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default=sa_text("'{}'"))
+
+
+class RateCard(Base):
+    __tablename__ = "rate_cards"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(30), default="fcl")
+    unit: Mapped[str] = mapped_column(String(30), default="")
+    containers: Mapped[int] = mapped_column(Integer, default=1)
+    ocean_unit_price: Mapped[float] = mapped_column(Float, default=0)
+    thc_unit_price: Mapped[float] = mapped_column(Float, default=0)
+    cfs_unit_price: Mapped[float] = mapped_column(Float, default=0)
+    docs_fee: Mapped[float] = mapped_column(Float, default=0)
+    effective: Mapped[str] = mapped_column(String(40), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    time: Mapped[str] = mapped_column(String(30), default="")
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(30), default="info")
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    role: Mapped[str] = mapped_column(String(20), default="all")

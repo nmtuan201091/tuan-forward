@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -10,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, models, schemas, storage
+from . import auth, models, ocr, schemas, storage
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
@@ -127,6 +129,53 @@ def _doc_kind(filename: str, content_type: str) -> str:
     return "file"
 
 
+def _notify(db: Session, title: str, detail: str, kind: str = "info", role: str = "all") -> None:
+    db.add(
+        models.Notification(
+            id=f"ntf-{uuid.uuid4().hex[:8]}",
+            time=now_stamp(),
+            title=title[:300],
+            detail=detail,
+            kind=kind,
+            read=False,
+            role=role,
+        )
+    )
+
+
+def _split_multi(value: str | None) -> list[str]:
+    return [x.strip() for x in (value or "").replace(";", ",").split(",") if x.strip()]
+
+
+def _compute_debit_items(items: list[schemas.DebitNoteItemIn]) -> tuple[list[dict], float, float, float]:
+    out: list[dict] = []
+    billed = verified = 0.0
+    for it in items:
+        qty = float(it.qty)
+        contract = float(it.contract_rate_m)
+        billed_rate = float(it.billed_rate_m)
+        diff = round(qty * (billed_rate - contract), 2)
+        billed += qty * billed_rate
+        verified += qty * contract
+        severity = it.severity if it.severity in ("high", "medium", "low") else ("high" if diff >= 10 else "medium" if diff > 0 else "low")
+        out.append(
+            {
+                "feeCode": it.fee_code.strip(),
+                "desc": it.desc.strip(),
+                "unit": it.unit.strip() or "Cont",
+                "qty": qty,
+                "contractRateM": contract,
+                "billedRateM": billed_rate,
+                "issue": it.issue.strip(),
+                "severity": severity,
+                "diffM": diff,
+            }
+        )
+    billed = round(billed, 2)
+    verified = round(verified, 2)
+    return out, billed, verified, round(billed - verified, 2)
+
+
 def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
     return schemas.ShipmentDocumentOut(
         id=doc.id,
@@ -139,6 +188,9 @@ def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
         uploaded_by=doc.uploaded_by,
         download_url=f"/shipments/{doc.shipment_id}/documents/{doc.id}/download",
         presigned_url=storage.presigned_download_url(doc.storage_key, doc.name) if storage.is_s3() else None,
+        ocr_status=doc.ocr_status or "none",
+        ocr_confidence=doc.ocr_confidence,
+        ocr_fields=doc.ocr_fields or [],
     )
 
 
@@ -519,8 +571,11 @@ def create_approval(
         decided_by="",
         decided_at="",
         decision_note="",
+        approved_level=0,
+        decisions=[],
     )
     db.add(approval)
+    _notify(db, "Yêu cầu duyệt mới", f"{ship.customer} — {approval.title} (cần {approval.level} cấp)", "approval", "admin")
     log_audit(db, user, "Yêu cầu duyệt", "shipment", ship.id, {"approvalId": approval.id, "title": approval.title})
     db.commit()
     db.refresh(approval)
@@ -546,17 +601,50 @@ def decide_approval(
         raise HTTPException(409, "Yêu cầu này đã được xử lý.")
     if payload.status in ("approved", "rejected") and user.role != "admin":
         raise HTTPException(403, "Chỉ Quản trị (admin) được duyệt/từ chối yêu cầu.")
-    approval.decided_by = user.name
-    approval.decided_at = now_stamp()
+
+    note = payload.decision_note.strip()
+    decisions = list(approval.decisions or [])
+    ship = db.get(models.Shipment, ship_id)
+    customer = ship.customer if ship else ship_id
+    at = now_stamp()
     if payload.status == "withdrawn":
         approval.status = "withdrawn"
-        approval.decision_note = payload.decision_note.strip() or "Thu hồi yêu cầu."
+        approval.decided_by = user.name
+        approval.decided_at = at
+        approval.decision_note = note or "Thu hồi yêu cầu."
+        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "at": at, "status": "withdrawn", "note": approval.decision_note})
         action = "Thu hồi yêu cầu duyệt"
+        _notify(db, "Yêu cầu duyệt đã thu hồi", f"{customer} — {approval.title} (thu hồi bởi {user.name}).", "approval", "admin")
+    elif payload.status == "rejected":
+        approval.status = "rejected"
+        approval.decided_by = user.name
+        approval.decided_at = at
+        approval.decision_note = note
+        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "at": at, "status": "rejected", "note": note})
+        action = "Từ chối yêu cầu"
+        _notify(db, "Yêu cầu duyệt bị từ chối", f"{customer} — {approval.title} (từ chối ở cấp {(approval.approved_level or 0) + 1}/{approval.level}).", "approval", "all")
     else:
-        approval.status = payload.status
-        approval.decision_note = payload.decision_note.strip()
-        action = "Duyệt yêu cầu" if payload.status == "approved" else "Từ chối yêu cầu"
-    log_audit(db, user, action, "shipment", ship_id, {"approvalId": approval.id, "status": approval.status})
+        next_level = (approval.approved_level or 0) + 1
+        approval.approved_level = min(approval.level, next_level)
+        approval.decided_by = user.name
+        approval.decided_at = at
+        approval.decision_note = note
+        decisions.append({"level": approval.approved_level, "by": user.name, "at": at, "status": "approved", "note": note})
+        if approval.approved_level >= approval.level:
+            approval.status = "approved"
+            _notify(db, "Yêu cầu đã được duyệt", f"{customer} — {approval.title} (đã duyệt đủ {approval.level} cấp).", "approval", "all")
+        else:
+            _notify(db, f"Đã duyệt cấp {approval.approved_level}/{approval.level}", f"{customer} — {approval.title} (chờ duyệt cấp {approval.approved_level + 1}/{approval.level}).", "approval", "admin")
+        action = "Duyệt yêu cầu"
+    approval.decisions = decisions
+    log_audit(
+        db,
+        user,
+        action,
+        "shipment",
+        ship_id,
+        {"approvalId": approval.id, "status": approval.status, "approvedLevel": approval.approved_level, "requiredLevels": approval.level},
+    )
     db.commit()
     db.refresh(approval)
     return approval
@@ -594,6 +682,7 @@ async def upload_document(
     except Exception as exc:
         raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
 
+    ocr_result = ocr.run_mock_ocr(original_name, content_type, data)
     doc = models.ShipmentDocument(
         id=doc_id,
         shipment_id=ship_id,
@@ -604,10 +693,42 @@ async def upload_document(
         storage_key=storage_key,
         uploaded_at=now_stamp(),
         uploaded_by=user.name,
+        ocr_status=ocr_result["status"],
+        ocr_confidence=ocr_result["confidence"],
+        ocr_fields=ocr_result["fields"],
     )
     db.add(doc)
     ship.updated_at = today()
-    log_audit(db, user, "Tải lên tài liệu", "shipment", ship.id, {"documentId": doc_id, "name": original_name, "size": len(data)})
+    log_audit(
+        db,
+        user,
+        "Tải lên tài liệu",
+        "shipment",
+        ship.id,
+        {"documentId": doc_id, "name": original_name, "size": len(data), "ocrStatus": doc.ocr_status, "ocrConfidence": doc.ocr_confidence},
+    )
+    db.commit()
+    db.refresh(doc)
+    return _doc_out(doc)
+
+
+@app.post("/shipments/{ship_id}/documents/{doc_id}/ocr", response_model=schemas.ShipmentDocumentOut)
+def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_ship(db, ship_id)
+    doc = db.get(models.ShipmentDocument, doc_id)
+    if doc is None or doc.shipment_id != ship_id:
+        raise HTTPException(404, "Không tìm thấy tài liệu.")
+    try:
+        data = storage.load_bytes(doc.storage_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Không tìm thấy tệp lưu trữ.") from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Không đọc được tệp: {exc}") from exc
+    result = ocr.run_mock_ocr(doc.name, doc.content_type, data)
+    doc.ocr_status = result["status"]
+    doc.ocr_confidence = result["confidence"]
+    doc.ocr_fields = result["fields"]
+    log_audit(db, user, "Chạy OCR tài liệu", "shipment", ship_id, {"documentId": doc.id, "confidence": doc.ocr_confidence})
     db.commit()
     db.refresh(doc)
     return _doc_out(doc)
@@ -858,3 +979,227 @@ def run_workflow(workflow_id: str, db: Session = Depends(get_db), user=Depends(a
 @app.get("/vision-feeds", response_model=list[schemas.VisionFeedOut])
 def list_vision_feeds(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
     return db.scalars(select(models.VisionFeed).order_by(models.VisionFeed.id)).all()
+
+
+# ---------------- Feature parity: CSV danh bạ, rate card, Debit Note CRUD, thông báo ----------------
+
+
+@app.get("/contacts/export")
+def export_contacts(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    buf = io.StringIO()
+    fields = ["id", "name", "group", "contactName", "title", "phone", "email", "zalo", "address", "tags", "notes", "relatedShipments", "updatedAt"]
+    writer = csv.DictWriter(buf, fieldnames=fields)
+    writer.writeheader()
+    contacts = db.scalars(select(models.Contact).where(models.Contact.deleted_at.is_(None)).order_by(models.Contact.id)).all()
+    for c in contacts:
+        writer.writerow(
+            {
+                "id": c.id,
+                "name": c.name,
+                "group": c.group,
+                "contactName": c.contact_name,
+                "title": c.title,
+                "phone": c.phone,
+                "email": c.email,
+                "zalo": c.zalo,
+                "address": c.address,
+                "tags": ";".join(c.tags or []),
+                "notes": c.notes,
+                "relatedShipments": ";".join(c.related_shipments or []),
+                "updatedAt": c.updated_at,
+            }
+        )
+    # BOM để Excel mở đúng tiếng Việt
+    content = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="contacts.csv"'},
+    )
+
+
+@app.post("/contacts/import", response_model=schemas.ContactImportOut)
+async def import_contacts(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    raw = await file.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise HTTPException(413, "Tệp CSV vượt quá 2 MB.")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(400, "Tệp CSV phải mã hoá UTF-8.") from exc
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "name" not in reader.fieldnames:
+        raise HTTPException(400, "CSV thiếu cột bắt buộc: name.")
+
+    existing = db.scalars(select(models.Contact).where(models.Contact.deleted_at.is_(None))).all()
+    by_email = {c.email.strip().lower(): c for c in existing if c.email and c.email.strip()}
+    created = updated = skipped = 0
+    errors: list[dict] = []
+    for idx, row in enumerate(reader, start=2):
+        try:
+            name = (row.get("name") or "").strip()
+            if len(name) < 2:
+                raise ValueError("Tên phải có ít nhất 2 ký tự")
+            group = (row.get("group") or "customer").strip() or "customer"
+            if group not in schemas.CONTACT_GROUPS:
+                raise ValueError(f"Nhóm không hợp lệ: {group}")
+            email = (row.get("email") or "").strip()
+            if email and not schemas.EMAIL_RE.match(email):
+                raise ValueError("Email không hợp lệ")
+            payload = {
+                "name": name,
+                "group": group,
+                "contact_name": (row.get("contactName") or "").strip(),
+                "title": (row.get("title") or "").strip(),
+                "phone": (row.get("phone") or "").strip(),
+                "email": email,
+                "zalo": (row.get("zalo") or "").strip(),
+                "address": (row.get("address") or "").strip(),
+                "tags": _split_multi(row.get("tags")),
+                "notes": (row.get("notes") or "").strip(),
+                "related_shipments": _split_multi(row.get("relatedShipments")),
+            }
+            target = by_email.get(email.lower()) if email else None
+            if target is not None:
+                for key, value in payload.items():
+                    setattr(target, key, value)
+                target.updated_at = today()
+                updated += 1
+            else:
+                new_id = next_id(db, models.Contact, "ct-", 100)
+                contact = models.Contact(id=new_id, **payload, updated_at=today())
+                db.add(contact)
+                db.flush()
+                if email:
+                    by_email[email.lower()] = contact
+                created += 1
+        except ValueError as exc:
+            skipped += 1
+            if len(errors) < 50:
+                errors.append({"row": idx, "message": str(exc)})
+    log_audit(db, user, "Nhập CSV liên hệ", "contact", "import", {"created": created, "updated": updated, "skipped": skipped})
+    db.commit()
+    return {"created": created, "updated": updated, "skipped": skipped, "errors": errors}
+
+
+@app.get("/rate-cards", response_model=list[schemas.RateCardOut])
+def list_rate_cards(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    return db.scalars(select(models.RateCard).order_by(models.RateCard.id)).all()
+
+
+@app.post("/rate-cards", response_model=schemas.RateCardOut, status_code=201)
+def create_rate_card(payload: schemas.RateCardCreate, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    card = models.RateCard(id=f"rc-{uuid.uuid4().hex[:6]}", **payload.model_dump())
+    db.add(card)
+    log_audit(db, admin, "Thêm rate card", "rate_card", card.id, {"mode": card.mode, "kind": card.kind})
+    db.commit()
+    db.refresh(card)
+    return card
+
+
+@app.patch("/rate-cards/{card_id}", response_model=schemas.RateCardOut)
+def update_rate_card(card_id: str, payload: schemas.RateCardUpdate, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    card = get_or_404(db, models.RateCard, card_id, "rate card")
+    data = payload.model_dump(exclude_unset=True)
+    for key, value in data.items():
+        setattr(card, key, value)
+    log_audit(db, admin, "Cập nhật rate card", "rate_card", card.id, {"fields": sorted(data.keys())})
+    db.commit()
+    db.refresh(card)
+    return card
+
+
+@app.delete("/rate-cards/{card_id}", status_code=204)
+def delete_rate_card(card_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    card = get_or_404(db, models.RateCard, card_id, "rate card")
+    log_audit(db, admin, "Xoá rate card", "rate_card", card.id, {"mode": card.mode})
+    db.delete(card)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.post("/debit-notes", response_model=schemas.DebitNoteOut, status_code=201)
+def create_debit_note(payload: schemas.DebitNoteCreate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    items, billed, verified, discrepancy = _compute_debit_items(payload.items)
+    new_id = next_id(db, models.DebitNote, "DN-2026-", 900)
+    note = models.DebitNote(
+        id=new_id,
+        code=payload.code.strip(),
+        vendor=payload.vendor.strip(),
+        shipment=payload.shipment.strip(),
+        submitted_date=payload.submitted_date or today(),
+        billed_amount_m=billed,
+        ai_verified_amount_m=verified,
+        discrepancy_m=discrepancy,
+        status="pending_audit",
+        items=items,
+    )
+    db.add(note)
+    log_audit(db, user, "Thêm Debit Note", "debit_note", new_id, {"code": note.code, "discrepancyM": discrepancy})
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+@app.patch("/debit-notes/{note_id}", response_model=schemas.DebitNoteOut)
+def update_debit_note(note_id: str, payload: schemas.DebitNoteUpdate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    note = get_or_404(db, models.DebitNote, note_id, "Debit Note")
+    data = payload.model_dump(exclude_unset=True)
+    if "items" in data and payload.items is not None:
+        items, billed, verified, discrepancy = _compute_debit_items(payload.items)
+        note.items = items
+        note.billed_amount_m = billed
+        note.ai_verified_amount_m = verified
+        note.discrepancy_m = discrepancy
+        note.status = "pending_audit"  # sửa dòng tiền → cần đối soát lại
+    for key in ("code", "vendor", "shipment", "submitted_date"):
+        if key in data and data[key] is not None:
+            value = data[key].strip() if isinstance(data[key], str) else data[key]
+            setattr(note, key, value)
+    log_audit(db, user, "Cập nhật Debit Note", "debit_note", note.id, {"code": note.code, "reconciledReset": "items" in data})
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+@app.delete("/debit-notes/{note_id}", status_code=204)
+def delete_debit_note(note_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    note = get_or_404(db, models.DebitNote, note_id, "Debit Note")
+    log_audit(db, admin, "Xoá Debit Note", "debit_note", note.id, {"code": note.code})
+    db.delete(note)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.get("/notifications", response_model=list[schemas.NotificationOut])
+def list_notifications(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    return db.scalars(
+        select(models.Notification)
+        .where(or_(models.Notification.role == "all", models.Notification.role == user.role))
+        .order_by(models.Notification.time.desc(), models.Notification.id.desc())
+    ).all()
+
+
+@app.patch("/notifications/{notif_id}", response_model=schemas.NotificationOut)
+def update_notification(notif_id: str, payload: schemas.NotificationUpdate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    notif = db.get(models.Notification, notif_id)
+    if notif is None or notif.role not in ("all", user.role):
+        raise HTTPException(404, "Không tìm thấy thông báo.")
+    notif.read = payload.read
+    db.commit()
+    db.refresh(notif)
+    return notif
+
+
+@app.post("/notifications/read-all")
+def read_all_notifications(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    rows = db.scalars(
+        select(models.Notification).where(
+            or_(models.Notification.role == "all", models.Notification.role == user.role),
+            models.Notification.read.is_(False),
+        )
+    ).all()
+    for notif in rows:
+        notif.read = True
+    db.commit()
+    return {"updated": len(rows)}

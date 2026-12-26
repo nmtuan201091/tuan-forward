@@ -964,3 +964,15 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Focus trap modal (24×Tab vẫn trong, Esc đóng & trả focus) + bàn phím bảng ảo hoá (↑/↓ chọn dòng, mở hồ sơ) — E2E 51/51 PASS.
 - [x] Backend: structured log JSON + `X-Request-ID`, security headers + CSP, rate limit 429/`Retry-After`, backup/restore JSON + storage copy, ghi chú NĐ 13/2023; pytest 28 passed SQLite & PostgreSQL.
 - [ ] Còn tồn: CSV danh bạ, CRUD Debit Note/rate card, OCR, notification + duyệt 2 cấp; Firefox/Safari/Edge + screen reader.
+
+
+## 34. Feature parity nhóm nâng chất lượng (26/12/2026)
+
+- [x] Migration `ab0407f55c0a`: `rate_cards`, `notifications`, `shipment_approvals.approved_level/decisions`, `shipment_documents.ocr_*` (upgrade/check/downgrade SQLite & PostgreSQL).
+- [x] CSV danh bạ: `GET /contacts/export`, `POST /contacts/import` (upsert email, lỗi theo dòng, audit) + UI Nhập/Xuất CSV + mock.
+- [x] Debit Note CRUD (`POST/PATCH/DELETE`, tính toán, reset audit khi sửa items; xoá admin) + rate card CRUD (8 seed; ghi admin) + UI modal/bảng trên AuditPage.
+- [x] OCR mô phỏng: upload tự chạy + `POST .../ocr` chạy lại; UI hiển thị trường/độ tin cậy/nhãn cần người kiểm tra.
+- [x] Thông báo: bảng + seed + role filter + mark read/read-all + tự sinh khi sự kiện duyệt; UI chuông/panel/read-all.
+- [x] Duyệt nhiều cấp: `approved_level`/`decisions`; duyệt đủ `level` mới approved; UI tiến độ + lịch sử quyết định + nút "Duyệt cấp x/y".
+- [x] pytest **33 passed** SQLite & PostgreSQL; E2E **65/65 PASS**; mock probe OK; `qa-responsive` 54/54, `qa-contrast` 18/18.
+- [ ] Giới hạn: OCR chưa nối dịch vụ thật; CSV ≤2 MB; thông báo chưa realtime/email/push; duyệt cấp nào cũng admin; cross-browser/screen reader chưa test.

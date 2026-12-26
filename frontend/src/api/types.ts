@@ -163,6 +163,16 @@ export interface Approval {
   decidedBy: string;
   decidedAt: string;
   decisionNote: string;
+  approvedLevel: number;
+  decisions: ApprovalDecision[];
+}
+
+export interface ApprovalDecision {
+  level: number;
+  by: string;
+  at: string;
+  status: string;
+  note: string;
 }
 
 export interface ApprovalInput {
@@ -182,6 +192,15 @@ export interface ShipmentDocument {
   uploadedBy: string;
   downloadUrl: string;
   presignedUrl: string | null;
+  ocrStatus: string;
+  ocrConfidence: number | null;
+  ocrFields: OcrField[];
+}
+
+export interface OcrField {
+  label: string;
+  value: string;
+  confidence: number;
 }
 
 export interface AuditLog {
@@ -376,6 +395,59 @@ export interface VisionFeed {
   metricRight: string;
   lastAlert: string;
   zones: VisionZone[];
+}
+
+export interface ContactImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: { row: number; message: string }[];
+}
+
+export interface RateCard {
+  id: string;
+  mode: string;
+  kind: string;
+  unit: string;
+  containers: number;
+  oceanUnitPrice: number;
+  thcUnitPrice: number;
+  cfsUnitPrice: number;
+  docsFee: number;
+  effective: string;
+  note: string;
+}
+
+export type RateCardInput = Omit<RateCard, "id">;
+
+export interface DebitNoteItemInput {
+  feeCode: string;
+  desc: string;
+  unit: string;
+  qty: number;
+  contractRateM: number;
+  billedRateM: number;
+  issue: string;
+}
+
+export interface DebitNoteInput {
+  code: string;
+  vendor: string;
+  shipment: string;
+  submittedDate: string;
+  items: DebitNoteItemInput[];
+}
+
+export type DebitNoteUpdateInput = Partial<DebitNoteInput>;
+
+export interface NotificationItem {
+  id: string;
+  time: string;
+  title: string;
+  detail: string;
+  kind: string;
+  read: boolean;
+  role: string;
 }
 
 export interface Me {

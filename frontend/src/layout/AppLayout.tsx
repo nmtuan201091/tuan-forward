@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useOperations } from "../api/hooks";
-import type { Operation, UserRole } from "../api/types";
+import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications, useOperations } from "../api/hooks";
+import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
+import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
 
 const NAV: { view: ViewKey; label: string }[] = [
   { view: "dashboard", label: "Tổng quan" },
@@ -39,7 +39,37 @@ export function AppLayout() {
   const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
+
   const { user, isDev, switchDevUser, logout } = useAuth();
+  const notificationsQuery = useNotifications(user?.role);
+  const markNotification = useMarkNotificationRead();
+  const markAllNotifications = useMarkAllNotificationsRead();
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifError, setNotifError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNotifOpen(false);
+  }, [location.pathname]);
+
+  const notifications = notificationsQuery.data ?? [];
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const handleReadNotification = async (n: NotificationItem) => {
+    if (n.read) return;
+    setNotifError(null);
+    try {
+      await markNotification.mutateAsync({ id: n.id, read: true });
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : "Không đánh dấu được thông báo.");
+    }
+  };
+  const handleMarkAll = async () => {
+    setNotifError(null);
+    try {
+      await markAllNotifications.mutateAsync();
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : "Không đánh dấu được thông báo.");
+    }
+  };
   const operationsQuery = useOperations();
   const operations = operationsQuery.data ?? [];
   const selectedOperation = operations.find((o) => o.id === opsId) ?? null;
@@ -178,9 +208,68 @@ export function AppLayout() {
           <span className="badge badge-demo">Bản mô phỏng</span>
 
           <div className="topbar-right">
+            <div className="notif-wrap">
+              <button
+                type="button"
+                className="icon-btn notif-btn"
+                aria-label={`Thông báo (${unreadCount} chưa đọc)`}
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((v) => !v)}
+              >
+                <BellIcon />
+                {unreadCount > 0 && <span className="notif-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+              </button>
+              {notifOpen && (
+                <div className="notif-panel" role="dialog" aria-label="Thông báo">
+                  <div className="notif-head">
+                    <strong>Thông báo</strong>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={markAllNotifications.isPending || unreadCount === 0}
+                      onClick={() => void handleMarkAll()}
+                    >
+                      {markAllNotifications.isPending ? "Đang xử lý…" : "Đọc tất cả"}
+                    </button>
+                  </div>
+                  {notifError && (
+                    <p className="form-error" role="alert">
+                      {notifError}
+                    </p>
+                  )}
+                  {notificationsQuery.isLoading ? (
+                    <p className="empty-note">Đang tải…</p>
+                  ) : notifications.length === 0 ? (
+                    <p className="empty-note">Không có thông báo nào.</p>
+                  ) : (
+                    <ul className="notif-list">
+                      {notifications.map((n) => (
+                        <li key={n.id}>
+                          <button
+                            type="button"
+                            className={`notif-item${n.read ? "" : " is-unread"}`}
+                            onClick={() => void handleReadNotification(n)}
+                          >
+                            <span className="notif-dot" aria-hidden="true" />
+                            <span className="notif-body">
+                              <span className="notif-title">
+                                {n.title}
+                                {n.role === "admin" && <span className="badge badge-warning">Quản trị</span>}
+                              </span>
+                              <span className="notif-detail">{n.detail}</span>
+                              <span className="notif-time">{n.time}</span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn theme-btn"
               aria-label={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"}
               title={theme === "dark" ? "Giao diện: Tối" : "Giao diện: Sáng"}
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}

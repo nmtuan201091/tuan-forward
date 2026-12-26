@@ -160,10 +160,15 @@ const check = (name, ok, detail = "") => {
   const pendingApproval = await evaluate(cdp, `({ approveBtns: Array.from(document.querySelectorAll('#shipDetailCard .approval-row .btn-primary')).length })`);
   check("detail: tasks (3) + approvals (2) render", pendingApproval.approveBtns >= 1, JSON.stringify(pendingApproval));
 
-  // Admin duyệt yêu cầu đang chờ
+  // Admin duyệt yêu cầu đang chờ — yêu cầu mẫu cần 2 cấp (ap-201-2)
   await click("#shipDetailCard .approval-row .btn-primary");
-  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt yêu cầu')`, "approve banner");
-  check("detail: approval approved by admin", (await evaluate(cdp, `document.querySelector('#shipDetailCard')?.innerText || ''`)).includes("Đã duyệt"), "no approved badge");
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt cấp 1/2')`, "approve level 1 banner");
+  const afterOne = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { text: row.innerText, stillPending: row.innerText.includes('Chờ duyệt'), lvlBtn: row.querySelector('.btn-primary')?.textContent.trim() || '', decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
+  check("detail: 2-level approval — cấp 1/2 xong vẫn Chờ duyệt, nút chuyển Duyệt cấp 2/2", !!afterOne && afterOne.stillPending && afterOne.lvlBtn.includes("Duyệt cấp 2/2") && afterOne.decisions === 1, JSON.stringify(afterOne));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); row.querySelector('.btn-primary').click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt yêu cầu')`, "approve level 2 banner");
+  const afterTwo = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { approvedBadge: row.innerText.includes('Đã duyệt'), progress: row.innerText.includes('Đã duyệt 2/2'), decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
+  check("detail: approval approved after 2 levels (2/2, 2 decisions)", !!afterTwo && afterTwo.approvedBadge && afterTwo.progress && afterTwo.decisions === 2, JSON.stringify(afterTwo));
 
   // Thêm task → tick → xoá
   await setVal('#shipDetailCard input[aria-label="Tiêu đề công việc"]', "Việc E2E");
@@ -220,6 +225,11 @@ const check = (name, ok, detail = "") => {
   const docApi = await apiJson(`/shipments/SHP-261201`);
   const upDoc = (docApi.body.documents || []).find((d) => d.name === "_e2e_upload.pdf");
   check("detail: document uploaded (multipart) with metadata", !!upDoc && upDoc.kind === "pdf" && upDoc.size > 0, JSON.stringify({ upDoc: upDoc && { name: upDoc.name, kind: upDoc.kind, size: upDoc.size } }));
+  const ocrRow = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); return row ? { hasOcr: row.innerText.includes('OCR mô phỏng'), hasBtn: Array.from(row.querySelectorAll('button')).some(b => b.textContent.includes('Chạy lại OCR')) } : null; })()`);
+  check("detail: OCR simulated fields shown on uploaded doc", !!upDoc && upDoc.ocrStatus === "done" && Array.isArray(upDoc.ocrFields) && upDoc.ocrFields.length > 0 && !!ocrRow && ocrRow.hasOcr && ocrRow.hasBtn, JSON.stringify({ ocrRow, ocrStatus: upDoc && upDoc.ocrStatus }));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.includes('Chạy lại OCR')).click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã chạy lại OCR')`, "rerun OCR banner");
+  check("detail: OCR rerun works", true);
   const dlCheck = await evaluate(cdp, `(async () => { const r = await fetch(${JSON.stringify(API)} + ${JSON.stringify(upDoc ? upDoc.downloadUrl : "/shipments/x")}, { headers: { Authorization: "Bearer dev-admin" } }); const txt = await r.text(); return { status: r.status, hasContent: txt.includes("E2E upload SHP-261201"), disposition: r.headers.get("content-disposition") }; })()`);
   check("detail: document download returns bytes with attachment header", dlCheck.status === 200 && dlCheck.hasContent && (dlCheck.disposition || "").includes("attachment"), JSON.stringify(dlCheck));
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); row.querySelector('.btn-soft-danger').click(); return true; })()`);
@@ -301,6 +311,60 @@ const check = (name, ok, detail = "") => {
   check("audit: reconcile mutation", auditMsg.includes("chênh lệch"), auditMsg);
   await shot("audit-light");
 
+  // Debit Note: tạo → sửa → xoá (mô-đun quản lý đầy đủ)
+  await clickText("button", "+ Thêm Debit Note");
+  await waitFor(`!!document.querySelector('#dn-code')`, "debit note modal");
+  await setVal("#dn-code", "Debit Note E2E — Test");
+  await setVal("#dn-vendor", "Hãng tàu E2E");
+  await setVal("#dn-shipment", "SHP-261201");
+  await setVal("#dn-date", "20/12/2026");
+  await setVal('input[aria-label="Mã phí dòng 1"]', "OCF-40HC");
+  await setVal('input[aria-label="Mô tả dòng 1"]', "Ocean freight E2E");
+  await setVal('input[aria-label="Số lượng dòng 1"]', "4");
+  await setVal('input[aria-label="Giá hợp đồng dòng 1"]', "80");
+  await setVal('input[aria-label="Giá NCC ghi dòng 1"]', "90");
+  await clickText(".modal-box button", "Tạo Debit Note");
+  const dnMsg = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã tạo DN-2026') ? b.textContent : null; })()`, "debit note created");
+  await waitFor(`document.querySelectorAll('.note-card').length === 4 && (document.querySelector('#dnDetailTitle')?.textContent || '').includes('Debit Note E2E — Test')`, "debit note 4th card selected");
+  const dnDetail = await evaluate(cdp, `document.querySelector('#dnDetailTitle')?.closest('.card')?.innerText || ''`);
+  check("audit: create debit note with computed discrepancy (4×10=40 Tr)", dnMsg.includes("lệch") && dnDetail.includes("40 Tr"), JSON.stringify({ dnMsg, has40: dnDetail.includes("40 Tr") }));
+  await evaluate(cdp, `(() => { const h = document.querySelector('#dnDetailTitle').closest('.card-header'); Array.from(h.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sửa').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#dn-code')`, "debit note edit modal");
+  await setVal("#dn-code", "Debit Note E2E — Đã sửa");
+  await clickText(".modal-box button", "Lưu thay đổi");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã cập nhật DN-2026'); })()`, "debit note updated");
+  await waitFor(`(document.querySelector('#dnDetailTitle')?.textContent || '').includes('Đã sửa')`, "debit note title updated");
+  check("audit: update debit note", true);
+  await evaluate(cdp, `(() => { const h = document.querySelector('#dnDetailTitle').closest('.card-header'); Array.from(h.querySelectorAll('button')).find(b => b.textContent.trim() === 'Xoá').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('.modal-box .btn-danger')`, "debit note delete confirm");
+  await click(".modal-box .btn-danger");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá Debit Note'); })()`, "debit note deleted");
+  await waitFor(`document.querySelectorAll('.note-card').length === 3`, "debit notes back to 3");
+  check("audit: delete debit note (admin)", true);
+
+  // Rate card: thêm → sửa → xoá
+  await clickText("button", "+ Thêm rate card");
+  await waitFor(`!!document.querySelector('#rc-mode')`, "rate card modal");
+  await setVal("#rc-mode", "FCL 40HC E2E");
+  await setVal("#rc-effective", "Q1/2027");
+  await clickText(".modal-box button", "Tạo rate card");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã thêm rate card'); })()`, "rate card created");
+  await waitFor(`document.querySelectorAll('.rate-card-row').length === 9 && Array.from(document.querySelectorAll('.rate-card-row')).some(r => r.innerText.includes('FCL 40HC E2E'))`, "rate card row visible");
+  check("audit: create rate card", true);
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.rate-card-row')).find(r => r.innerText.includes('FCL 40HC E2E')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sửa').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#rc-mode')`, "rate card edit modal");
+  await setVal("#rc-mode", "FCL 40HC E2E — Sửa");
+  await clickText(".modal-box button", "Lưu thay đổi");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã cập nhật rate card'); })()`, "rate card updated");
+  await waitFor(`Array.from(document.querySelectorAll('.rate-card-row')).some(r => r.innerText.includes('FCL 40HC E2E — Sửa'))`, "rate card updated row");
+  check("audit: update rate card", true);
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.rate-card-row')).find(r => r.innerText.includes('FCL 40HC E2E — Sửa')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Xoá').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('.modal-box .btn-danger')`, "rate card delete confirm");
+  await click(".modal-box .btn-danger");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá rate card'); })()`, "rate card deleted");
+  await waitFor(`document.querySelectorAll('.rate-card-row').length === 8`, "rate cards back to 8");
+  check("audit: delete rate card (admin)", true);
+
   /* ---------------- Carriers ---------------- */
   await go("carriers");
   await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 7`, "carriers");
@@ -376,6 +440,29 @@ const check = (name, ok, detail = "") => {
   await setVal(".toolbar-search", "");
   await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 17`, "contacts back to 17 after restore test");
 
+  // CSV danh bạ: xuất + nhập
+  await clickText("button", "Xuất CSV");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xuất danh bạ'); })()`, "contacts export banner");
+  check("contacts: export CSV works", true);
+  const csvContent = "name,group,contactName,title,phone,email,zalo,address,tags,notes,relatedShipments\nCông ty E2E CSV,customer,Nguyễn CSV,Giám đốc,0909 111 222,e2e-csv@example.com,,Hà Nội,E2E;CSV,Ghi chú CSV,SHP-261201\n";
+  await evaluate(cdp, `(() => { const input = document.querySelector('input[aria-label="Tệp CSV liên hệ"]'); const file = new File([${JSON.stringify(csvContent)}], "e2e-contacts.csv", { type: "text/csv" }); const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+  const impMsg = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã nhập CSV') ? b.textContent : null; })()`, "contacts import banner");
+  check("contacts: CSV import creates contact (1 thêm)", impMsg.includes("1 thêm") && impMsg.includes("0 bỏ qua"), impMsg);
+  await setVal(".toolbar-search", "Công ty E2E CSV");
+  await waitFor(`Array.from(document.querySelectorAll('.data-table tbody tr')).some(r => r.innerText.includes('Công ty E2E CSV'))`, "imported contact visible");
+  await setVal(".toolbar-search", "");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 18`, "contacts 18 after import");
+  check("contacts: imported contact shown in list", true);
+  // dọn: xoá mềm liên hệ CSV
+  await setVal(".toolbar-search", "Công ty E2E CSV");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 1 && document.querySelector('.data-table tbody tr').innerText.includes('Công ty E2E CSV')`, "filtered CSV contact");
+  await click('.data-table tbody tr:first-child .row-actions .btn-soft-danger');
+  await waitFor(`!!document.querySelector('.modal-box .btn-danger')`, "csv contact delete confirm");
+  await click('.modal-box .btn-danger');
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá liên hệ'); })()`, "csv contact deleted");
+  await setVal(".toolbar-search", "");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 17`, "contacts back to 17 after CSV test");
+
   /* ---------------- Workflows ---------------- */
   await go("workflows");
   await waitFor(`document.querySelectorAll('.wf-card').length === 6`, "workflows");
@@ -443,12 +530,26 @@ const check = (name, ok, detail = "") => {
   /* ---------------- Dashboard dark/light + screenshot ---------------- */
   await go("dashboard");
   await waitFor(`document.querySelectorAll('.kpi-card').length === 4`, "dashboard back");
-  await click(".topbar-right .icon-btn");
+
+  // Notifications: chuông + panel + đọc tất cả
+  const notifBefore = await evaluate(cdp, `({ count: document.querySelector('.notif-count')?.textContent || '', hasBtn: !!document.querySelector('.notif-btn') })`);
+  check("notifications: bell shows unread badge", notifBefore.hasBtn && Number(notifBefore.count) >= 1, JSON.stringify(notifBefore));
+  await click(".notif-btn");
+  await waitFor(`!!document.querySelector('.notif-panel') && document.querySelectorAll('.notif-item').length >= 1`, "notif panel");
+  await clickText(".notif-head button", "Đọc tất cả");
+  await waitFor(`!document.querySelector('.notif-count') && document.querySelectorAll('.notif-item.is-unread').length === 0`, "notifications all read");
+  const notifApi = await apiJson("/notifications");
+  check("notifications: read-all marks all read (UI + API)", Array.isArray(notifApi.body) && notifApi.body.length >= 3 && notifApi.body.every((n) => n.read === true), JSON.stringify({ count: Array.isArray(notifApi.body) ? notifApi.body.length : -1 }));
+  await shot("notifications-light");
+  await click(".notif-btn");
+  await waitFor(`!document.querySelector('.notif-panel')`, "notif panel closed");
+
+  await click(".theme-btn");
   await sleep(350);
   const darkInfo = await evaluate(cdp, `({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor })`);
   check("theme: toggle to dark", darkInfo.theme === "dark" && darkInfo.bg === "rgb(15, 19, 24)", JSON.stringify(darkInfo));
   await shot("dashboard-dark");
-  await click(".topbar-right .icon-btn");
+  await click(".theme-btn");
   await sleep(300);
   await shot("dashboard-light");
 

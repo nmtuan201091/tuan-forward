@@ -7,6 +7,7 @@ import {
   useDecideApproval,
   useDeleteDocument,
   useDeleteTask,
+  useRunDocumentOcr,
   useShipmentDetail,
   useUpdateTask,
   useUploadDocument,
@@ -99,6 +100,8 @@ export function ShipmentDetailPanel({
   const decideApproval = useDecideApproval(shipmentId);
   const uploadDoc = useUploadDocument(shipmentId);
   const deleteDoc = useDeleteDocument(shipmentId);
+  const runOcr = useRunDocumentOcr(shipmentId);
+  const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>("overview");
   const [message, setMessage] = useState<string | null>(null);
@@ -241,8 +244,34 @@ export function ShipmentDetailPanel({
   };
 
   const handleDecide = async (a: Approval, status: "approved" | "rejected" | "withdrawn") => {
-    const label = status === "approved" ? "Duyệt" : status === "rejected" ? "Từ chối" : "Thu hồi";
-    await run(() => decideApproval.mutateAsync({ approvalId: a.id, status }), `Đã ${label.toLowerCase()} yêu cầu "${a.title}".`);
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await decideApproval.mutateAsync({ approvalId: a.id, status });
+      if (status === "withdrawn") setMessage(`Đã thu hồi yêu cầu "${a.title}".`);
+      else if (res.status === "approved") setMessage(`Đã duyệt yêu cầu "${a.title}" (đủ ${res.level} cấp).`);
+      else if (res.status === "rejected") setMessage(`Đã từ chối yêu cầu "${a.title}".`);
+      else setMessage(`Đã duyệt cấp ${res.approvedLevel}/${res.level} cho "${a.title}" — chờ cấp tiếp theo.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunOcr = async (doc: ShipmentDocument) => {
+    setError(null);
+    setMessage(null);
+    setOcrBusyId(doc.id);
+    try {
+      await runOcr.mutateAsync(doc.id);
+      setMessage(`Đã chạy lại OCR cho "${doc.name}".`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setOcrBusyId(null);
+    }
   };
 
   const handleUpload = async () => {
@@ -548,7 +577,8 @@ export function ShipmentDetailPanel({
                     <li key={a.id} className="approval-row">
                       <div className="approval-head">
                         <strong>{a.title}</strong>
-                        <span className="badge badge-neutral">Cấp {a.level}</span>
+                        <span className="badge badge-neutral">Cần {a.level} cấp</span>
+                        <span className="badge badge-info">Đã duyệt {a.approvedLevel}/{a.level}</span>
                         <span className={`badge ${st.cls}`}>{st.label}</span>
                       </div>
                       <div className="cell-sub">
@@ -557,12 +587,24 @@ export function ShipmentDetailPanel({
                       </div>
                       {a.note && <p className="approval-note">{a.note}</p>}
                       {a.decisionNote && <p className="approval-note">Ý kiến xử lý: {a.decisionNote}</p>}
+                      {a.decisions && a.decisions.length > 0 && (
+                        <ul className="decision-list">
+                          {a.decisions.map((dec, idx) => (
+                            <li key={idx} className="cell-sub">
+                              Cấp {dec.level}:{" "}
+                              {dec.status === "approved" ? "Đã duyệt" : dec.status === "rejected" ? "Từ chối" : "Thu hồi"} bởi {dec.by} lúc{" "}
+                              {dec.at}
+                              {dec.note ? ` — ${dec.note}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {a.status === "pending" && (
                         <div className="row-actions approval-actions">
                           {isAdmin && (
                             <>
                               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void handleDecide(a, "approved")}>
-                                Duyệt
+                                {a.level > 1 ? `Duyệt cấp ${(a.approvedLevel ?? 0) + 1}/${a.level}` : "Duyệt"}
                               </button>
                               <button type="button" className="btn btn-soft-danger btn-sm" disabled={busy} onClick={() => void handleDecide(a, "rejected")}>
                                 Từ chối
@@ -630,8 +672,32 @@ export function ShipmentDetailPanel({
                       <span className="cell-sub">
                         {formatBytes(doc.size)} · tải lên {doc.uploadedAt} bởi {doc.uploadedBy || "—"}
                       </span>
+                      {doc.ocrStatus === "done" && doc.ocrFields.length > 0 && (
+                        <div className="ocr-box">
+                          <div className="ocr-head">
+                            <span className="badge badge-info">OCR mô phỏng · {Math.round((doc.ocrConfidence ?? 0) * 100)}%</span>
+                            <span className="cell-sub">Cần người kiểm tra trước khi dùng</span>
+                          </div>
+                          <ul className="ocr-fields">
+                            {doc.ocrFields.map((f, idx) => (
+                              <li key={idx}>
+                                <span>{f.label}:</span> <strong>{f.value}</strong>{" "}
+                                <span className="cell-sub">({Math.round(f.confidence * 100)}%)</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                     <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={busy || ocrBusyId === doc.id}
+                        onClick={() => void handleRunOcr(doc)}
+                      >
+                        {ocrBusyId === doc.id ? "Đang OCR…" : "Chạy lại OCR"}
+                      </button>
                       <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleDownload(doc)}>
                         Tải xuống
                       </button>

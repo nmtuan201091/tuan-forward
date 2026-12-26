@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **28 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening & backup); SQLite vẫn **28 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (51/51)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **33 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup & parity); SQLite vẫn **33 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (65/65)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (3 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (4 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -156,6 +156,16 @@ cd backend
 | POST | `/contacts` | user | Tạo liên hệ (validate email/nhóm) |
 | PATCH | `/contacts/{id}` | user | Sửa liên hệ |
 | DELETE | `/contacts/{id}` | **admin** | **Xoá mềm** liên hệ → thùng rác |
+| GET | `/contacts/export` | user | Xuất CSV danh bạ (UTF-8 BOM, tải về `contacts.csv`) |
+| POST | `/contacts/import` | user | Nhập CSV danh bạ (multipart `file`, tối đa 2 MB, upsert theo email, trả `{created, updated, skipped, errors}`) |
+| GET/POST/PATCH/DELETE | `/rate-cards[/{id}]` | GET: user; ghi: **admin** | Rate card hợp đồng (8 mẫu seed) |
+| POST/PATCH | `/debit-notes[/{id}]` | user | Thêm/sửa Debit Note (tính lại billed/verified/discrepancy; sửa items reset `pending_audit`) |
+| DELETE | `/debit-notes/{id}` | **admin** | Xoá Debit Note |
+| GET | `/notifications` | user | Thông báo theo role (`all` + role của user) |
+| PATCH | `/notifications/{id}` | user | Đánh dấu `{read}` |
+| POST | `/notifications/read-all` | user | Đánh dấu tất cả đã đọc |
+| POST | `/shipments/{id}/documents/{docId}/ocr` | user | Chạy lại OCR mô phỏng cho tài liệu |
+| GET/POST/PATCH/DELETE | `/contacts[/:id]` | ... | (xem mục Contacts ở trên) |
 | POST | `/contacts/{id}/restore` | **admin** | Khôi phục liên hệ từ thùng rác |
 | GET | `/trash` | user | `{ shipments, contacts }` đã xoá mềm (kèm `deletedAt`) |
 | GET | `/carriers` | user | 7 nhà vận chuyển |
@@ -179,7 +189,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 28 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, migrations
+.venv/bin/python -m pytest -q     # 33 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -199,7 +209,7 @@ cd backend
 
 ## Giới hạn hiện tại / việc tiếp theo
 
-- Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log đã có (bảng + `/audit-logs` + tab Lịch sử lô); chưa tích hợp thật hãng tàu/hải quan/email/Zalo, chưa OCR, chưa notification.
+- Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log, thông báo (lưu DB, poll), OCR mô phỏng, Debit Note/rate card CRUD, CSV danh bạ, duyệt 2 cấp đã có; **OCR mới mô phỏng** (text trích regex; PDF/ảnh trả trường mẫu, cần người kiểm tra), chưa nối dịch vụ OCR thật; chưa tích hợp thật hãng tàu/hải quan/email/Zalo/push; import CSV tối đa 2 MB; duyệt nhiều cấp dùng chung quyền admin cho mọi cấp (chưa gán người duyệt riêng từng cấp).
 - OIDC xác minh JWT/JWKS + RBAC đã test bằng RSA key tự sinh; **chưa chạy Keycloak/IdP thật** trong môi trường không Docker (realm + compose profile `oidc` + hướng dẫn đã sẵn).
 - Xoá lô/liên hệ là **xoá mềm** → `GET /trash`, khôi phục bằng `POST .../restore` (admin); chưa có xoá vĩnh viễn/tự dọn thùng rác.
 - Rate limit trong bộ nhớ 1 tiến trình (multi-worker cần Redis/API gateway); backup/restore JSON mức ứng dụng (không thay `pg_dump`/PITR); NĐ 13/2023 mới ở mức tài liệu; chưa test trình duyệt khác Chromium.

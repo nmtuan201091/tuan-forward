@@ -174,6 +174,8 @@ class ShipmentApprovalOut(CamelModel):
     decided_by: str
     decided_at: str
     decision_note: str
+    approved_level: int = 0
+    decisions: list[dict[str, Any]] = []
 
 
 class ShipmentApprovalCreate(CamelModel):
@@ -198,6 +200,9 @@ class ShipmentDocumentOut(CamelModel):
     uploaded_by: str
     download_url: str
     presigned_url: str | None = None
+    ocr_status: str = "none"
+    ocr_confidence: float | None = None
+    ocr_fields: list[dict[str, Any]] = []
 
 
 class AuditLogOut(CamelModel):
@@ -550,3 +555,117 @@ class MeOut(CamelModel):
     email: str
     role: str
     mode: str
+
+
+# ---------------- Rate cards, notifications, debit note CRUD, contact import ----------------
+
+
+class RateCardOut(CamelModel):
+    id: str
+    mode: str
+    kind: str
+    unit: str
+    containers: int
+    ocean_unit_price: float
+    thc_unit_price: float
+    cfs_unit_price: float
+    docs_fee: float
+    effective: str
+    note: str
+
+
+class RateCardCreate(CamelModel):
+    mode: str = Field(min_length=1)
+    kind: str = "fcl"
+    unit: str = ""
+    containers: int = Field(default=1, ge=1, le=100)
+    ocean_unit_price: float = Field(default=0, ge=0)
+    thc_unit_price: float = Field(default=0, ge=0)
+    cfs_unit_price: float = Field(default=0, ge=0)
+    docs_fee: float = Field(default=0, ge=0)
+    effective: str = ""
+    note: str = ""
+
+
+class RateCardUpdate(CamelModel):
+    mode: str | None = Field(default=None, min_length=1)
+    kind: str | None = None
+    unit: str | None = None
+    containers: int | None = Field(default=None, ge=1, le=100)
+    ocean_unit_price: float | None = Field(default=None, ge=0)
+    thc_unit_price: float | None = Field(default=None, ge=0)
+    cfs_unit_price: float | None = Field(default=None, ge=0)
+    docs_fee: float | None = Field(default=None, ge=0)
+    effective: str | None = None
+    note: str | None = None
+
+
+class NotificationOut(CamelModel):
+    id: str
+    time: str
+    title: str
+    detail: str
+    kind: str
+    read: bool
+    role: str
+
+
+class NotificationUpdate(CamelModel):
+    read: bool
+
+
+class DebitNoteItemIn(CamelModel):
+    fee_code: str = Field(min_length=1)
+    desc: str = ""
+    unit: str = "Cont"
+    qty: float = Field(default=1, ge=0)
+    contract_rate_m: float = Field(default=0, ge=0)
+    billed_rate_m: float = Field(default=0, ge=0)
+    issue: str = ""
+    severity: str | None = None
+
+
+class DebitNoteCreate(CamelModel):
+    code: str = Field(min_length=2)
+    vendor: str = Field(min_length=1)
+    shipment: str = ""
+    submitted_date: str = ""
+    items: list[DebitNoteItemIn] = Field(min_length=1)
+
+    @field_validator("submitted_date")
+    @classmethod
+    def _check_submitted(cls, v: str) -> str:
+        v = v.strip()
+        if v and not DATE_RE.match(v):
+            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        return v
+
+
+class DebitNoteUpdate(CamelModel):
+    code: str | None = Field(default=None, min_length=2)
+    vendor: str | None = Field(default=None, min_length=1)
+    shipment: str | None = None
+    submitted_date: str | None = None
+    items: list[DebitNoteItemIn] | None = Field(default=None, min_length=1)
+
+    @field_validator("submitted_date")
+    @classmethod
+    def _check_submitted(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if v and not DATE_RE.match(v):
+            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        return v
+
+
+class ContactImportError(CamelModel):
+    row: int
+    message: str
+
+
+class ContactImportOut(CamelModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: list[ContactImportError] = []

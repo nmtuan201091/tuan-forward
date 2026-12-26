@@ -111,13 +111,13 @@ frontend/
 
 ## Kiểm thử
 
-- `npm run typecheck` / `npm run build` — PASS.
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, liên hệ CRUD, RBAC admin/staff (UI + API 403), workflow, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (51/51)**.
+- `npm run typecheck` / `npm run build` — PASS (**65/65 E2E PASS**; feature parity: CSV danh bạ, Debit Note/rate card CRUD, OCR mô phỏng, thông báo + duyệt 2 cấp).
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, liên hệ CRUD, RBAC admin/staff (UI + API 403), workflow, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (65/65)**, bổ sung: duyệt 2 cấp, OCR mô phỏng + chạy lại, Debit Note & rate card CRUD, nhập/xuất CSV danh bạ, chuông thông báo + đọc tất cả.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
 - **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): 9 route × 2 theme × 3 viewport (1440/1280/390) → **54/54 PASS**, không tràn ngang cấp trang.
 - **Contrast QA** (`node scripts/qa-contrast.cjs`): 9 route × 2 theme (light/dark) → **0 phần tử dưới AA** (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
 - **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
-- Backend pytest: xem `../backend/README.md` (**28 tests PASS** trên SQLite & PostgreSQL, gồm OIDC JWT/JWKS/RBAC, security headers/rate limit, backup/restore).
+- Backend pytest: xem `../backend/README.md` (**33 tests PASS** trên SQLite & PostgreSQL, gồm OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR, duyệt nhiều cấp).
 
 ### Chạy E2E
 
@@ -134,7 +134,7 @@ cd frontend && node scripts/e2e-check.cjs
 
 - Code-split theo route (`React.lazy` + `Suspense`) + `ErrorBoundary` root & theo route; vendor tách chunk — không còn cảnh báo >500 kB (lớn nhất vendor-react ~224 kB, vendor ~227 kB, index ~144 kB).
 - Đã kiểm responsive/contrast toàn bộ 9 route × 2 theme; **mới chạy Chromium**, chưa test Firefox/Safari/Edge thật và screen reader.
-- Còn tồn nhóm nâng chất lượng (feature parity): import/export CSV danh bạ; CRUD Debit Note + rate card; OCR chứng từ; notification + duyệt 2 cấp như bản demo.
+- Feature parity: trang **Danh bạ** có Nhập/Xuất CSV; **Kiểm soát bảng giá cước** có CRUD Debit Note + rate card (sửa/xoá rate card admin); tab Tài liệu hiển thị **OCR mô phỏng** + Chạy lại OCR (cần người kiểm tra); **Công việc & Duyệt** hỗ trợ duyệt nhiều cấp (tiến độ x/y, lịch sử quyết định); topbar có **chuông thông báo** (badge chưa đọc, panel, đọc tất cả, poll 30s). OCR/Debit Note/chưa nối dịch vụ thật; mock mode reset state khi reload.
 
 - Đã có upload tài liệu lô (mock lưu metadata; backend thật local storage/S3); chưa có sửa/xoá quote items & tờ khai hải quan trên UI (chỉ hiển thị).
 - Mock mode không thực thi RBAC duyệt (UI ẩn nút Duyệt/Từ chối với staff; backend thật chặn 403).

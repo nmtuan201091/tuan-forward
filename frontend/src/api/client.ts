@@ -1,4 +1,4 @@
-import { mockRequest } from "./mockApi";
+import { mockDownload, mockRequest } from "./mockApi";
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? "true") !== "false";
@@ -69,11 +69,14 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   if (USE_MOCK) {
     const file = form.get("file");
     if (!(file instanceof File)) throw new ApiError(400, "Thiếu tệp.");
+    const textLike = file.type.startsWith("text/") || /\.(txt|csv|md)$/i.test(file.name);
+    const text = textLike ? await file.text() : "";
     return mockRequest<T>("POST", path, {
       mockUpload: true,
       name: file.name,
       size: file.size,
       contentType: file.type || "application/octet-stream",
+      text,
     });
   }
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -98,11 +101,8 @@ export interface DownloadedFile {
 /** Tải tệp kèm Bearer token; chế độ mock trả blob mô phỏng. */
 export async function apiDownload(path: string): Promise<DownloadedFile> {
   if (USE_MOCK) {
-    return {
-      blob: new Blob([`Tệp mô phỏng (mock) cho ${path}`], { type: "text/plain" }),
-      filename: "mock-file.txt",
-      contentType: "text/plain",
-    };
+    const result = await mockDownload(path);
+    return { blob: new Blob([result.content], { type: result.contentType }), filename: result.filename, contentType: result.contentType };
   }
   const headers: Record<string, string> = {};
   const token = getAuthToken?.() ?? null;
