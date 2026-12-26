@@ -906,3 +906,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] pytest trên PostgreSQL: **7 passed** (dialect `postgresql`); SQLite giữ 7 passed.
 - [x] Backend `uvicorn` trên PostgreSQL + frontend Vite dev + E2E `frontend/scripts/e2e-check.cjs`: **ALL PASS**, health `database=postgresql`.
 - [x] `docker compose config -q` → exit 0; `docker compose up --build` bị chặn bởi môi trường (không có Docker daemon/sudo) — ghi rõ giới hạn, chưa nghiệm thu compose thật.
+
+
+## 28. Nhóm ưu tiên cao #2 — Alembic migration (26/12/2026)
+
+- [x] `backend/alembic.ini`, `alembic/env.py`, `alembic/script.py.mako`, migration `b069103d5456_initial_schema.py` (11 bảng).
+- [x] `AUTO_CREATE_TABLES` (SQLite mặc định true, PostgreSQL false) + startup báo lỗi rõ khi thiếu migration.
+- [x] `backend/entrypoint.sh` + `Dockerfile` + compose (`AUTO_CREATE_TABLES=false`) chạy `alembic upgrade head` trước uvicorn.
+- [x] `tests/test_migrations.py`: SQLite upgrade/check/downgrade/startup-fail; pytest **9 passed** SQLite & **9 passed** PostgreSQL; PG thêm `upgrade → check → downgrade base → upgrade → pytest` OK.
+- [x] Backend start qua `entrypoint.sh` trên PostgreSQL (log migration) + E2E full-stack → **ALL PASS**.

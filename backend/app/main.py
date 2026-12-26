@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import auth, models, schemas
@@ -14,7 +14,13 @@ from .seed import STAGE_DEFS, seed_if_empty
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    if settings.should_auto_create_tables:
+        Base.metadata.create_all(bind=engine)
+    elif not inspect(engine).has_table("operations"):
+        raise RuntimeError(
+            "Database chưa có schema. Hãy chạy `alembic upgrade head` trước khi khởi động API "
+            "(hoặc đặt AUTO_CREATE_TABLES=true nếu muốn tạo bảng tự động trong môi trường dev)."
+        )
     with SessionLocal() as db:
         seed_if_empty(db)
     yield

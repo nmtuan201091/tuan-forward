@@ -40,7 +40,7 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **7 passed** (dialect `postgresql`); SQLite vẫn 7 passed.
+- pytest full suite trên PostgreSQL: **9 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **9 passed**.
 - Backend + frontend E2E trên PostgreSQL: **ALL PASS**, `/health` → `{"database":"postgresql"}`, `/shipments` trả 60 lô, seed/JSON/UTF-8 không lỗi.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
@@ -62,6 +62,24 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt   # có pgserve
 
 `with_pg.py` tạo cluster PostgreSQL tạm ở `backend/.pgdata` (đã gitignore), tạo database `logiai`, set `DATABASE_URL=postgresql+psycopg://...` rồi chạy lệnh; sau khi lệnh xong sẽ dừng PostgreSQL.
 
+## Migrations (Alembic)
+
+Schema do **Alembic** quản lý (11 bảng; migration đầu `b069103d5456_initial_schema`).
+
+```bash
+cd backend
+.venv/bin/alembic upgrade head          # tạo/cập nhật schema
+.venv/bin/alembic check                 # kiểm tra DB khớp metadata ORM (không drift)
+.venv/bin/alembic downgrade base        # rollback toàn bộ (chỉ dùng dev)
+.venv/bin/alembic revision --autogenerate -m "mo ta thay doi"   # sau khi sửa models → xem lại file rồi upgrade
+```
+
+- **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
+  Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
+- **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK; pytest **9 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
+
+
 ## Biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
@@ -74,6 +92,7 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt   # có pgserve
 | `OIDC_ROLE_CLAIM` | `roles` | Claim chứa vai trò (hỗ trợ thêm `realm_access.roles` của Keycloak) |
 | `OIDC_ADMIN_ROLES` | `admin,administrator,logiai-admin,logistics-admin` | Các role được map thành `admin` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin cách nhau dấu phẩy |
+| `AUTO_CREATE_TABLES` | bỏ trống | Bỏ trống: SQLite `true`, PostgreSQL `false`. `true` = `create_all` khi startup (dev/test); `false` = bắt buộc `alembic upgrade head` |
 
 ## Auth & phân quyền
 
@@ -128,12 +147,11 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 7 test: auth, dashboard, shipments CRUD + RBAC + validate, cutoffs, contacts, claims/debit/vision, workflows
+.venv/bin/python -m pytest -q     # 9 test: auth, dashboard, shipments CRUD + RBAC + validate, cutoffs, contacts, claims/debit/vision, workflows, migrations (SQLite upgrade/check/downgrade, startup fail khi thiếu migration)
 ```
 
 ## Giới hạn hiện tại / việc tiếp theo
 
-- Chưa có Alembic migration (đang `create_all`); khi schema ổn định nên thêm Alembic.
 - Chưa phân trang phía server cho `/shipments` (trả tối đa 60 lô; frontend ảo hoá phía client) — MVP tiếp theo thêm `page/pageSize` + TanStack Query infinite.
 - Chưa lưu audit log, chưa upload file thật (S3/MinIO), chưa tích hợp hãng tàu/hải quan/email/Zalo thật.
 - OIDC đã viết đường xác minh JWT/JWKS nhưng chưa chạy với IdP thật trong môi trường này (chỉ test dev token + unit logic role map).

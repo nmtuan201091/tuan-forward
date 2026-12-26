@@ -317,6 +317,14 @@ Chi tiết từng mục kiểm tra nằm trong `QA-CHECKLIST.md` mục 3.
 - **Docker:** `docker compose config -q` → exit 0; **`docker compose up --build` không chạy được tại môi trường này** (`failed to connect to the docker API at unix:///var/run/docker.sock`, không có daemon, không sudo) → cần máy có Docker để nghiệm thu cuối; ghi rõ trong `VIEC-CON-TON.md` mục 1 và `backend/README.md`.
 - **Việc kế tiếp trong nhóm ưu tiên cao:** #2 Alembic migration → #3 phân trang server `/shipments` + infinite query → #4 tab lô hàng + upload tài liệu (local → S3/MinIO) → #5 audit log + soft-delete/thùng rác → #6 Keycloak OIDC thật.
 
+### 2.29. Nhóm ưu tiên cao #2 — Alembic migration (26/12/2026)
+
+- **Alembic:** thêm `backend/alembic.ini`, `backend/alembic/env.py` (đọc `DATABASE_URL` từ `app.config`, `compare_type=True`, `render_as_batch` cho SQLite), `backend/alembic/script.py.mako`, migration đầu **`b069103d5456_initial_schema.py`** (11 bảng: operations, risks, queue_shipments, cutoff_deadlines, shipments, contacts, carriers, claims, debit_notes, workflows, vision_feeds) — autogenerate từ models, `alembic check` sạch drift trên SQLite & PostgreSQL.
+- **`AUTO_CREATE_TABLES`:** bỏ trống → SQLite `true` (dev/test), PostgreSQL `false`; `app/main.py` lifespan chỉ gọi `create_all` khi bật, nếu PostgreSQL chưa migrate thì dừng với thông báo rõ “chạy `alembic upgrade head`”. `.env.example` bổ sung biến này.
+- **Docker/entrypoint:** thêm `backend/entrypoint.sh` chạy `alembic upgrade head` rồi `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`, set `AUTO_CREATE_TABLES=false`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho `api`.
+- **Kiểm thử:** `tests/test_migrations.py` mới (SQLite: upgrade → `alembic check` → downgrade base; startup fail rõ khi DB trống + `AUTO_CREATE_TABLES=false`) → pytest **9 passed** trên SQLite và **9 passed** trên PostgreSQL (embedded pgserver, schema từ Alembic); PostgreSQL thêm chuỗi `upgrade head → check → downgrade base → upgrade head → pytest` OK; backend start qua `entrypoint.sh` trên PostgreSQL (log “Running upgrade -> b069103d5456, initial schema”) + frontend E2E → **ALL PASS**, health `database=postgresql`.
+- **Ghi chú:** migration đầu tạo schema hiện tại; khi làm #4/#5 (tab lô hàng, upload, audit log, soft-delete…) sẽ thêm migration mới bằng `alembic revision --autogenerate`. Docker daemon vẫn không có trong môi trường này nên chưa chạy `docker compose up --build`; sẽ nghiệm thu ở máy có Docker.
+
 ## 3. Trạng thái GitHub
 
 - **Đã cấu hình & push** repo private **`https://github.com/nmtuan201091/tuan-forward`** (nhánh `main`, remote `origin`, commit đầu `bcd3987`). Thư mục local đã là git repo; `gh` CLI đăng nhập tài khoản `nmtuan201091`, cấu hình lưu trong `.gh-config/` (đã gitignore, **không commit**).

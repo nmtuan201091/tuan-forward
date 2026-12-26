@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (sau khi push MVP v0.2, commit `45a46cd`).
+Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -23,9 +23,9 @@ Cập nhật: **26/12/2026** (sau khi push MVP v0.2, commit `45a46cd`).
 
 ### 2. Alembic migration
 
-- [ ] Thêm Alembic (`alembic.ini`, `alembic/env.py`, migration đầu tiên phản ánh schema hiện tại).
-- [ ] `AUTO_CREATE_TABLES` cho dev/test; production/Docker chạy `alembic upgrade head` trước khi start API (entrypoint).
-- [ ] Test upgrade/downgrade trên SQLite + PostgreSQL; cập nhật README/HANDOFF.
+- [x] Thêm Alembic: `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/b069103d5456_initial_schema.py` (11 bảng, autogenerate từ models; `alembic check` sạch drift trên cả SQLite & PostgreSQL).
+- [x] `AUTO_CREATE_TABLES`: bỏ trống → SQLite `true` (dev/test), PostgreSQL `false`; startup kiểm tra bảng `operations` và báo lỗi rõ nếu DB chưa migrate khi tắt auto-create. Docker: `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới exec uvicorn; `Dockerfile` copy alembic + entrypoint; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false`.
+- [x] Test upgrade/downgrade trên SQLite + PostgreSQL: `pytest` có thêm `tests/test_migrations.py` (SQLite upgrade → `alembic check` → downgrade base; startup fail rõ khi `AUTO_CREATE_TABLES=false` trên DB trống) → **9 passed** cả SQLite & PostgreSQL; trên PostgreSQL chạy thêm `upgrade head → check → downgrade base → upgrade head → pytest` OK; E2E full-stack qua `entrypoint.sh` trên PostgreSQL → **ALL PASS**; README/HANDOFF/QA-CHECKLIST cập nhật.
 
 ### 3. Phân trang/lọc/sort phía server cho `/shipments`
 

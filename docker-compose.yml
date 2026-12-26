@@ -28,6 +28,8 @@ services:
       OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}
       OIDC_ADMIN_ROLES: ${OIDC_ADMIN_ROLES:-admin,administrator,logiai-admin,logistics-admin}
       CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      # Schema do alembic quản lý (entrypoint chạy `alembic upgrade head` trước khi start uvicorn)
+      AUTO_CREATE_TABLES: "false"
     ports:
       - "8000:8000"
     depends_on:
