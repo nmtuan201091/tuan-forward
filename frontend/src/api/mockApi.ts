@@ -77,7 +77,9 @@ function bodyOf<T>(body: unknown): T {
 
 export async function mockRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   await delay();
-  const clean = path.split("?")[0].replace(/\/+$/, "");
+  const [pathname, queryString = ""] = path.split("?");
+  const params = new URLSearchParams(queryString);
+  const clean = pathname.replace(/\/+$/, "");
   const seg = clean.split("/").filter(Boolean);
   const [root, id, action] = seg;
 
@@ -94,10 +96,63 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     }
     if (root === "cutoffs") return state.cutoffs as T;
     if (root === "shipments") {
-      if (!id) return state.shipments as T;
-      const ship = state.shipments.find((s) => s.id === id);
-      if (!ship) notFound(method, path);
-      return ship as T;
+      if (id) {
+        const ship = state.shipments.find((s) => s.id === id);
+        if (!ship) notFound(method, path);
+        return ship as T;
+      }
+      // Phân trang/lọc/sort giống backend (GET /shipments?page&pageSize&opsId&stage&q&sort&order)
+      const opsId = params.get("opsId") ?? "";
+      const stage = params.get("stage") ?? "";
+      const q = (params.get("q") ?? "").trim().toLowerCase();
+      const sort = params.get("sort") ?? "id";
+      const order = params.get("order") === "asc" ? "asc" : "desc";
+      const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+      const pageSize = Math.min(200, Math.max(1, Number(params.get("pageSize") ?? 30) || 30));
+      const allowed = ["id", "customer", "route", "etd", "eta", "stage", "invoiceAmount", "owner"];
+      if (!allowed.includes(sort)) throw new MockHttpError(422, "Trường sắp xếp không hợp lệ.");
+      const dateKey = (v: string) => {
+        const [d, m, y] = v.split("/");
+        return `${y ?? ""}${m ?? ""}${d ?? ""}`;
+      };
+      const list = state.shipments.filter((s) => {
+        if (opsId && s.opsId !== opsId) return false;
+        if (stage && s.stage !== stage) return false;
+        if (!q) return true;
+        return [s.id, s.customer, s.route, s.owner, s.cargo, s.bookingNo, s.invoiceNo].join(" ").toLowerCase().includes(q);
+      });
+      const keyOf = (s: Shipment): string | number => {
+        switch (sort) {
+          case "customer":
+            return s.customer.toLowerCase();
+          case "route":
+            return s.route.toLowerCase();
+          case "owner":
+            return s.owner.toLowerCase();
+          case "etd":
+            return dateKey(s.etd);
+          case "eta":
+            return dateKey(s.eta);
+          case "stage":
+            return s.stage;
+          case "invoiceAmount":
+            return s.invoiceAmount;
+          default:
+            return s.id;
+        }
+      };
+      list.sort((a, b) => {
+        const ka = keyOf(a);
+        const kb = keyOf(b);
+        if (ka < kb) return order === "asc" ? -1 : 1;
+        if (ka > kb) return order === "asc" ? 1 : -1;
+        if (sort === "id") return 0;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+      const total = list.length;
+      const pages = total ? Math.ceil(total / pageSize) : 0;
+      const items = list.slice((page - 1) * pageSize, page * pageSize);
+      return { items, total, page, pageSize, pages } as T;
     }
     if (root === "contacts") return state.contacts as T;
     if (root === "carriers") return state.carriers as T;

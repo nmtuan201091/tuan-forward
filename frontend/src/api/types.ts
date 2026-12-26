@@ -107,6 +107,15 @@ export interface Shipment {
   paidAmount: number;
 }
 
+/** Trang lô hàng trả về từ GET /shipments (phân trang/lọc/sort phía server). */
+export interface ShipmentPage {
+  items: Shipment[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+}
+
 /** Dữ liệu form tạo/sửa lô hàng (khớp ShipmentCreate/ShipmentUpdate của backend). */
 export interface ShipmentInput {
   opsId: string;

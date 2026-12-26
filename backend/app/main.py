@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, select, text
+from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import auth, models, schemas
@@ -126,27 +127,81 @@ def list_stages(_user=Depends(auth.get_current_user)):
 # ---------------- Shipments ----------------
 
 
-@app.get("/shipments", response_model=list[schemas.ShipmentOut])
+def _date_key_expr(col):
+    """dd/mm/yyyy → yyyymmdd để sort theo thời gian (dùng || tương thích SQLite + PostgreSQL)."""
+    year = cast(func.substr(col, 7, 4), String(4))
+    month = cast(func.substr(col, 4, 2), String(2))
+    day = cast(func.substr(col, 1, 2), String(2))
+    return year.op("||")(month).op("||")(day)
+
+
+SHIPMENT_SORTS = {
+    "id": models.Shipment.id,
+    "customer": func.lower(models.Shipment.customer),
+    "route": func.lower(models.Shipment.route),
+    "etd": _date_key_expr(models.Shipment.etd),
+    "eta": _date_key_expr(models.Shipment.eta),
+    "stage": models.Shipment.stage,
+    "invoiceAmount": models.Shipment.invoice_amount,
+    "owner": func.lower(models.Shipment.owner),
+}
+
+
+@app.get("/shipments", response_model=schemas.ShipmentPageOut)
 def list_shipments(
     ops_id: str | None = Query(default=None, alias="opsId"),
+    stage: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    sort: str = Query(default="id"),
+    order: Literal["asc", "desc"] = Query(default="desc"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=200, alias="pageSize"),
     db: Session = Depends(get_db),
     _user=Depends(auth.get_current_user),
 ):
-    stmt = select(models.Shipment).order_by(models.Shipment.id.desc())
+    if sort not in SHIPMENT_SORTS:
+        raise HTTPException(422, f"Trường sắp xếp không hợp lệ: {sort}. Hợp lệ: {', '.join(SHIPMENT_SORTS)}.")
+
+    stmt = select(models.Shipment)
     if ops_id:
         stmt = stmt.where(models.Shipment.ops_id == ops_id)
-    ships = db.scalars(stmt).all()
-    if q:
-        needle = q.strip().lower()
-        ships = [
-            s
-            for s in ships
-            if needle in " ".join(
-                [s.id, s.customer, s.route, s.owner, s.cargo, s.booking_no, s.invoice_no]
-            ).lower()
-        ]
-    return ships
+    if stage:
+        stmt = stmt.where(models.Shipment.stage == stage)
+    if q and q.strip():
+        needle = f"%{q.strip().lower()}%"
+        stmt = stmt.where(
+            or_(
+                *[
+                    func.lower(col).like(needle)
+                    for col in (
+                        models.Shipment.id,
+                        models.Shipment.customer,
+                        models.Shipment.route,
+                        models.Shipment.owner,
+                        models.Shipment.cargo,
+                        models.Shipment.booking_no,
+                        models.Shipment.invoice_no,
+                    )
+                ]
+            )
+        )
+
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    pages = (total + page_size - 1) // page_size if total else 0
+
+    sort_expr = SHIPMENT_SORTS[sort]
+    order_by = [sort_expr.desc() if order == "desc" else sort_expr.asc()]
+    if sort != "id":
+        order_by.append(models.Shipment.id.asc())
+    offset = (page - 1) * page_size
+    items = db.scalars(stmt.order_by(*order_by).offset(offset).limit(page_size)).all()
+    return schemas.ShipmentPageOut(
+        items=[schemas.ShipmentOut.model_validate(i) for i in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+        pages=pages,
+    )
 
 
 @app.post("/shipments", response_model=schemas.ShipmentOut, status_code=201)

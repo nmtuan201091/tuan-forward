@@ -56,7 +56,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | Route | Màn | Dữ liệu / thao tác |
 |---|---|---|
 | `/dashboard` | Tổng quan | 4 KPI, **CutoffTimeline 06:00–24:00**, bảng hàng chờ, việc cần xử lý |
-| `/shipments` | **Lô hàng & Booking** | TanStack Table (sort, lọc chặng, tìm kiếm) + **Virtual**; thêm/sửa/xoá lô (RHF + Zod); panel chi tiết + stepper 8 chặng |
+| `/shipments` | **Lô hàng & Booking** | **Phân trang/lọc/sort phía server** (`useInfiniteQuery` + `keepPreviousData`), **TanStack Table `manualSorting` + Virtual** (tự tải thêm khi cuộn gần cuối + nút “Tải thêm”); tìm kiếm debounce 250ms; thêm/sửa/xoá lô (RHF + Zod); panel chi tiết + stepper 8 chặng |
 | `/docs` | Chứng từ XNK & Tracking | Bảng cut-off theo mảng/tất cả; đánh dấu chứng từ đã/chưa cập nhật (`PATCH /cutoffs/:id`) |
 | `/vision` | POD, Container & Claims | 3 feed kiểm tra (khung zone mô phỏng) + bảng claim; đóng claim (`PATCH /claims/:id`) |
 | `/audit` | Kiểm soát cước & Debit | Chọn Debit Note, bảng đối soát items, chạy đối soát (`POST /debit-notes/:id/reconcile`) |
@@ -70,7 +70,8 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 |---|---|---|
 | GET | `/operations`, `/operations/:id` | 3 mảng vận hành (kèm `risks`) |
 | GET | `/operations/:id/{cutoffs,queue,risks}` | Dữ liệu dashboard |
-| GET/POST/PATCH/DELETE | `/shipments[/:id]` | DELETE yêu cầu admin |
+| GET | `/shipments?page&pageSize&opsId&stage&q&sort&order` | Phân trang server → `{ items, total, page, pageSize, pages }` (mặc định pageSize 30, sort id desc) |
+| POST/PATCH/DELETE | `/shipments[/:id]` | DELETE yêu cầu admin |
 | GET | `/cutoffs`; PATCH `/cutoffs/:id` | `{ docsUpdated }` |
 | GET/POST/PATCH/DELETE | `/contacts[/:id]` | DELETE yêu cầu admin |
 | GET | `/carriers`, `/vision-feeds` | |
@@ -101,9 +102,9 @@ frontend/
 ## Kiểm thử
 
 - `npm run typecheck` / `npm run build` — PASS.
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá 60 lô, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS**.
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server (30/36 → tải thêm 36/36), tìm kiếm server (VinaTech → 12 lô), sort customer asc, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (29/29)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
-- Backend pytest: xem `../backend/README.md` (7 tests PASS).
+- Backend pytest: xem `../backend/README.md` (**10 tests PASS** trên SQLite & PostgreSQL).
 
 ### Chạy E2E
 
@@ -118,7 +119,6 @@ cd frontend && node scripts/e2e-check.cjs
 
 ## Giới hạn hiện tại / việc tiếp theo
 
-- Bảng Lô hàng đang lọc/tìm/sắp xếp phía client trên 60 lô; khi dữ liệu lớn cần phân trang server (`page/pageSize`) + `useInfiniteQuery` + giữ Virtual.
 - Chưa có form cho các màn Docs/Vision/Audit/Carriers/Workflows ngoài các mutation nút bấm; chưa upload file thật (S3/MinIO).
 - Chưa có route-level code splitting (bundle ~814 kB, cảnh báo chunk > 500 kB) — thêm `React.lazy` theo route khi cần.
 - OIDC mới ở mức code + kiểm tra màn đăng nhập (chưa có IdP thật để test end-to-end); refresh token dùng automaticSilentRenew của oidc-client-ts.

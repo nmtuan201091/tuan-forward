@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./client";
 import type {
   Carrier,
@@ -13,6 +13,7 @@ import type {
   Risk,
   Shipment,
   ShipmentInput,
+  ShipmentPage,
   VisionFeed,
   Workflow,
   WorkflowRunResult,
@@ -82,10 +83,38 @@ export function useRisks(opsId: string) {
 
 /* ---------------- Shipments (Lô hàng & Booking) ---------------- */
 
-export function useShipments() {
-  return useQuery({
-    queryKey: queryKeys.shipments,
-    queryFn: ({ signal }) => apiGet<Shipment[]>("/shipments", signal),
+export interface ShipmentQueryParams {
+  opsId?: string;
+  stage?: string;
+  q?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  pageSize?: number;
+}
+
+export const SHIPMENT_PAGE_SIZE = 30;
+
+function buildShipmentQuery(params: ShipmentQueryParams, page: number): string {
+  const sp = new URLSearchParams();
+  if (params.opsId) sp.set("opsId", params.opsId);
+  if (params.stage) sp.set("stage", params.stage);
+  if (params.q) sp.set("q", params.q);
+  sp.set("sort", params.sort ?? "id");
+  sp.set("order", params.order ?? "desc");
+  sp.set("page", String(page));
+  sp.set("pageSize", String(params.pageSize ?? SHIPMENT_PAGE_SIZE));
+  return sp.toString();
+}
+
+/** GET /shipments phân trang/lọc/sort phía server; cuộn ảo gọi fetchNextPage khi gần cuối. */
+export function useShipmentsInfinite(params: ShipmentQueryParams) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.shipments, "list", params],
+    queryFn: ({ pageParam, signal }) =>
+      apiGet<ShipmentPage>(`/shipments?${buildShipmentQuery(params, pageParam)}`, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.pages ? last.page + 1 : undefined),
+    placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
 }

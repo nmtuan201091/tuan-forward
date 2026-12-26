@@ -79,11 +79,26 @@ const check = (name, ok, detail = "") => {
     rows: document.querySelectorAll('.vt-row').length,
     total: document.querySelector('.vt-body')?.style.height,
     note: document.querySelector('.toolbar-note')?.textContent,
+    footer: document.querySelector('.vt-footer .toolbar-note')?.textContent,
     nav: location.pathname
   })`);
   check("shipments: virtualized table renders", shipInfo.rows > 0 && shipInfo.rows < 20, JSON.stringify(shipInfo));
-  check("shipments: 60 lô from API, 36 lô export", (shipInfo.note || "").includes("Tổng 60 lô") && (shipInfo.note || "").includes("36 lô"), shipInfo.note);
+  check("shipments: server pagination 30/36 lô export (infinite query)", (shipInfo.note || "").includes("Tổng 36 lô") && (shipInfo.note || "").includes("trang 1/2") && (shipInfo.footer || "").includes("Hiển thị 30/36"), shipInfo.note + " | " + shipInfo.footer);
   await shot("shipments-light");
+
+  // Tải trang 2 qua infinite query (nút Tải thêm; cuộn gần cuối cũng tự gọi fetchNextPage)
+  await clickText(".vt-footer button", "Tải thêm");
+  await waitFor(`(() => { const f = document.querySelector('.vt-footer .toolbar-note')?.textContent || ''; return f.includes('Hiển thị 36/36') && f.includes('trang 2/2'); })()`, "load more page 2");
+  const afterMore = await evaluate(cdp, `({ footer: document.querySelector('.vt-footer')?.innerText, note: document.querySelector('.toolbar-note')?.textContent })`);
+  check("shipments: fetchNextPage loads page 2 (36/36, trang 2/2)", (afterMore.footer || "").includes("Đã tải hết 36 lô"), afterMore.footer);
+
+  // Tìm kiếm phía server (debounce 250ms)
+  await setVal(".toolbar-search", "VinaTech");
+  await waitFor(`(() => { const n = document.querySelector('.toolbar-note')?.textContent || ''; return /Tổng \\d+ lô/.test(n) && !n.includes('Tổng 36 lô'); })()`, "server search filter");
+  const searchInfo = await evaluate(cdp, `({ note: document.querySelector('.toolbar-note')?.textContent, rows: Array.from(document.querySelectorAll('.vt-row')).map(r => r.innerText) })`);
+  check("shipments: server search q=VinaTech filters rows", searchInfo.rows.length > 0 && searchInfo.rows.every((t) => t.includes("VinaTech")) && !(searchInfo.note || "").includes("Tổng 36 lô"), JSON.stringify({ note: searchInfo.note, rows: searchInfo.rows.length }));
+  await setVal(".toolbar-search", "");
+  await waitFor(`(() => { const n = document.querySelector('.toolbar-note')?.textContent || ''; return n.includes('Tổng 36 lô'); })()`, "clear search");
 
   // Create — first test validation (empty form)
   await clickText("button", "+ Thêm lô hàng");
@@ -247,6 +262,13 @@ const check = (name, ok, detail = "") => {
   await sleep(300);
   await click('.wf-card .switch');
   await sleep(300);
+
+  // Sắp xếp phía server qua click tiêu đề cột (TanStack Table manualSorting)
+  await go("shipments");
+  await waitFor(`document.querySelectorAll('.vt-row').length > 0`, "shipments for sort");
+  await evaluate(cdp, `(() => { const btn = Array.from(document.querySelectorAll('.vt-th .sort-btn')).find((b) => (b.getAttribute('aria-label') || '').includes('Khách hàng')); if (!btn) throw new Error('sort header missing'); btn.click(); return true; })()`);
+  await waitFor(`(() => { const first = document.querySelector('.vt-row')?.innerText || ''; return first.includes('An Cường Pro'); })()`, "sort customer asc");
+  check("shipments: server sort (customer asc) via header click", true);
 
   /* ---------------- Dashboard dark/light + screenshot ---------------- */
   await go("dashboard");

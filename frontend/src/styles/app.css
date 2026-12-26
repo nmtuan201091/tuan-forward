@@ -474,6 +474,8 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
 .sort-btn:hover, .sort-btn.is-active { text-decoration: underline; text-underline-offset: 2px; }
 .sort-ind { font-size: 9px; opacity: 0.8; }
 .vt-body { position: relative; }
+.vt-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--ops-line-soft); }
+.vt-footer .toolbar-note { margin-left: 0; }
 .vt-row { position: absolute; top: 0; left: 0; width: 100%; display: grid; align-items: center; border-bottom: 1px solid var(--ops-line-soft); cursor: pointer; background: var(--ops-panel); }
 .vt-row:hover { background: var(--ops-hover); }
 .vt-row.selected { background: var(--ops-navy-soft); }

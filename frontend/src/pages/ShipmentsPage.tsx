@@ -1,36 +1,37 @@
 import {
   getCoreRowModel,
-  getFilteredRowModel,
-  getSortedRowModel,
   flexRender,
   useReactTable,
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { useCreateShipment, useDeleteShipment, useShipments, useUpdateShipment } from "../api/hooks";
+import { useAuth } from "../auth/AuthContext";
+import { useCreateShipment, useDeleteShipment, useShipmentsInfinite, useUpdateShipment } from "../api/hooks";
 import type { Shipment, ShipmentInput } from "../api/types";
 import { ShipmentFormModal } from "../components/ShipmentFormModal";
 import { Banner, LoadingCard, Modal, PageHeader, errorText } from "../components/ui";
-import { useAuth } from "../auth/AuthContext";
 import type { AppOutletContext } from "../layout/AppLayout";
 import { formatMoneyM, formatVnd } from "../lib/format";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
 
 type FormState = { mode: "create" } | { mode: "edit"; shipment: Shipment } | null;
 
+const PAGE_SIZE = 30;
+
 export function ShipmentsPage() {
   const { opsId, operations } = useOutletContext<AppOutletContext>();
   const { user } = useAuth();
   const role = user?.role ?? "staff";
-  const shipmentsQuery = useShipments();
   const createShipment = useCreateShipment();
   const updateShipment = useUpdateShipment();
   const deleteShipment = useDeleteShipment();
 
-  const [globalFilter, setGlobalFilter] = useState("");
+  // Bộ lọc/sắp xếp phía server (debounce ô tìm kiếm 250ms)
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([{ id: "id", desc: true }]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -41,12 +42,29 @@ export function ShipmentsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const all = shipmentsQuery.data ?? [];
-  const data = useMemo(
-    () => all.filter((s) => s.opsId === opsId && (!stageFilter || s.stage === stageFilter)),
-    [all, opsId, stageFilter],
-  );
-  const selected = useMemo(() => all.find((s) => s.id === selectedId) ?? null, [all, selectedId]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(searchInput.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const sortId = sorting[0]?.id ?? "id";
+  const sortOrder: "asc" | "desc" = sorting[0]?.desc ? "desc" : "asc";
+
+  const shipmentsQuery = useShipmentsInfinite({
+    opsId,
+    stage: stageFilter || undefined,
+    q: debouncedQ || undefined,
+    sort: sortId,
+    order: sortOrder,
+    pageSize: PAGE_SIZE,
+  });
+
+  const pages = shipmentsQuery.data?.pages;
+  const rowsData = useMemo(() => (pages ?? []).flatMap((p) => p.items), [pages]);
+  const total = pages?.[0]?.total ?? 0;
+  const pagesCount = pages?.[0]?.pages ?? 0;
+  const loadedPages = pages?.length ?? 0;
+  const selected = useMemo(() => rowsData.find((s) => s.id === selectedId) ?? null, [rowsData, selectedId]);
 
   const columns: ColumnDef<Shipment>[] = [
     {
@@ -146,16 +164,14 @@ export function ShipmentsPage() {
     },
   ];
 
+  // Sort/lọc/tìm do server làm (manualSorting) — bảng chỉ vẽ dữ liệu đã tải.
   const table = useReactTable({
-    data,
+    data: rowsData,
     columns,
-    state: { sorting, globalFilter },
+    state: { sorting },
     onSortingChange: setSorting,
-    onGlobalFilterChange: setGlobalFilter,
+    manualSorting: true,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    globalFilterFn: "includesString",
   });
 
   const rows = table.getRowModel().rows;
@@ -169,6 +185,23 @@ export function ShipmentsPage() {
     estimateSize: () => 50,
     overscan: 8,
   });
+
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const lastVirtualIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isPlaceholderData } = shipmentsQuery;
+
+  // Tự tải trang kế tiếp khi cuộn gần cuối danh sách ảo hoá.
+  useEffect(() => {
+    if (
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isPlaceholderData &&
+      rows.length > 0 &&
+      lastVirtualIndex >= rows.length - 5
+    ) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isPlaceholderData, rows.length, lastVirtualIndex, fetchNextPage]);
 
   const openCreate = () => {
     setFormError(null);
@@ -208,7 +241,7 @@ export function ShipmentsPage() {
   };
 
   if (shipmentsQuery.isLoading) return <LoadingCard text="Đang tải danh sách lô hàng…" />;
-  if (shipmentsQuery.error) {
+  if (shipmentsQuery.isError && rowsData.length === 0) {
     return (
       <div className="page">
         <Banner kind="error">{errorText(shipmentsQuery.error)}</Banner>
@@ -220,12 +253,13 @@ export function ShipmentsPage() {
   }
 
   const pending = createShipment.isPending || updateShipment.isPending;
+  const remaining = Math.max(0, total - rows.length);
 
   return (
     <div className="page">
       <PageHeader
         title="Lô hàng & Booking"
-        subtitle="Danh sách lô theo mảng vận hành đang chọn — bảng ảo hoá (TanStack Table + Virtual), sửa/tạo/xoá lô bằng form có kiểm tra dữ liệu."
+        subtitle="Danh sách lô theo mảng vận hành đang chọn — phân trang/lọc/sắp xếp phía server (TanStack Query infinite), bảng ảo hoá (TanStack Table + Virtual), sửa/tạo/xoá bằng form có kiểm tra dữ liệu."
         actions={
           <button type="button" className="btn btn-primary" onClick={openCreate}>
             + Thêm lô hàng
@@ -240,20 +274,20 @@ export function ShipmentsPage() {
           <h2 className="card-title" id="shipTableTitle">
             Danh sách lô hàng{" "}
             <span className="badge badge-neutral">
-              {rows.length}/{data.length}
+              {rows.length}/{total}
             </span>
           </h2>
-          <span className="cell-sub">Hiển thị ảo hoá — cuộn dọc trong khung</span>
+          <span className="cell-sub">Bảng ảo hoá — cuộn dọc trong khung để tải thêm</span>
         </header>
 
         <div className="toolbar">
           <input
             type="search"
             className="input toolbar-search"
-            placeholder="Tìm mã lô, khách hàng, tuyến, phụ trách…"
+            placeholder="Tìm mã lô, khách hàng, tuyến, phụ trách, booking, hoá đơn…"
             aria-label="Tìm lô hàng"
-            value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
           <select
             className="input"
@@ -269,7 +303,8 @@ export function ShipmentsPage() {
             ))}
           </select>
           <span className="toolbar-note">
-            Tổng {all.length} lô · mảng này {all.filter((s) => s.opsId === opsId).length} lô
+            Tổng {total} lô · trang {loadedPages}/{pagesCount || 1}
+            {shipmentsQuery.isFetching && !isFetchingNextPage ? " · đang tải…" : ""}
           </span>
         </div>
 
@@ -298,7 +333,7 @@ export function ShipmentsPage() {
             </div>
 
             <div className="vt-body" style={{ height: rowVirtualizer.getTotalSize() }}>
-              {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              {virtualItems.map((virtualRow) => {
                 const row = rows[virtualRow.index];
                 if (!row) return null;
                 return (
@@ -323,6 +358,25 @@ export function ShipmentsPage() {
               })}
             </div>
           </div>
+        </div>
+
+        <div className="vt-footer">
+          <span className="toolbar-note">
+            Hiển thị {rows.length}/{total} lô · trang {loadedPages}/{pagesCount || 1}
+            {isFetchingNextPage ? " · đang tải thêm…" : ""}
+          </span>
+          {hasNextPage ? (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              Tải thêm {remaining > PAGE_SIZE ? PAGE_SIZE : remaining} lô
+            </button>
+          ) : rows.length > 0 ? (
+            <span className="cell-sub">Đã tải hết {total} lô</span>
+          ) : null}
         </div>
         {rows.length === 0 && <p className="empty-note">Không có lô phù hợp bộ lọc hiện tại.</p>}
       </section>
@@ -421,8 +475,9 @@ export function ShipmentsPage() {
       </Modal>
 
       <p className="page-footnote">
-        Dữ liệu lấy từ <code>GET /shipments</code>; tạo/sửa/xoá qua <code>POST/PATCH/DELETE /shipments</code> (TanStack
-        Query mutation + invalidate). Xoá yêu cầu vai trò Quản trị.
+        Dữ liệu lấy từ <code>GET /shipments?opsId&amp;stage&amp;q&amp;sort&amp;order&amp;page&amp;pageSize</code> (phân trang
+        server); tạo/sửa/xoá qua <code>POST/PATCH/DELETE /shipments</code> (TanStack Query mutation + invalidate). Xoá yêu cầu
+        vai trò Quản trị.
       </p>
     </div>
   );

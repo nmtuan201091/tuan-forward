@@ -38,8 +38,10 @@ def test_operations_and_dashboard_data(client, admin):
 def test_shipments_list_and_crud_with_rbac(client, admin, staff):
     r = client.get("/shipments", headers=staff)
     assert r.status_code == 200
-    ships = r.json()
-    assert len(ships) == 60
+    page = r.json()
+    assert page["total"] == 60 and page["page"] == 1 and page["pageSize"] == 30 and page["pages"] == 2
+    ships = page["items"]
+    assert len(ships) == 30
     assert {"id", "customer", "stage", "invoiceAmount", "bookingNo", "opsId"} <= set(ships[0].keys())
 
     payload = {
@@ -97,6 +99,65 @@ def test_shipments_list_and_crud_with_rbac(client, admin, staff):
     assert client.delete(f"/shipments/{new_ship['id']}", headers=staff).status_code == 403
     assert client.delete(f"/shipments/{new_ship['id']}", headers=admin).status_code == 204
     assert client.get(f"/shipments/{new_ship['id']}", headers=staff).status_code == 404
+
+
+def test_shipments_pagination_filter_sort(client, staff):
+    def get(**params):
+        return client.get("/shipments", params=params, headers=staff)
+
+    # Mặc định: id desc, page 1, pageSize 30, tổng 60 lô
+    d1 = get().json()
+    assert d1["page"] == 1 and d1["pageSize"] == 30 and d1["pages"] == 2 and d1["total"] == 60
+    assert [s["id"] for s in d1["items"]] == sorted([s["id"] for s in d1["items"]], reverse=True)
+
+    # Phân trang: page 2 không trùng page 1, gộp đủ 60
+    d2 = get(page=2, pageSize=30).json()
+    assert d2["page"] == 2 and len(d2["items"]) == 30
+    ids1 = {s["id"] for s in d1["items"]}
+    ids2 = {s["id"] for s in d2["items"]}
+    assert ids1.isdisjoint(ids2) and len(ids1 | ids2) == 60
+
+    # Page vượt quá cuối → items rỗng, vẫn giữ total/pages
+    d5 = get(page=5, pageSize=30).json()
+    assert d5["items"] == [] and d5["total"] == 60 and d5["pages"] == 2
+
+    # Lọc theo mảng + pageSize tối đa
+    de = get(opsId="ops-export", pageSize=200).json()
+    assert de["total"] == 36 and len(de["items"]) == 36 and de["pages"] == 1
+    assert all(s["opsId"] == "ops-export" for s in de["items"])
+
+    # Lọc theo chặng
+    dt = get(stage="transit", pageSize=200).json()
+    assert dt["total"] > 0 and all(s["stage"] == "transit" for s in dt["items"])
+
+    # Tìm kiếm q (ASCII để tương thích cả SQLite)
+    dq = get(q="vinatech", pageSize=200).json()
+    assert dq["total"] > 0 and all("vinatech" in s["customer"].lower() for s in dq["items"])
+
+    # Sắp xếp theo số tiền hoá đơn (desc & asc)
+    amounts_desc = [s["invoiceAmount"] for s in get(sort="invoiceAmount", order="desc", pageSize=200).json()["items"]]
+    assert amounts_desc == sorted(amounts_desc, reverse=True)
+    amounts_asc = [s["invoiceAmount"] for s in get(sort="invoiceAmount", order="asc", pageSize=200).json()["items"]]
+    assert amounts_asc == sorted(amounts_asc)
+
+    # Sắp xếp theo khách hàng (không phân biệt hoa/thường)
+    customers = [s["customer"].lower() for s in get(sort="customer", order="asc", pageSize=200).json()["items"]]
+    assert customers == sorted(customers)
+
+    # Sắp xếp ETD dd/mm/yyyy theo thứ tự thời gian (không phải alphabet)
+    etds = [s["etd"] for s in get(sort="etd", order="asc", pageSize=200).json()["items"]]
+
+    def date_key(v: str):
+        dd, mm, yyyy = v.split("/")
+        return (yyyy, mm, dd)
+
+    assert [date_key(e) for e in etds] == sorted(date_key(e) for e in etds)
+
+    # Tham số không hợp lệ → 422
+    assert get(sort="khong-co").status_code == 422
+    assert get(order="ngang").status_code == 422
+    assert get(page=0).status_code == 422
+    assert get(pageSize=500).status_code == 422
 
 
 def test_cutoffs_patch(client, admin, staff):

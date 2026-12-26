@@ -121,6 +121,14 @@ class ShipmentOut(CamelModel):
     paid_amount: float
 
 
+class ShipmentPageOut(CamelModel):
+    items: list[ShipmentOut]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+
+
 class ShipmentBase(CamelModel):
     ops_id: str = Field(min_length=1)
     customer: str = Field(min_length=2)

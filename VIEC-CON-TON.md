@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic).
+Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -29,9 +29,10 @@ Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic).
 
 ### 3. Phân trang/lọc/sort phía server cho `/shipments`
 
-- [ ] API `GET /shipments?page&pageSize&opsId&stage&q&sort&order` trả `{ items, total, page, pageSize, pages }`.
-- [ ] Frontend dùng `useInfiniteQuery` + giữ TanStack Virtual (tải thêm khi cuộn gần cuối).
-- [ ] Mock API cập nhật phân trang/tìm/lọc/sort giống backend; cập nhật E2E + pytest.
+- [x] API `GET /shipments?page&pageSize&opsId&stage&q&sort&order` trả `{ items, total, page, pageSize, pages }` — mặc định `page=1, pageSize=30, sort=id, order=desc`; `sort` allowlist 8 trường (`id, customer, route, etd, eta, stage, invoiceAmount, owner`); `etd/eta` sort theo thời gian thật (dd/mm/yyyy → yyyymmdd); `q` tìm trên id/khách/tuyến/owner/cargo/booking/invoice; tham số sai → 422; page vượt cuối trả `items=[]` kèm `total/pages`.
+- [x] Frontend `ShipmentsPage` dùng `useInfiniteQuery` + `placeholderData: keepPreviousData` + giữ **TanStack Virtual**; tự `fetchNextPage()` khi cuộn gần cuối + nút “Tải thêm”; debounce tìm kiếm 250ms; click tiêu đề cột → `manualSorting` gửi sort/order lên server; hiển thị “Tổng X lô · trang n/p” + “Hiển thị k/total lô”.
+- [x] Mock API cập nhật phân trang/lọc/sort giống backend (cùng response shape); E2E `frontend/scripts/e2e-check.cjs` thêm check 30/36 → tải trang 2 36/36, tìm kiếm server `q=VinaTech` → 12 lô, sort `customer asc`; backend thêm `test_shipments_pagination_filter_sort`.
+- [x] Kiểm thử: pytest **10 passed** trên SQLite & PostgreSQL (embedded, schema Alembic); E2E full-stack trên PostgreSQL qua `entrypoint.sh` → **29/29 PASS**, 0 lỗi console; chế độ mock (`vite preview`) kiểm tra pagination/search OK (30/36 → 36/36, q=VinaTech → 12 lô).
 
 ### 4. Hoàn thiện màn Lô hàng (các tab như demo) + upload tài liệu
 

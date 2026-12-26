@@ -915,3 +915,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] `backend/entrypoint.sh` + `Dockerfile` + compose (`AUTO_CREATE_TABLES=false`) chạy `alembic upgrade head` trước uvicorn.
 - [x] `tests/test_migrations.py`: SQLite upgrade/check/downgrade/startup-fail; pytest **9 passed** SQLite & **9 passed** PostgreSQL; PG thêm `upgrade → check → downgrade base → upgrade → pytest` OK.
 - [x] Backend start qua `entrypoint.sh` trên PostgreSQL (log migration) + E2E full-stack → **ALL PASS**.
+
+
+## 29. Nhóm ưu tiên cao #3 — Phân trang/lọc/sort server `/shipments` (26/12/2026)
+
+- [x] Backend `GET /shipments` → `{ items, total, page, pageSize, pages }`; `page/pageSize/opsId/stage/q/sort/order`; sort allowlist 8 trường; `etd/eta` theo thời gian thật; sai → 422.
+- [x] Frontend `useShipmentsInfinite` (TanStack `useInfiniteQuery` + `keepPreviousData`) + TanStack Table `manualSorting` + TanStack Virtual; tự fetchNextPage khi cuộn gần cuối + nút “Tải thêm”; debounce tìm kiếm; sort header → server.
+- [x] Mock API mô phỏng phân trang/lọc/sort/response shape giống backend.
+- [x] pytest thêm `test_shipments_pagination_filter_sort` → **10 passed** SQLite & PostgreSQL.
+- [x] E2E full-stack PostgreSQL qua entrypoint → **29/29 PASS** (30/36 → 36/36, q=VinaTech → 12 lô, sort customer asc); mock mode kiểm tra riêng OK.

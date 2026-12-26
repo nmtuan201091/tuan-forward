@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **9 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **9 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS**, `/health` → `{"database":"postgresql"}`, `/shipments` trả 60 lô, seed/JSON/UTF-8 không lỗi.
+- pytest full suite trên PostgreSQL: **10 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **10 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS**, `/health` → `{"database":"postgresql"}`, seed/JSON/UTF-8 không lỗi (gồm phân trang server 30/36 → tải trang 2).
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK; pytest **9 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK; pytest **10 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
 
 
 ## Biến môi trường
@@ -115,7 +115,7 @@ cd backend
 | GET | `/operations/{id}/queue` | user | Hàng chờ xử lý |
 | GET | `/operations/{id}/risks` | user | Cảnh báo |
 | GET | `/stages` | user | 8 chặng lô hàng |
-| GET | `/shipments?opsId=&q=` | user | 60 lô seed (lọc theo mảng/từ khoá) |
+| GET | `/shipments?page=&pageSize=&opsId=&stage=&q=&sort=&order=` | user | **Phân trang server** → `{ items, total, page, pageSize, pages }`; mặc định `page=1, pageSize=30, sort=id, order=desc`; `sort` ∈ `id, customer, route, etd, eta, stage, invoiceAmount, owner`; `order` ∈ `asc, desc`; `q` tìm id/khách/tuyến/owner/cargo/booking/invoice; sai → 422 |
 | POST | `/shipments` | user | Tạo lô (validate ngày, chặng, số ≥ 0…) |
 | GET | `/shipments/{id}` | user | Chi tiết lô |
 | PATCH | `/shipments/{id}` | user | Sửa lô |
@@ -147,12 +147,11 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 9 test: auth, dashboard, shipments CRUD + RBAC + validate, cutoffs, contacts, claims/debit/vision, workflows, migrations (SQLite upgrade/check/downgrade, startup fail khi thiếu migration)
+.venv/bin/python -m pytest -q     # 10 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, cutoffs, contacts, claims/debit/vision, workflows, migrations (SQLite upgrade/check/downgrade, startup fail khi thiếu migration)
 ```
 
 ## Giới hạn hiện tại / việc tiếp theo
 
-- Chưa phân trang phía server cho `/shipments` (trả tối đa 60 lô; frontend ảo hoá phía client) — MVP tiếp theo thêm `page/pageSize` + TanStack Query infinite.
 - Chưa lưu audit log, chưa upload file thật (S3/MinIO), chưa tích hợp hãng tàu/hải quan/email/Zalo thật.
 - OIDC đã viết đường xác minh JWT/JWKS nhưng chưa chạy với IdP thật trong môi trường này (chỉ test dev token + unit logic role map).
 - Xoá là xoá cứng (chưa soft-delete/thùng rác).
