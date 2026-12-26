@@ -113,14 +113,14 @@ cd backend
 | `RATE_LIMIT_PER_MINUTE` | `300` | Rate limit request/phút theo IP (cửa sổ 60s, trong bộ nhớ) |
 | `RATE_LIMIT_UPLOAD_PER_MINUTE` | `30` | Rate limit riêng cho upload tài liệu/phút/IP |
 | `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | Rate limit riêng cho `POST /auth/login` (chống dò mật khẩu) |
-| `DEV_ADMIN_PASSWORD` / `DEV_STAFF_PASSWORD` | `admin` / `staff` | Mật khẩu tài khoản demo chế độ dev (dùng cho `/login` + `POST /auth/login`) |
+| `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` | `123456` / `123456` | Mật khẩu tài khoản demo chế độ dev: `admin` (Quản trị) & `user` (Nhân viên, alias `staff`) |
 
 ## Auth & phân quyền
 
 - **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
-- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo `admin`/`admin`, `staff`/`staff` (hoặc email công ty `quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`; audit log ghi `Đăng nhập`.
+- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo **`admin`/`123456`** (Quản trị) và **`user`/`123456`** (Nhân viên; alias `staff`, không phân biệt hoa/thường), hoặc email demo `admin@tunforwarder.dev` / `user@tunforwarder.dev` (`quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_USER_PASSWORD`; audit log ghi `Đăng nhập`.
 - **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`. `POST /auth/login` trả 400 (chỉ dùng SSO).
-- **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-tunforwarder.json` (client `tunforwarder-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `tunforwarder-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
+- **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-tunforwarder.json` (client `tunforwarder-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`123456` & `user`/`123456`, mapper claim `roles` + audience `tunforwarder-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
 - **Kiểm chứng OIDC không cần IdP:** `tests/test_oidc.py` (8 test: sinh RSA key, giả lập JWKS/discovery; chữ ký, hết hạn, issuer, audience, map role từ `roles` & `realm_access.roles`, `GET /me` → `mode: oidc`, thiếu/sai token 401, staff 403 ở endpoint admin). **Chưa chạy Keycloak thật** trong môi trường này (không Docker daemon) — cần máy có Docker để nghiệm thu cuối.
 - **RBAC:**
   - `staff`: xem tất cả; tạo/sửa lô hàng, liên hệ; cập nhật cut-off, claim; đối soát Debit Note; chạy thử workflow.

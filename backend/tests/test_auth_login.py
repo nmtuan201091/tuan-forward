@@ -2,8 +2,9 @@ from app import middleware
 from app.config import settings
 
 
-def test_login_dev_admin_staff_and_email(client):
-    r = client.post("/auth/login", json={"username": "admin", "password": "admin"})
+def test_login_dev_admin_user_and_aliases(client):
+    # admin / 123456
+    r = client.post("/auth/login", json={"username": "admin", "password": "123456"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["token"] == "dev-admin" and body["user"]["role"] == "admin" and body["user"]["mode"] == "dev"
@@ -11,24 +12,31 @@ def test_login_dev_admin_staff_and_email(client):
     me = client.get("/me", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.status_code == 200 and me.json()["role"] == "admin"
 
-    s = client.post("/auth/login", json={"username": "staff", "password": "staff"})
+    # user / 123456 (không phân biệt hoa/thường)
+    s = client.post("/auth/login", json={"username": "user", "password": "123456"})
     assert s.status_code == 200
     sm = s.json()
     assert sm["token"] == "dev-staff" and sm["user"]["role"] == "staff" and sm["user"]["name"] == "Nguyễn Thu Hà"
     assert sm["user"]["email"] == "ha.nguyen@tunforwarder.dev"
-
-    e = client.post("/auth/login", json={"username": "ha.nguyen@tunforwarder.dev", "password": "staff"})
-    assert e.status_code == 200 and e.json()["token"] == "dev-staff"
-    e2 = client.post("/auth/login", json={"username": "QUAN.TRAN@tunforwarder.dev", "password": "admin"})
-    assert e2.status_code == 200 and e2.json()["token"] == "dev-admin"
+    assert client.post("/auth/login", json={"username": "User", "password": "123456"}).json()["token"] == "dev-staff"
+    assert client.post("/auth/login", json={"username": "Admin", "password": "123456"}).json()["token"] == "dev-admin"
+    # alias staff & email demo
+    assert client.post("/auth/login", json={"username": "staff", "password": "123456"}).json()["token"] == "dev-staff"
+    assert client.post("/auth/login", json={"username": "admin@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-admin"
+    assert client.post("/auth/login", json={"username": "user@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-staff"
+    assert client.post("/auth/login", json={"username": "quan.tran@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-admin"
+    assert client.post("/auth/login", json={"username": "ha.nguyen@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-staff"
 
 
 def test_login_dev_invalid_credentials_and_audit(client, admin):
+    # mật khẩu cũ admin/admin, staff/staff, user/user không còn dùng được
+    assert client.post("/auth/login", json={"username": "admin", "password": "admin"}).status_code == 401
+    assert client.post("/auth/login", json={"username": "staff", "password": "staff"}).status_code == 401
+    assert client.post("/auth/login", json={"username": "user", "password": "user"}).status_code == 401
     bad = client.post("/auth/login", json={"username": "admin", "password": "sai-mat-khau"})
     assert bad.status_code == 401 and "Sai tài khoản hoặc mật khẩu" in bad.json()["detail"]
-    assert client.post("/auth/login", json={"username": "khong-co", "password": "admin"}).status_code == 401
-    assert client.post("/auth/login", json={"username": "admin", "password": "staff"}).status_code == 401
-    assert client.post("/auth/login", json={"username": "staff", "password": "admin"}).status_code == 401
+    assert client.post("/auth/login", json={"username": "khong-co", "password": "123456"}).status_code == 401
+    assert client.post("/auth/login", json={"username": "user", "password": "sai-mat-khau"}).status_code == 401
     assert client.post("/auth/login", json={"username": "", "password": ""}).status_code == 422
     assert client.post("/auth/login", json={"username": "admin"}).status_code == 422
 
@@ -38,7 +46,7 @@ def test_login_dev_invalid_credentials_and_audit(client, admin):
 
 def test_login_rejected_in_oidc_mode(client, monkeypatch):
     monkeypatch.setattr(settings, "auth_mode", "oidc")
-    r = client.post("/auth/login", json={"username": "admin", "password": "admin"})
+    r = client.post("/auth/login", json={"username": "admin", "password": "123456"})
     assert r.status_code == 400 and "SSO" in r.json()["detail"]
 
 

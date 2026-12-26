@@ -948,7 +948,7 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 
 ## 32. Nhóm ưu tiên cao #6 — Keycloak OIDC (26/12/2026)
 
-- [x] `deploy/keycloak/realm-tunforwarder.json`: realm `tunforwarder`, client `tunforwarder-web` (PKCE S256), roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `tunforwarder-web`, post-logout redirect.
+- [x] `deploy/keycloak/realm-tunforwarder.json`: realm `tunforwarder`, client `tunforwarder-web` (PKCE S256), roles `admin`/`staff`, user `admin`/`123456` & `user`/`123456`, mapper claim `roles` + audience `tunforwarder-web`, post-logout redirect.
 - [x] `docker-compose.yml`: service `keycloak` profile `oidc` (port 8081, `start-dev --import-realm`); `docker compose --profile oidc config -q` hợp lệ.
 - [x] `deploy/keycloak/README.md`: lệnh chạy, biến `AUTH_MODE=oidc`, `OIDC_*`, `VITE_OIDC_*`, user mẫu, lưu ý `OIDC_ISSUER` vs `OIDC_JWKS_URL`.
 - [x] `backend/tests/test_oidc.py` (8 test) — RSA key tự sinh, JWKS/discovery giả lập: chữ ký, hết hạn, issuer, audience, role `roles`/`realm_access.roles`, `/me`, 401, staff 403 ở endpoint admin → pytest **25 passed** SQLite & PostgreSQL.
@@ -980,9 +980,18 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 
 ## 35. Trang đăng nhập /login (26/12/2026)
 
-- [x] `POST /auth/login` (dev): admin/staff hoặc email + mật khẩu demo; 401 sai mật khẩu; 400 khi OIDC; audit `Đăng nhập`; rate limit login 10/phút/IP; env `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`/`RATE_LIMIT_LOGIN_PER_MINUTE`.
+- [x] `POST /auth/login` (dev): admin/staff hoặc email + mật khẩu demo; 401 sai mật khẩu; 400 khi OIDC; audit `Đăng nhập`; rate limit login 10/phút/IP; env `DEV_ADMIN_PASSWORD`/`DEV_USER_PASSWORD`/`RATE_LIMIT_LOGIN_PER_MINUTE`.
 - [x] `RequireAuth` chưa đăng nhập → `/login`; `/login` form đầy đủ (hiện/ẩn mật khẩu, ghi nhớ đăng nhập, tài khoản demo điền nhanh, lỗi 401, đã đăng nhập thì chuyển về đích); OIDC mode ẩn form + nút SSO Keycloak.
 - [x] Đăng xuất (dev & OIDC) quay về `/login`; sidebar dev hiển thị tên/role/email + select đổi vai trò demo.
 - [x] Mock API `POST /auth/login`; mock mode login/logout OK; OIDC login page (Vite dev với `VITE_OIDC_AUTHORITY`) hiển thị SSO đúng.
 - [x] pytest **37 passed** SQLite & PostgreSQL; E2E **73/73 PASS**; `qa-responsive` **60/60**; `qa-contrast` **20/20**; `typecheck` + `build` PASS.
 - [ ] Giới hạn: dev password demo tĩnh, chưa đăng ký/quên mật khẩu/refresh token dev; chưa chạy Keycloak thật.
+
+
+## 36. Tài khoản test quyền admin & user — mật khẩu 123456 (26/12/2026)
+
+- [x] Dev login: **`admin` / `123456`** (Quản trị) và **`user` / `123456`** (Nhân viên; alias `staff`), không phân biệt hoa/thường; email demo `admin@tunforwarder.dev`, `user@tunforwarder.dev`, `quan.tran@tunforwarder.dev`, `ha.nguyen@tunforwarder.dev`; mật khẩu cũ bị 401.
+- [x] Env `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` (mặc định `123456`); bỏ `DEV_STAFF_PASSWORD`.
+- [x] Keycloak realm: user `admin`/`123456` (admin) & `user`/`123456` (staff); trang `/login` có 2 nút điền nhanh admin & user; mock API đồng bộ.
+- [x] pytest **37 passed** SQLite & PostgreSQL; E2E **73/73 PASS** (admin/123456 login, user/123456 login; ẩn nút quản trị với user); typecheck + build PASS; ảnh `docs/screenshots/login-light.png` cập nhật.
+- [x] Cách test quyền: admin thấy nút Xoá/Duyệt/Sửa rate card/Khôi phục; user bị ẩn các nút này và gọi API admin trực tiếp → 403.

@@ -77,7 +77,7 @@ services:
       - miniodata:/data
 
   # Keycloak OIDC (tùy chọn): docker compose --profile oidc up --build
-  # Xem deploy/keycloak/README.md — realm tunforwarder, client tunforwarder-web (PKCE), user admin/admin & staff/staff
+  # Xem deploy/keycloak/README.md — realm tunforwarder, client tunforwarder-web (PKCE), user admin/123456 & user/123456
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     profiles: ["oidc"]

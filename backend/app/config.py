@@ -28,9 +28,9 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 300
     rate_limit_upload_per_minute: int = 30
     rate_limit_login_per_minute: int = 10
-    # Mật khẩu tài khoản demo cho chế độ dev (AUTH_MODE=dev) — đổi khi chạy nội bộ
-    dev_admin_password: str = "admin"
-    dev_staff_password: str = "staff"
+    # Mật khẩu tài khoản demo cho chế độ dev (AUTH_MODE=dev): admin & user — đổi khi chạy nội bộ
+    dev_admin_password: str = "123456"
+    dev_user_password: str = "123456"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

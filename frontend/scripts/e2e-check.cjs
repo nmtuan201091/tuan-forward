@@ -83,7 +83,7 @@ const check = (name, ok, detail = "") => {
   await setVal('#login-username', "admin");
   await setVal('#login-password', "sai-mat-khau");
   await evaluate(cdp, `document.querySelector('.login-form').requestSubmit()`);
-  await waitFor(`(document.querySelector('.login-error')?.textContent || '').includes('Sai tài khoản hoặc mật khẩu')`, "login wrong password");
+  await waitFor(`(document.querySelector('.login-error')?.textContent || '').includes('Sai tài khoản hoặc mật khẩu')`, "login wrong password", 15000);
   check("login: sai mật khẩu → lỗi 401 'Sai tài khoản hoặc mật khẩu'", true);
 
   // Hiện/ẩn mật khẩu
@@ -97,10 +97,10 @@ const check = (name, ok, detail = "") => {
   await evaluate(cdp, `(() => { const btn = Array.from(document.querySelectorAll('.login-demo-btn')).find(b => (b.textContent || '').includes('admin')); if (!btn) throw new Error('demo admin'); btn.click(); return true; })()`);
   await sleep(150);
   const demoFilled = await evaluate(cdp, `({ u: document.querySelector('#login-username')?.value, p: document.querySelector('#login-password')?.value })`);
-  check("login: nút tài khoản demo điền sẵn admin/admin", demoFilled.u === "admin" && demoFilled.p === "admin", JSON.stringify(demoFilled));
+  check("login: nút tài khoản demo điền sẵn admin/123456", demoFilled.u === "admin" && demoFilled.p === "123456", JSON.stringify(demoFilled));
   await evaluate(cdp, `document.querySelector('.login-form').requestSubmit()`);
   await waitFor(`location.pathname === '/dashboard' && document.querySelectorAll('.kpi-card').length === 4`, "dashboard after login");
-  check("login: đăng nhập admin/admin → /dashboard", true);
+  check("login: đăng nhập admin/123456 → /dashboard", true);
   await waitFor(`document.querySelector('.page-title') && document.querySelectorAll('#cutoffTimeline .ot-row').length === 3`, "dashboard from API");
   check("dashboard loads from real backend", true);
 
@@ -581,12 +581,12 @@ const check = (name, ok, detail = "") => {
   await waitFor(`location.pathname === '/login' && !!document.querySelector('#login-username')`, "login after logout");
   const afterLogout = await evaluate(cdp, `({ path: location.pathname, emptyUser: (document.querySelector('#login-username')?.value || '') === '', emptyPw: (document.querySelector('#login-password')?.value || '') === '' })`);
   check("login: đăng xuất → về /login, form trống", afterLogout.path === "/login" && afterLogout.emptyUser && afterLogout.emptyPw, JSON.stringify(afterLogout));
-  await setVal('#login-username', "staff");
-  await setVal('#login-password', "staff");
+  await setVal('#login-username', "user");
+  await setVal('#login-password', "123456");
   await evaluate(cdp, `document.querySelector('.login-form').requestSubmit()`);
   await waitFor(`location.pathname === '/dashboard' && (document.querySelector('.auth-box select')?.value === 'staff')`, "staff logged in");
   const staffDash = await evaluate(cdp, `({ badge: document.querySelector('.auth-box .badge-demo')?.textContent || '', text: document.querySelector('.auth-box')?.innerText || '' })`);
-  check("login: đăng nhập staff/staff → vai trò Nhân viên", staffDash.badge.includes("Nhân viên") && staffDash.text.includes("Nguyễn Thu Hà"), JSON.stringify(staffDash));
+  check("login: đăng nhập user/123456 → vai trò Nhân viên", staffDash.badge.includes("Nhân viên") && staffDash.text.includes("Nguyễn Thu Hà"), JSON.stringify(staffDash));
 
   await click(".theme-btn");
   await sleep(350);

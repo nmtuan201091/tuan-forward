@@ -510,8 +510,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const input = bodyOf<{ username?: string; password?: string }>(body);
       const u = (input.username || "").trim().toLowerCase();
       const p = input.password || "";
-      const isAdmin = (u === "admin" || u === "quan.tran@tunforwarder.dev") && p === "admin";
-      const isStaff = (u === "staff" || u === "ha.nguyen@tunforwarder.dev") && p === "staff";
+      const isAdmin =
+        (u === "admin" || u === "admin@tunforwarder.dev" || u === "quan.tran@tunforwarder.dev") && p === "123456";
+      const isStaff =
+        (u === "user" || u === "staff" || u === "user@tunforwarder.dev" || u === "ha.nguyen@tunforwarder.dev") &&
+        p === "123456";
       if (!isAdmin && !isStaff) throw new MockHttpError(401, "Sai tài khoản hoặc mật khẩu.");
       const role = isAdmin ? "admin" : "staff";
       return {

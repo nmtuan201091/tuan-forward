@@ -25,9 +25,9 @@ VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback \
 docker compose --profile oidc up --build
 ```
 
-- Web: http://localhost:8080 — bấm **Đăng nhập OIDC**, đăng nhập `admin`/`admin` hoặc `staff`/`staff`.
+- Web: http://localhost:8080 — bấm **Đăng nhập OIDC**, đăng nhập `admin`/`123456` hoặc `user`/`123456`.
   Access token được gửi dạng `Authorization: Bearer …` tới API; đăng xuất dùng `signoutRedirect` (post logout về `/dashboard`).
-- Keycloak console: http://localhost:8081/admin (bootstrap admin `admin`/`admin` — đổi bằng `KC_ADMIN_USER`/`KC_ADMIN_PASSWORD`).
+- Keycloak console: http://localhost:8081/admin (bootstrap admin `admin`/`123456` — đổi bằng `KC_ADMIN_USER`/`KC_ADMIN_PASSWORD`).
 - API: http://localhost:8000/docs (kiểm tra `AUTH_MODE=oidc`, `health.authMode`).
 
 ### Vì sao `OIDC_ISSUER` != `OIDC_JWKS_URL`?

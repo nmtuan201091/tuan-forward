@@ -106,12 +106,21 @@ def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
 
 
 def authenticate_dev(username: str, password: str) -> tuple[CurrentUser, str] | None:
-    """Đăng nhập cục bộ cho chế độ dev: chấp nhận username hoặc email demo, trả (user, token)."""
+    """Đăng nhập cục bộ chế độ dev.
+
+    Tài khoản mặc định: admin / 123456 (Quản trị) và user / 123456 (Nhân viên; alias staff).
+    Chấp nhận thêm email demo: quan.tran@tunforwarder.dev (admin), ha.nguyen@tunforwarder.dev (staff),
+    admin@tunforwarder.dev, user@tunforwarder.dev. Username không phân biệt hoa/thường.
+    """
     key = username.strip().lower()
     for token, info in DEV_USERS.items():
-        short = token.removeprefix("dev-")
-        if key in (short, info["email"].lower()):
-            expected = settings.dev_admin_password if info["role"] == "admin" else settings.dev_staff_password
-            if secrets.compare_digest(password, expected):
-                return CurrentUser(name=info["name"], email=info["email"], role=info["role"], mode="dev"), token
+        short = token.removeprefix("dev-")  # admin | staff
+        if info["role"] == "admin":
+            aliases = {"admin", "admin@tunforwarder.dev", info["email"].lower()}
+            expected = settings.dev_admin_password
+        else:
+            aliases = {"user", "staff", "user@tunforwarder.dev", info["email"].lower()}
+            expected = settings.dev_user_password
+        if key in aliases and secrets.compare_digest(password, expected):
+            return CurrentUser(name=info["name"], email=info["email"], role=info["role"], mode="dev"), token
     return None

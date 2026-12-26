@@ -10,8 +10,18 @@
   "defaultSignatureAlgorithm": "RS256",
   "roles": {
     "realm": [
-      { "name": "admin", "description": "Quản trị TunForwarder — xoá, duyệt, bật/tắt quy trình", "composite": false, "clientRole": false },
-      { "name": "staff", "description": "Nhân viên vận hành — xem/thêm/sửa, chạy thử quy trình", "composite": false, "clientRole": false }
+      {
+        "name": "admin",
+        "description": "Quản trị TunForwarder — xoá, duyệt, bật/tắt quy trình",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "staff",
+        "description": "Nhân viên vận hành — xem/thêm/sửa, chạy thử quy trình",
+        "composite": false,
+        "clientRole": false
+      }
     ],
     "client": {}
   },
@@ -73,8 +83,19 @@
           }
         }
       ],
-      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
-      "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"]
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt"
+      ]
     }
   ],
   "users": [
@@ -84,20 +105,36 @@
       "emailVerified": true,
       "firstName": "Minh Quân",
       "lastName": "Trần",
-      "email": "admin@tunforwarder.local",
-      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
-      "realmRoles": ["admin"],
+      "email": "quan.tran@tunforwarder.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "123456",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
       "requiredActions": []
     },
     {
-      "username": "staff",
+      "username": "user",
       "enabled": true,
       "emailVerified": true,
       "firstName": "Thu Hà",
       "lastName": "Nguyễn",
-      "email": "staff@tunforwarder.local",
-      "credentials": [{ "type": "password", "value": "staff", "temporary": false }],
-      "realmRoles": ["staff"],
+      "email": "ha.nguyen@tunforwarder.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "123456",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "staff"
+      ],
       "requiredActions": []
     }
   ],

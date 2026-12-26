@@ -7,14 +7,14 @@ import { applyTheme, readInitialTheme, type Theme } from "../lib/theme";
 const DEMO_ACCOUNTS = [
   {
     username: "admin",
-    password: "admin",
+    password: "123456",
     name: "Trần Minh Quân",
     roleLabel: "Quản trị",
     desc: "Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác.",
   },
   {
-    username: "staff",
-    password: "staff",
+    username: "user",
+    password: "123456",
     name: "Nguyễn Thu Hà",
     roleLabel: "Nhân viên",
     desc: "Xem/thêm/sửa, chạy thử quy trình; không xoá/duyệt.",
@@ -265,7 +265,7 @@ export function LoginPage() {
                 </div>
               </div>
               <p className="login-foot">
-                Chế độ dev dùng mật khẩu demo (đổi bằng <code>DEV_ADMIN_PASSWORD</code>/<code>DEV_STAFF_PASSWORD</code> phía
+                Chế độ dev dùng mật khẩu demo (đổi bằng <code>DEV_ADMIN_PASSWORD</code>/<code>DEV_USER_PASSWORD</code> phía
                 backend). Khi bật <code>AUTH_MODE=oidc</code>, trang này chuyển sang đăng nhập SSO.
               </p>
             </>

@@ -104,13 +104,13 @@ Mở http://localhost:5173 → tự chuyển về **`/login`**.
 | `admin` | `admin` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác |
 | `staff` | `staff` | Nhân viên | Xem/thêm/sửa, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt |
 
-> Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_STAFF_PASSWORD` phía backend. Đăng nhập bằng email công ty cũng được hỗ trợ (`quan.tran@tunforwarder.dev`, `ha.nguyen@tunforwarder.dev`).
+> Đăng nhập không phân biệt hoa/thường (`Admin`, `User` đều được). Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` phía backend. Hỗ trợ thêm email demo: `admin@tunforwarder.dev` / `user@tunforwarder.dev` (hoặc `quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`).
 
 ### 3) Toàn bộ stack bằng Docker Compose
 
 ```bash
 docker compose up --build          # web http://localhost:8080 · api http://localhost:8000 · db postgres:16
-# Tuỳ chọn: Keycloak SSO (realm tunforwarder, client tunforwarder-web PKCE, user admin/admin & staff/staff)
+# Tuỳ chọn: Keycloak SSO (realm tunforwarder, client tunforwarder-web PKCE, user admin/123456 & user/123456)
 docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ```
 
