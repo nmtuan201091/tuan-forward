@@ -40,7 +40,7 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **17 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **17 passed**.
+- pytest full suite trên PostgreSQL: **25 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC); SQLite vẫn **25 passed**.
 - Backend + frontend E2E trên PostgreSQL: **ALL PASS (49/49)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục lô & liên hệ (RBAC).
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (3 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts`); pytest **17 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (3 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -115,6 +115,8 @@ cd backend
 
 - **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
 - **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`.
+- **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-logiai.json` (client `logiai-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `logiai-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
+- **Kiểm chứng OIDC không cần IdP:** `tests/test_oidc.py` (8 test: sinh RSA key, giả lập JWKS/discovery; chữ ký, hết hạn, issuer, audience, map role từ `roles` & `realm_access.roles`, `GET /me` → `mode: oidc`, thiếu/sai token 401, staff 403 ở endpoint admin). **Chưa chạy Keycloak thật** trong môi trường này (không Docker daemon) — cần máy có Docker để nghiệm thu cuối.
 - **RBAC:**
   - `staff`: xem tất cả; tạo/sửa lô hàng, liên hệ; cập nhật cut-off, claim; đối soát Debit Note; chạy thử workflow.
   - `admin`: thêm quyền **xoá lô hàng**, **xoá liên hệ**, **bật/tắt workflow**.
@@ -175,7 +177,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 17 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, migrations
+.venv/bin/python -m pytest -q     # 25 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, migrations
 ```
 
 ## Giới hạn hiện tại / việc tiếp theo

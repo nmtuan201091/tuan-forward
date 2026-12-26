@@ -50,6 +50,9 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 
 > Dev mode: người dùng mô phỏng chọn trong sidebar (lưu `logiai-frontend-dev-role`), frontend gửi `Authorization: Bearer dev-admin|dev-staff`.
 > OIDC mode: chưa đăng nhập → màn đăng nhập; sau callback, access token được gắn vào mọi request; role `admin` nếu claim khớp `VITE_OIDC_ADMIN_ROLES` phía backend.
+>
+> **Keycloak:** realm export `../deploy/keycloak/realm-logiai.json` + service `keycloak` (profile `oidc`, port 8081) + hướng dẫn `../deploy/keycloak/README.md` — client `logiai-web` (PKCE S256), user `admin`/`admin` & `staff`/`staff`, claim `roles` + `aud=logiai-web`.
+> Chạy nhanh (khi có Docker): `AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/logiai OIDC_AUDIENCE=logiai-web OIDC_JWKS_URL=http://keycloak:8080/realms/logiai/protocol/openid-connect/certs VITE_OIDC_AUTHORITY=http://localhost:8081/realms/logiai VITE_OIDC_CLIENT_ID=logiai-web VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback docker compose --profile oidc up --build`. Màn đăng nhập OIDC đã kiểm tra hiển thị khi đặt `VITE_OIDC_AUTHORITY`; **chưa đăng nhập thật với Keycloak** trong môi trường không Docker.
 
 ## 8 màn đã chuyển sang React
 
@@ -111,7 +114,7 @@ frontend/
 - `npm run typecheck` / `npm run build` — PASS.
 - **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server (30/36 → tải thêm 36/36), tìm kiếm server (VinaTech → 12 lô), sort customer asc, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (49/49)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
-- Backend pytest: xem `../backend/README.md` (**17 tests PASS** trên SQLite & PostgreSQL).
+- Backend pytest: xem `../backend/README.md` (**25 tests PASS** trên SQLite & PostgreSQL, gồm 8 test OIDC JWT/JWKS/RBAC).
 
 ### Chạy E2E
 

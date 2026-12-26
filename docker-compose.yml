@@ -76,6 +76,21 @@ services:
     volumes:
       - miniodata:/data
 
+  # Keycloak OIDC (tùy chọn): docker compose --profile oidc up --build
+  # Xem deploy/keycloak/README.md — realm logiai, client logiai-web (PKCE), user admin/admin & staff/staff
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    profiles: ["oidc"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      KC_HTTP_PORT: "8080"
+    volumes:
+      - ./deploy/keycloak/realm-logiai.json:/opt/keycloak/data/import/realm-logiai.json:ro
+    ports:
+      - "8081:8080"
+
 volumes:
   pgdata:
   apidata:

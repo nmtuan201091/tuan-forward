@@ -944,3 +944,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend `TrashPage` (`/trash`, link sidebar, icon “Thùng rác”), hooks `useTrash/useRestoreShipment/useRestoreContact`, invalidate `["trash"]`; mock API soft-delete/trash/restore.
 - [x] Backend pytest **17 passed** SQLite & PostgreSQL; E2E PostgreSQL **49/49 PASS**; mock mode check OK (state reset khi reload).
 - [ ] Giới hạn: chưa hard delete/tự dọn thùng rác; audit log chưa có màn hình toàn cục.
+
+
+## 32. Nhóm ưu tiên cao #6 — Keycloak OIDC (26/12/2026)
+
+- [x] `deploy/keycloak/realm-logiai.json`: realm `logiai`, client `logiai-web` (PKCE S256), roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `logiai-web`, post-logout redirect.
+- [x] `docker-compose.yml`: service `keycloak` profile `oidc` (port 8081, `start-dev --import-realm`); `docker compose --profile oidc config -q` hợp lệ.
+- [x] `deploy/keycloak/README.md`: lệnh chạy, biến `AUTH_MODE=oidc`, `OIDC_*`, `VITE_OIDC_*`, user mẫu, lưu ý `OIDC_ISSUER` vs `OIDC_JWKS_URL`.
+- [x] `backend/tests/test_oidc.py` (8 test) — RSA key tự sinh, JWKS/discovery giả lập: chữ ký, hết hạn, issuer, audience, role `roles`/`realm_access.roles`, `/me`, 401, staff 403 ở endpoint admin → pytest **25 passed** SQLite & PostgreSQL.
+- [x] Frontend OIDC gate (màn đăng nhập, `RequireAuth`, `/auth/callback`, `signoutRedirect`) đã kiểm tra hiển thị; role `roles`/`realm_access.roles`.
+- [ ] Giới hạn: **chưa chạy Keycloak thật** (không Docker daemon) — cần máy có Docker để nghiệm thu `docker compose --profile oidc up --build` + đăng nhập `admin`/`staff`.

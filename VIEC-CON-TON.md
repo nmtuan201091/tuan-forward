@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server + #4 tab lô hàng & upload tài liệu + #5 audit log & thùng rác).
+Cập nhật: **26/12/2026** (đã xong cả 6 mục nhóm ưu tiên cao: #1 PostgreSQL, #2 Alembic, #3 phân trang server, #4 tab lô hàng & upload, #5 audit log/thùng rác, #6 Keycloak OIDC; còn nghiệm thu thật Docker/Keycloak/S3 ở máy có Docker).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -54,10 +54,10 @@ Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang se
 
 ### 6. OIDC thật với Keycloak
 
-- [ ] Thêm service Keycloak + realm export (`deploy/keycloak/realm-logiai.json`): client `logiai-web` (PKCE), role `admin`/`staff`, user mẫu.
-- [ ] Compose profile `oidc`; biến `VITE_OIDC_*` cho web; `AUTH_MODE=oidc` cho API.
-- [ ] Unit test xác minh JWT/JWKS + map role (không cần IdP thật); hướng dẫn chạy thử Keycloak khi có Docker.
-- [ ] Giới hạn: chưa chạy Keycloak thật trong môi trường này (không Docker) — cần máy có Docker để nghiệm thu cuối.
+- [x] **Keycloak service + realm export:** `deploy/keycloak/realm-logiai.json` (realm `logiai`; client `logiai-web` public + PKCE S256, redirect `http://localhost:8080/*` & `http://localhost:5173/*`, post-logout redirect; user `admin`/`admin` role **admin** & `staff`/`staff` role **staff**; protocol mapper `realm roles to claim roles` → claim `roles` trong ID/access token; audience mapper `aud=logiai-web`); service `keycloak` (`quay.io/keycloak/keycloak:26.0`, `start-dev --import-realm`, port `8081→8080`, mount realm) thêm vào docker-compose dưới profile `oidc`; hướng dẫn ở `deploy/keycloak/README.md`.
+- [x] **Compose profile `oidc` + biến:** `docker compose --profile oidc config -q` hợp lệ; web build args `VITE_OIDC_AUTHORITY/CLIENT_ID/REDIRECT_URI` lấy từ env; API đã có `AUTH_MODE=oidc`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` (nội bộ `http://keycloak:8080/.../certs`), `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES`; frontend `AuthContext` dùng `oidc-client-ts` (Authorization Code + PKCE, `/auth/callback`, `RequireAuth`, role `roles`/`realm_access.roles`, `signoutRedirect`) — màn đăng nhập OIDC đã kiểm tra hiển thị khi đặt `VITE_OIDC_AUTHORITY` (không render app shell).
+- [x] **Unit/integration test backend không cần IdP:** `tests/test_oidc.py` (8 test) sinh cặp khoá RSA, giả lập JWKS client + discovery → kiểm tra chữ ký, hết hạn, sai issuer/audience, map role từ `roles` & `realm_access.roles` (admin/staff/logistics-admin), `GET /me` trả `mode: oidc`, thiếu/sai token 401, **staff bị 403** ở endpoint admin, admin qua phân quyền → `pytest` **25 passed** cả SQLite & PostgreSQL.
+- [ ] **Chưa chạy Keycloak thật:** môi trường không có Docker daemon → chưa `docker compose --profile oidc up --build`, chưa import realm/đăng nhập thật với Keycloak; cần máy có Docker để nghiệm thu cuối theo `deploy/keycloak/README.md` (nếu format import khác version, xem log container `keycloak`).
 
 ## Nhóm nâng chất lượng
 
