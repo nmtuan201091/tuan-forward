@@ -14,3 +14,7 @@ node_modules/
 
 # Hồ sơ gu thiết kế cục bộ của skill huashu-design (không thuộc app)
 .huashu-design/
+
+# npm cache tạm / build output của frontend MVP
+dist/
+.npm-cache/

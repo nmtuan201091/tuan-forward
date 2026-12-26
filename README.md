@@ -14,6 +14,7 @@ Ngày đóng gói: **25/12/2026** — làm việc nhiều máy qua repo private 
 - Xem bản đã sửa: mở `redesigned/index.html` bằng Chrome/Edge (double-click là chạy, không cần server).
 - Hoặc chạy: `scripts\preview.cmd` (Windows) / `scripts/preview.sh` (macOS/Linux).
 - Bản gốc để so sánh: `baseline/index.html`.
+- **Frontend MVP (React + Vite + TS + TanStack Query)**: `frontend/` — `cd frontend && npm install && npm run dev` (mặc định dùng mock API trong trình duyệt; chi tiết `frontend/README.md`); build `npm run build`. Demo tĩnh 8 màn vẫn ở `redesigned/`.
 - Kiểm tra nhanh sau khi sửa:
   - `node scripts/smoke-test.cjs` — smoke test DOM giả, không cần trình duyệt.
   - `node scripts/visual-qa.cjs --tag ops` — chụp 8 màn × 1440/1280/390 vào `assets/qa/` (ảnh `ops-*`; thêm `--theme dark` → `ops-dark-*`), báo lỗi console/tràn ngang (cần Chromium + Node ≥ 22).
