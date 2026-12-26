@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Sao lưu / phục hồi dữ liệu LogiAI OS (DB → JSON + thư mục tệp local).
+"""Sao lưu / phục hồi dữ liệu TunForwarder (DB → JSON + thư mục tệp local).
 
 Ví dụ (từ backend/):
   .venv/bin/python scripts/backup.py dump                       # → backups/backup-YYYYmmdd-HHMMSS/
@@ -23,7 +23,7 @@ from app.database import SessionLocal  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Backup/restore dữ liệu LogiAI OS")
+    parser = argparse.ArgumentParser(description="Backup/restore dữ liệu TunForwarder")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_dump = sub.add_parser("dump", help="Xuất toàn bộ bảng ra JSON + copy thư mục tệp local")
     p_dump.add_argument("--out", default=None, help="thư mục đích (mặc định backups/backup-<thời gian>)")
