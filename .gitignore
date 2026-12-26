@@ -27,3 +27,7 @@ __pycache__/
 *.pyc
 backend/*.db
 backend/tests/*.db
+
+# PostgreSQL embedded tạm (pgserver) & storage upload local
+.pgdata*/
+backend/storage/

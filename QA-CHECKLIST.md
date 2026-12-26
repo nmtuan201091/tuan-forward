@@ -897,3 +897,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] OIDC chưa test với IdP thật; chưa có refresh-token flow ngoài automaticSilentRenew của oidc-client-ts.
 - [ ] Chưa phân trang server cho `/shipments`; ảo hoá đang chạy phía client trên 60 lô.
 - [ ] Chưa upload file thật (S3/MinIO), chưa audit log, chưa Alembic migration; bundle chưa code-split (814 kB).
+
+
+## 27. Nhóm ưu tiên cao #1 — PostgreSQL thật (26/12/2026)
+
+- [x] Tạo backlog `VIEC-CON-TON.md` (nhóm ưu tiên cao 1–6, nâng chất lượng, tích hợp, giới hạn môi trường).
+- [x] `backend/scripts/with_pg.py` + `requirements-dev.txt`: chạy lệnh với **embedded PostgreSQL 16.2** (`pgserver`) khi không có Docker/PostgreSQL server.
+- [x] pytest trên PostgreSQL: **7 passed** (dialect `postgresql`); SQLite giữ 7 passed.
+- [x] Backend `uvicorn` trên PostgreSQL + frontend Vite dev + E2E `frontend/scripts/e2e-check.cjs`: **ALL PASS**, health `database=postgresql`.
+- [x] `docker compose config -q` → exit 0; `docker compose up --build` bị chặn bởi môi trường (không có Docker daemon/sudo) — ghi rõ giới hạn, chưa nghiệm thu compose thật.

@@ -39,7 +39,28 @@ docker compose up --build
 # db   postgres:16-alpine (volume pgdata)
 ```
 
-> Môi trường phát triển này **không có Docker daemon/PostgreSQL server**, nên đường PostgreSQL được cấu hình + viết code nhưng chưa chạy thực tế tại đây; toàn bộ API đã kiểm thử bằng SQLite (cùng schema SQLAlchemy, JSON column tương thích Postgres).
+**Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
+- pytest full suite trên PostgreSQL: **7 passed** (dialect `postgresql`); SQLite vẫn 7 passed.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS**, `/health` → `{"database":"postgresql"}`, `/shipments` trả 60 lô, seed/JSON/UTF-8 không lỗi.
+- `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
+
+### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
+
+```bash
+cd backend
+uv pip install --python .venv/bin/python -r requirements-dev.txt   # có pgserver
+
+# chạy pytest trên PostgreSQL (cluster tạm .pgdata, DB logiai, mỗi lần --fresh là DB mới):
+.venv/bin/python scripts/with_pg.py --fresh -- .venv/bin/python -m pytest -q
+
+# chạy backend thật trên PostgreSQL embedded (giữ foreground → Ctrl+C dừng cả PG):
+.venv/bin/python scripts/with_pg.py --fresh -- .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# chạy bất kỳ lệnh nào với DATABASE_URL đã trỏ PostgreSQL:
+.venv/bin/python scripts/with_pg.py --fresh -- bash -c 'echo $DATABASE_URL'
+```
+
+`with_pg.py` tạo cluster PostgreSQL tạm ở `backend/.pgdata` (đã gitignore), tạo database `logiai`, set `DATABASE_URL=postgresql+psycopg://...` rồi chạy lệnh; sau khi lệnh xong sẽ dừng PostgreSQL.
 
 ## Biến môi trường
 

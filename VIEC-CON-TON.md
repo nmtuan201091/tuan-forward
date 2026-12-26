@@ -1,0 +1,79 @@
+# Việc còn tồn — LogiAI OS
+
+Cập nhật: **26/12/2026** (sau khi push MVP v0.2, commit `45a46cd`).
+Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
+
+## Trạng thái hiện tại (đã có)
+
+- **Demo tĩnh** `redesigned/` — Theme B “Bàn điều phối” + trục giờ cut-off 06:00–24:00, 8 màn vanilla JS, Phase 1.20.
+- **Frontend MVP** `frontend/` — React 19 + Vite 6 + TypeScript strict + TanStack Query + TanStack Table v8/Virtual v3 + React Hook Form + Zod v4 + oidc-client-ts; **8/8 màn** đã chuyển; mock API + API thật; auth dev/OIDC; RBAC UI; E2E full-stack 26/26 PASS; ảnh `frontend/screenshots/`.
+- **Backend MVP** `backend/` — FastAPI + SQLAlchemy 2 + Pydantic v2; 60 lô · 17 liên hệ · 7 hãng tàu · 4 claim · 3 Debit Note · 6 workflow · 5 cut-off · 3 feed; auth dev/OIDC JWKS; RBAC admin/staff; pytest 7 passed trên SQLite.
+- **Docker** `docker-compose.yml` (db postgres:16 + api + web nginx) — mới viết cấu hình, **chưa chạy thực tế** vì môi trường phát triển không có Docker daemon/PostgreSQL server.
+
+## Nhóm ưu tiên cao (làm lần lượt)
+
+### 1. Chạy thật PostgreSQL + `docker compose up --build`, sửa lỗi phát sinh
+
+- [x] Kiểm chứng backend + seed trên **PostgreSQL thật** — dùng `pgserver` embedded **PostgreSQL 16.2** (môi trường không có Docker/PostgreSQL server). Health trả `{"status":"ok","authMode":"dev","database":"postgresql"}`, `/shipments` trả đủ 60 lô.
+- [x] Chạy pytest full suite trên PostgreSQL: `with_pg.py --fresh -- .venv/bin/python -m pytest -q` → **7 passed**, dialect `postgresql` (cùng bộ test với SQLite — SQLite vẫn 7 passed).
+- [x] Chạy backend + frontend thật + E2E `frontend/scripts/e2e-check.cjs` trên PostgreSQL → **ALL PASS** (toàn bộ mutation tạo/sửa/xoá lô, liên hệ, cut-off, claim, Debit Note, workflow, RBAC, theme, mobile 390, 0 lỗi console).
+- [x] Sửa lỗi phát sinh: schema/JSON/seed/UTF-8 chạy tốt trên PostgreSQL, không phải sửa model; đã sửa `backend/tests/conftest.py` để nhận `DATABASE_URL=postgresql...` có sẵn (trước đây luôn ép SQLite) và bổ sung `backend/scripts/with_pg.py`, `backend/requirements-dev.txt`, `.gitignore` (`.pgdata*/`, `backend/storage/`).
+- [x] `docker compose config -q` → **exit 0** (hợp lệ). **Không chạy được `docker compose up --build`** tại môi trường này: `failed to connect to the docker API at unix:///var/run/docker.sock` — không có Docker daemon và không có sudo để bật `dockerd`. Cần chạy trên máy có Docker để nghiệm thu cuối.
+- [x] Script tái sử dụng `backend/scripts/with_pg.py` + hướng dẫn trong `backend/README.md`; E2E local bằng SQLite/PG đã có lệnh rõ ràng.
+
+### 2. Alembic migration
+
+- [ ] Thêm Alembic (`alembic.ini`, `alembic/env.py`, migration đầu tiên phản ánh schema hiện tại).
+- [ ] `AUTO_CREATE_TABLES` cho dev/test; production/Docker chạy `alembic upgrade head` trước khi start API (entrypoint).
+- [ ] Test upgrade/downgrade trên SQLite + PostgreSQL; cập nhật README/HANDOFF.
+
+### 3. Phân trang/lọc/sort phía server cho `/shipments`
+
+- [ ] API `GET /shipments?page&pageSize&opsId&stage&q&sort&order` trả `{ items, total, page, pageSize, pages }`.
+- [ ] Frontend dùng `useInfiniteQuery` + giữ TanStack Virtual (tải thêm khi cuộn gần cuối).
+- [ ] Mock API cập nhật phân trang/tìm/lọc/sort giống backend; cập nhật E2E + pytest.
+
+### 4. Hoàn thiện màn Lô hàng (các tab như demo) + upload tài liệu
+
+- [ ] Tab Booking, Báo giá, Hải quan, Hoá đơn & thanh toán, Công việc & Duyệt, Tài liệu, Lịch sử.
+- [ ] API + UI ghi thanh toán (`payments`), task (thêm/tick), approval (yêu cầu + duyệt/từ chối — admin), upload/delete tài liệu.
+- [ ] Lưu file: storage abstraction local → S3/MinIO (presigned download, cấu hình env; thêm MinIO vào compose nếu cần).
+- [ ] Mock API + E2E cho các thao tác trên.
+
+### 5. Audit log + soft-delete/thùng rác
+
+- [ ] Bảng `audit_logs`, ghi log mọi mutation (ai, lúc nào, làm gì, entity nào).
+- [ ] Soft-delete cho lô hàng & liên hệ (`deleted_at`), API `GET /trash`, `POST /shipments/:id/restore`, `POST /contacts/:id/restore` (admin).
+- [ ] Trang “Thùng rác” trên frontend + tab Lịch sử trong lô hàng; mock + E2E.
+
+### 6. OIDC thật với Keycloak
+
+- [ ] Thêm service Keycloak + realm export (`deploy/keycloak/realm-logiai.json`): client `logiai-web` (PKCE), role `admin`/`staff`, user mẫu.
+- [ ] Compose profile `oidc`; biến `VITE_OIDC_*` cho web; `AUTH_MODE=oidc` cho API.
+- [ ] Unit test xác minh JWT/JWKS + map role (không cần IdP thật); hướng dẫn chạy thử Keycloak khi có Docker.
+- [ ] Giới hạn: chưa chạy Keycloak thật trong môi trường này (không Docker) — cần máy có Docker để nghiệm thu cuối.
+
+## Nhóm nâng chất lượng
+
+- [ ] **CI GitHub Actions**: pytest (SQLite + PostgreSQL service container), `npm run typecheck`, `npm run build`, E2E.
+- [ ] **Code-split** theo route (`React.lazy`) + ErrorBoundary — bundle hiện ~814 kB, cảnh báo >500 kB.
+- [ ] Responsive/contrast đủ 8 màn mới (mới test 390 trên dashboard), keyboard cho virtual table, focus trap modal.
+- [ ] Import/export CSV danh bạ; CRUD Debit Note + rate card; upload/OCR chứng từ; notification + duyệt 2 cấp như bản demo.
+- [ ] Structured logging, rate limit, security headers, backup/restore, chính sách NĐ 13/2023.
+- [ ] Test Firefox/Safari/Edge thật; screen reader.
+
+## Nhóm tích hợp thật (cần tài khoản/API của bạn)
+
+- [ ] OCR chứng từ: PaddleOCR / Document AI + human-in-the-loop.
+- [ ] Tracking hãng tàu: AIS/aggregator (ShipsGo/Portcast/Datalastic/AISStream…).
+- [ ] Email Gmail API / Microsoft Graph; Zalo OA.
+- [ ] Kế toán MISA/Fast/Odoo; hoá đơn điện tử; chữ ký số/ePOD.
+- [ ] Hải quan VNACCS/ECUS qua phần mềm/đại lý được cấp phép (không có API công khai).
+- [ ] Workflow engine thật + thông báo realtime (SSE/WebSocket) thay cho “chạy thử mô phỏng”.
+
+## Giới hạn môi trường hiện tại (ghi nhớ)
+
+- Không có Docker daemon (`/var/run/docker.sock` không tồn tại, không có sudo để bật `dockerd`) → **không chạy được `docker compose up --build`** tại đây; chỉ validate được `docker compose config`. PostgreSQL thật kiểm tra bằng `pgserver` (embedded PostgreSQL).
+- Chưa có IdP OIDC/Keycloak thật; OIDC mới test logic verify JWT + màn đăng nhập.
+- Không có S3/MinIO thật; upload tài liệu sẽ test bằng local storage trước.
+- Chưa có tài khoản/API bên thứ ba (hãng tàu, Gmail, Zalo, kế toán, hải quan).
