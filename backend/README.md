@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **25 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC); SQLite vẫn **25 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (49/49)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục lô & liên hệ (RBAC).
+- pytest full suite trên PostgreSQL: **28 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening & backup); SQLite vẫn **28 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (51/51)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -110,6 +110,8 @@ cd backend
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | — | Credentials S3/MinIO |
 | `S3_AUTO_CREATE_BUCKET` | `true` | Tự tạo bucket nếu chưa có |
 | `MAX_UPLOAD_MB` | `10` | Giới hạn dung lượng tệp tải lên |
+| `RATE_LIMIT_PER_MINUTE` | `300` | Rate limit request/phút theo IP (cửa sổ 60s, trong bộ nhớ) |
+| `RATE_LIMIT_UPLOAD_PER_MINUTE` | `30` | Rate limit riêng cho upload tài liệu/phút/IP |
 
 ## Auth & phân quyền
 
@@ -177,11 +179,27 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 25 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, migrations
+.venv/bin/python -m pytest -q     # 28 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, migrations
 ```
+
+## Vận hành: log, rate limit, security headers, backup
+
+- **Structured access log**: mỗi request ghi 1 dòng JSON ra logger `logiai.access` (`ts, request_id, method, path, status, duration_ms, client`); trả header `X-Request-ID` cho client.
+- **Security headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`; `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` cho API (miễn trừ `/docs`, `/redoc`, `/openapi.json` để Swagger UI hoạt động).
+- **Rate limit** (`app/middleware.py`): cửa sổ trượt 60 giây theo IP trong bộ nhớ — mặc định `RATE_LIMIT_PER_MINUTE=300`, riêng upload tài liệu `RATE_LIMIT_UPLOAD_PER_MINUTE=30`; vượt → `429` + `Retry-After: 60`. **Chỉ đúng cho 1 tiến trình**; multi-worker cần Redis/API gateway. `/health` và CORS preflight (OPTIONS) được miễn.
+- **Backup/restore mức ứng dụng** (`app/backup.py`, `scripts/backup.py`):
+  ```bash
+  cd backend
+  .venv/bin/python scripts/backup.py dump --out backups/manual      # db.json (15 bảng) + storage/
+  .venv/bin/python scripts/backup.py restore backups/manual --force # ghi đè dữ liệu hiện có
+  ```
+  `dump` xuất toàn bộ bảng theo thứ tự FK + copy thư mục storage local (nếu `STORAGE_BACKEND=local`); `restore` xoá rồi nạp lại, cập nhật sequence `audit_logs.id` cho PostgreSQL. Phù hợp MVP/di chuyển dữ liệu; production nên kết hợp `pg_dump`/PITR, versioning S3, quy trình 3-2-1 và mã hoá.
+- **NĐ 13/2023 (khuyến nghị vận hành):** tối thiểu hoá dữ liệu cá nhân (chỉ lưu thông tin liên hệ cần cho vận hành), phân quyền RBAC + audit log (đã có), mã hoá đường truyền (TLS) và dữ liệu lưu, chính sách thời hạn lưu trữ/xoá, quy trình xử lý yêu cầu chủ thể dữ liệu, đánh giá tác động (DPIA) và thông báo vi phạm. **Mới ở mức tài liệu/khuyến nghị**, chưa phải chứng nhận tuân thủ.
+
 
 ## Giới hạn hiện tại / việc tiếp theo
 
-- Chưa lưu audit log, chưa upload file thật (S3/MinIO), chưa tích hợp hãng tàu/hải quan/email/Zalo thật.
-- OIDC đã viết đường xác minh JWT/JWKS nhưng chưa chạy với IdP thật trong môi trường này (chỉ test dev token + unit logic role map).
+- Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log đã có (bảng + `/audit-logs` + tab Lịch sử lô); chưa tích hợp thật hãng tàu/hải quan/email/Zalo, chưa OCR, chưa notification.
+- OIDC xác minh JWT/JWKS + RBAC đã test bằng RSA key tự sinh; **chưa chạy Keycloak/IdP thật** trong môi trường không Docker (realm + compose profile `oidc` + hướng dẫn đã sẵn).
 - Xoá lô/liên hệ là **xoá mềm** → `GET /trash`, khôi phục bằng `POST .../restore` (admin); chưa có xoá vĩnh viễn/tự dọn thùng rác.
+- Rate limit trong bộ nhớ 1 tiến trình (multi-worker cần Redis/API gateway); backup/restore JSON mức ứng dụng (không thay `pg_dump`/PITR); NĐ 13/2023 mới ở mức tài liệu; chưa test trình duyệt khác Chromium.

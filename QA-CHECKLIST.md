@@ -954,3 +954,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] `backend/tests/test_oidc.py` (8 test) — RSA key tự sinh, JWKS/discovery giả lập: chữ ký, hết hạn, issuer, audience, role `roles`/`realm_access.roles`, `/me`, 401, staff 403 ở endpoint admin → pytest **25 passed** SQLite & PostgreSQL.
 - [x] Frontend OIDC gate (màn đăng nhập, `RequireAuth`, `/auth/callback`, `signoutRedirect`) đã kiểm tra hiển thị; role `roles`/`realm_access.roles`.
 - [ ] Giới hạn: **chưa chạy Keycloak thật** (không Docker daemon) — cần máy có Docker để nghiệm thu `docker compose --profile oidc up --build` + đăng nhập `admin`/`staff`.
+
+
+## 33. Nhóm nâng chất lượng (26/12/2026)
+
+- [x] `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; chưa push được file workflow do token thiếu scope `workflow`): backend matrix SQLite + PostgreSQL service, frontend typecheck/build, E2E Chromium, validate compose profiles (YAML hợp lệ; lệnh tương ứng đã chạy local PASS).
+- [x] Code-split 9 route (`React.lazy`) + `ErrorBoundary` root/route + vendor `manualChunks` — mọi chunk < 230 kB, hết cảnh báo >500 kB.
+- [x] `qa-responsive.cjs` 54/54 PASS (9 route × 2 theme × 3 viewport), `qa-contrast.cjs` 18/18 PASS (0 dưới AA).
+- [x] Focus trap modal (24×Tab vẫn trong, Esc đóng & trả focus) + bàn phím bảng ảo hoá (↑/↓ chọn dòng, mở hồ sơ) — E2E 51/51 PASS.
+- [x] Backend: structured log JSON + `X-Request-ID`, security headers + CSP, rate limit 429/`Retry-After`, backup/restore JSON + storage copy, ghi chú NĐ 13/2023; pytest 28 passed SQLite & PostgreSQL.
+- [ ] Còn tồn: CSV danh bạ, CRUD Debit Note/rate card, OCR, notification + duyệt 2 cấp; Firefox/Safari/Edge + screen reader.

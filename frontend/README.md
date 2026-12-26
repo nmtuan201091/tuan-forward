@@ -112,9 +112,12 @@ frontend/
 ## Kiểm thử
 
 - `npm run typecheck` / `npm run build` — PASS.
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server (30/36 → tải thêm 36/36), tìm kiếm server (VinaTech → 12 lô), sort customer asc, validate Zod, tạo/sửa/xoá lô, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, validate + tạo/sửa/xoá liên hệ, RBAC admin/staff (UI + API 403), bật/tắt + chạy workflow, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (49/49)**.
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, liên hệ CRUD, RBAC admin/staff (UI + API 403), workflow, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (51/51)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
-- Backend pytest: xem `../backend/README.md` (**25 tests PASS** trên SQLite & PostgreSQL, gồm 8 test OIDC JWT/JWKS/RBAC).
+- **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): 9 route × 2 theme × 3 viewport (1440/1280/390) → **54/54 PASS**, không tràn ngang cấp trang.
+- **Contrast QA** (`node scripts/qa-contrast.cjs`): 9 route × 2 theme (light/dark) → **0 phần tử dưới AA** (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
+- **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
+- Backend pytest: xem `../backend/README.md` (**28 tests PASS** trên SQLite & PostgreSQL, gồm OIDC JWT/JWKS/RBAC, security headers/rate limit, backup/restore).
 
 ### Chạy E2E
 
@@ -129,9 +132,12 @@ cd frontend && node scripts/e2e-check.cjs
 
 ## Giới hạn hiện tại / việc tiếp theo
 
+- Code-split theo route (`React.lazy` + `Suspense`) + `ErrorBoundary` root & theo route; vendor tách chunk — không còn cảnh báo >500 kB (lớn nhất vendor-react ~224 kB, vendor ~227 kB, index ~144 kB).
+- Đã kiểm responsive/contrast toàn bộ 9 route × 2 theme; **mới chạy Chromium**, chưa test Firefox/Safari/Edge thật và screen reader.
+- Còn tồn nhóm nâng chất lượng (feature parity): import/export CSV danh bạ; CRUD Debit Note + rate card; OCR chứng từ; notification + duyệt 2 cấp như bản demo.
+
 - Đã có upload tài liệu lô (mock lưu metadata; backend thật local storage/S3); chưa có sửa/xoá quote items & tờ khai hải quan trên UI (chỉ hiển thị).
 - Mock mode không thực thi RBAC duyệt (UI ẩn nút Duyệt/Từ chối với staff; backend thật chặn 403).
-- Chưa có route-level code splitting (bundle ~814 kB, cảnh báo chunk > 500 kB) — thêm `React.lazy` theo route khi cần.
 - OIDC mới ở mức code + kiểm tra màn đăng nhập (chưa có IdP thật để test end-to-end); refresh token dùng automaticSilentRenew của oidc-client-ts.
 - RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403). Mock mode lưu state trong bộ nhớ nên **F5/reload trang sẽ reset** dữ liệu (kể cả thùng rác) về seed.
 - Chưa i18n, chưa test Firefox/Safari/Edge thật.

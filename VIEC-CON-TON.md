@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (đã xong cả 6 mục nhóm ưu tiên cao: #1 PostgreSQL, #2 Alembic, #3 phân trang server, #4 tab lô hàng & upload, #5 audit log/thùng rác, #6 Keycloak OIDC; còn nghiệm thu thật Docker/Keycloak/S3 ở máy có Docker).
+Cập nhật: **26/12/2026** (xong 6 mục nhóm ưu tiên cao + phần lớn nhóm nâng chất lượng: CI, code-split, responsive/contrast, a11y bàn phím/focus trap, logging/rate-limit/security headers/backup; còn feature parity: CSV/Debit Note/OCR/notification và cross-browser).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -61,12 +61,12 @@ Cập nhật: **26/12/2026** (đã xong cả 6 mục nhóm ưu tiên cao: #1 Pos
 
 ## Nhóm nâng chất lượng
 
-- [ ] **CI GitHub Actions**: pytest (SQLite + PostgreSQL service container), `npm run typecheck`, `npm run build`, E2E.
-- [ ] **Code-split** theo route (`React.lazy`) + ErrorBoundary — bundle hiện ~814 kB, cảnh báo >500 kB.
-- [ ] Responsive/contrast đủ 8 màn mới (mới test 390 trên dashboard), keyboard cho virtual table, focus trap modal.
-- [ ] Import/export CSV danh bạ; CRUD Debit Note + rate card; upload/OCR chứng từ; notification + duyệt 2 cấp như bản demo.
-- [ ] Structured logging, rate limit, security headers, backup/restore, chính sách NĐ 13/2023.
-- [ ] Test Firefox/Safari/Edge thật; screen reader.
+- [x] **CI GitHub Actions** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → copy vào `.github/workflows/ci.yml`; push file workflow cần token có scope `workflow`): job `backend` matrix SQLite + PostgreSQL service (`alembic upgrade head` → `alembic check` → pytest), job `frontend` (npm ci, typecheck, build), job `e2e` (cài Chromium bằng `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite dev dùng API thật, chạy E2E, upload ảnh), step validate `docker compose config` cho cả profile `oidc`/`s3`. YAML đã kiểm bằng PyYAML; (chưa chạy trên GitHub runner thật vì môi trường này không có Actions — nhưng các lệnh tương ứng đã chạy local PASS).
+- [x] **Code-split + ErrorBoundary:** 9 trang dùng `React.lazy` + `Suspense` (mỗi màn 1 chunk: 3.8–34 kB); `manualChunks` tách vendor: vendor-react ~224 kB, vendor ~227 kB, index ~144 kB, vendor-router ~93 kB, vendor-oidc ~68 kB, vendor-query ~42 kB — **hết cảnh báo chunk >500 kB**; thêm `ErrorBoundary` (root + theo route, key theo pathname, nút Thử lại/Tải lại).
+- [x] **Responsive/contrast/a11y:** viết 2 script QA mới chạy Chromium thật: `frontend/scripts/qa-responsive.cjs` → 9 route × 2 theme × 3 viewport (1440/1280/390) = **54/54 PASS** (không tràn ngang cấp trang); `frontend/scripts/qa-contrast.cjs` → 9 route × 2 theme = **18/18, 0 phần tử dưới AA** (ước lượng computed style 4.5:1 / 3:1 chữ lớn). **Modal focus trap** (focus vào trong khi mở, Tab/Shift+Tab kẹp trong modal, Esc đóng, trả focus về nút mở); **bàn phím cho bảng ảo hoá** (↑/↓ chọn dòng, Home/End, mở hồ sơ lô theo dòng) — thêm 2 check vào E2E.
+- [ ] **Feature parity còn lại (chưa làm):** import/export CSV danh bạ; CRUD Debit Note + rate card; OCR chứng từ (upload tài liệu đã có từ #4); notification + duyệt 2 cấp như bản demo.
+- [x] **Hardening backend:** structured access log JSON (`logiai.access`: ts, request_id, method, path, status, duration_ms, client) + header `X-Request-ID`; security headers (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, CSP `default-src 'none'` cho API, miễn `/docs`/`/openapi.json`); rate limit cửa sổ 60s theo IP trong bộ nhớ (mặc định 300 req/phút, upload tài liệu 30/phút; 429 + `Retry-After`); `scripts/backup.py` + `app/backup.py` dump/restore JSON 15 bảng + copy/khôi phục thư mục storage local (cập nhật sequence `audit_logs.id` cho PostgreSQL); bổ sung ghi chú NĐ 13/2023 (tối thiểu hoá dữ liệu, mã hoá, lưu trữ/xoá, DPIA — mức khuyến nghị, chưa chứng nhận). Test: `tests/test_hardening.py` + `tests/test_backup.py` → pytest **28 passed** cả SQLite & PostgreSQL (SQLite + PG service); E2E PostgreSQL qua entrypoint **51/51 PASS**; `qa-responsive`/`qa-contrast` PASS.
+- [ ] **Test Firefox/Safari/Edge thật; screen reader:** mới chạy Chromium headless; chưa test trình duyệt khác hoặc screen reader (NVDA/VoiceOver).
 
 ## Nhóm tích hợp thật (cần tài khoản/API của bạn)
 

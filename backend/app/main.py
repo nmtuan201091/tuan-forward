@@ -11,6 +11,7 @@ from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import auth, models, schemas, storage
+from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
 from .seed import STAGE_DEFS, seed_if_empty
@@ -31,6 +32,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="LogiAI OS API", version="0.3.0", lifespan=lifespan)
+# Middleware vận hành (log JSON + request id + security headers + rate limit) — đăng ký trước
+# để CORS (đăng ký sau, nằm ngoài cùng) vẫn gắn header cho cả response 429.
+install_middlewares(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

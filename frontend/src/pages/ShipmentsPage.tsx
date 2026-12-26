@@ -204,6 +204,23 @@ export function ShipmentsPage() {
     }
   }, [hasNextPage, isFetchingNextPage, isPlaceholderData, rows.length, lastVirtualIndex, fetchNextPage]);
 
+  // Điều hướng bảng bằng bàn phím: ↑/↓ chọn dòng, Home/End tới đầu/cuối (mở hồ sơ lô bên dưới).
+  const handleTableKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (rows.length === 0) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const currentIndex = rows.findIndex((r) => r.original.id === selectedId);
+    let nextIndex = currentIndex;
+    if (e.key === "ArrowDown") nextIndex = currentIndex < 0 ? 0 : Math.min(rows.length - 1, currentIndex + 1);
+    else if (e.key === "ArrowUp") nextIndex = currentIndex < 0 ? 0 : Math.max(0, currentIndex - 1);
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = rows.length - 1;
+    const target = rows[nextIndex];
+    if (!target) return;
+    setSelectedId(target.original.id);
+    rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+  };
+
   const openCreate = () => {
     setFormError(null);
     setFormState({ mode: "create" });
@@ -278,7 +295,7 @@ export function ShipmentsPage() {
               {rows.length}/{total}
             </span>
           </h2>
-          <span className="cell-sub">Bảng ảo hoá — cuộn dọc trong khung để tải thêm</span>
+          <span className="cell-sub">Bảng ảo hoá — cuộn dọc để tải thêm · phím ↑/↓ chọn lô</span>
         </header>
 
         <div className="toolbar">
@@ -309,7 +326,13 @@ export function ShipmentsPage() {
           </span>
         </div>
 
-        <div className="vt-scroll" ref={scrollRef} tabIndex={0} aria-label="Bảng lô hàng, cuộn dọc để xem thêm">
+        <div
+          className="vt-scroll"
+          ref={scrollRef}
+          tabIndex={0}
+          aria-label="Bảng lô hàng — dùng phím mũi tên Lên/Xuống để chọn lô, cuộn dọc để xem thêm"
+          onKeyDown={handleTableKeyDown}
+        >
           <div className="vt-table" style={{ minWidth: totalWidth }}>
             <div className="vt-head" style={{ gridTemplateColumns: gridTemplate }} role="row">
               {table.getHeaderGroups()[0]?.headers.map((header) => (
@@ -340,6 +363,7 @@ export function ShipmentsPage() {
                 return (
                   <div
                     key={row.id}
+                    id={`ship-row-${row.original.id}`}
                     className={`vt-row${selectedId === row.original.id ? " selected" : ""}`}
                     role="row"
                     style={{

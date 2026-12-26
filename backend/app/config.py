@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     s3_secret_key: str = ""
     s3_auto_create_bucket: bool = True
     max_upload_mb: int = 10
+    # Rate limit trong bộ nhớ (cửa sổ 60 giây theo IP): mặc định & riêng cho upload tài liệu
+    rate_limit_per_minute: int = 300
+    rate_limit_upload_per_minute: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

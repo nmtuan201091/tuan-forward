@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useOperations } from "../api/hooks";
 import type { Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
 
 const NAV: { view: ViewKey; label: string }[] = [
@@ -37,6 +38,7 @@ export function AppLayout() {
   const [opsId, setOpsId] = useState("ops-export");
   const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
   const { user, isDev, switchDevUser, logout } = useAuth();
   const operationsQuery = useOperations();
   const operations = operationsQuery.data ?? [];
@@ -189,7 +191,9 @@ export function AppLayout() {
         </header>
 
         <main className="page-content">
-          <Outlet context={ctx} />
+          <ErrorBoundary key={location.pathname}>
+            <Outlet context={ctx} />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

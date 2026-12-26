@@ -1,16 +1,27 @@
+import { Suspense, lazy } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AppLayout } from "./layout/AppLayout";
-import { AuditPage } from "./pages/AuditPage";
 import { AuthCallback } from "./pages/AuthCallback";
-import { CarriersPage } from "./pages/CarriersPage";
-import { ContactsPage } from "./pages/ContactsPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { DocsPage } from "./pages/DocsPage";
-import { ShipmentsPage } from "./pages/ShipmentsPage";
-import { TrashPage } from "./pages/TrashPage";
-import { VisionPage } from "./pages/VisionPage";
-import { WorkflowsPage } from "./pages/WorkflowsPage";
+
+// Code-split theo route: mỗi màn là một chunk riêng, tải khi điều hướng tới.
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const ShipmentsPage = lazy(() => import("./pages/ShipmentsPage").then((m) => ({ default: m.ShipmentsPage })));
+const DocsPage = lazy(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
+const VisionPage = lazy(() => import("./pages/VisionPage").then((m) => ({ default: m.VisionPage })));
+const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
+const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ default: m.CarriersPage })));
+const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
+const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })));
+const TrashPage = lazy(() => import("./pages/TrashPage").then((m) => ({ default: m.TrashPage })));
+
+const PageFallback = (
+  <div className="page">
+    <div className="card state-card">Đang tải màn…</div>
+  </div>
+);
+
+const page = (node: React.ReactNode) => <Suspense fallback={PageFallback}>{node}</Suspense>;
 
 export const router = createBrowserRouter([
   { path: "/auth/callback", element: <AuthCallback /> },
@@ -23,15 +34,15 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
-      { path: "dashboard", element: <DashboardPage /> },
-      { path: "shipments", element: <ShipmentsPage /> },
-      { path: "docs", element: <DocsPage /> },
-      { path: "vision", element: <VisionPage /> },
-      { path: "audit", element: <AuditPage /> },
-      { path: "carriers", element: <CarriersPage /> },
-      { path: "contacts", element: <ContactsPage /> },
-      { path: "workflows", element: <WorkflowsPage /> },
-      { path: "trash", element: <TrashPage /> },
+      { path: "dashboard", element: page(<DashboardPage />) },
+      { path: "shipments", element: page(<ShipmentsPage />) },
+      { path: "docs", element: page(<DocsPage />) },
+      { path: "vision", element: page(<VisionPage />) },
+      { path: "audit", element: page(<AuditPage />) },
+      { path: "carriers", element: page(<CarriersPage />) },
+      { path: "contacts", element: page(<ContactsPage />) },
+      { path: "workflows", element: page(<WorkflowsPage />) },
+      { path: "trash", element: page(<TrashPage />) },
     ],
   },
   { path: "*", element: <Navigate to="/dashboard" replace /> },

@@ -14,4 +14,19 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Tách vendor thành chunk riêng để tận dụng cache & giữ chunk dưới ngưỡng cảnh báo 500 kB.
+        manualChunks(id: string) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("oidc-client-ts")) return "vendor-oidc";
+          if (id.includes("@tanstack/react-query") || id.includes("@tanstack/query-core")) return "vendor-query";
+          if (id.includes("react-router") || id.includes("@remix-run")) return "vendor-router";
+          if (id.includes("react-dom") || id.includes("/react/") || id.includes("scheduler")) return "vendor-react";
+          return "vendor";
+        },
+      },
+    },
+  },
 });

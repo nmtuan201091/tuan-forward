@@ -406,6 +406,40 @@ const check = (name, ok, detail = "") => {
   await waitFor(`(() => { const first = document.querySelector('.vt-row')?.innerText || ''; return first.includes('An Cường Pro'); })()`, "sort customer asc");
   check("shipments: server sort (customer asc) via header click", true);
 
+  // Quality: modal focus trap + Esc trả focus
+  await evaluate(cdp, `(() => { const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('+ Thêm lô hàng')); if (!btn) throw new Error('add button'); btn.focus(); btn.click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#shipmentForm')`, "modal for focus trap");
+  await sleep(150);
+  const focusStart = await evaluate(cdp, `!!document.activeElement && !!document.activeElement.closest('.modal-box')`);
+  let trapped = true;
+  for (let i = 0; i < 24; i += 1) {
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    const inside = await evaluate(cdp, `!!document.activeElement && !!document.activeElement.closest('.modal-box')`);
+    if (!inside) trapped = false;
+  }
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await waitFor(`!document.querySelector('#shipmentForm')`, "modal closed by Esc");
+  await sleep(200);
+  const focusBack = await evaluate(cdp, `((document.activeElement?.textContent || '').includes('Thêm lô hàng'))`);
+  check("quality: modal focus trap (focus inside, 24 Tab stays inside, Esc closes & returns focus)", focusStart && trapped && focusBack, JSON.stringify({ focusStart, trapped, focusBack }));
+  await sleep(200);
+
+  // Quality: điều hướng bảng ảo hoá bằng bàn phím ↑/↓
+  await evaluate(cdp, `(() => { const el = document.querySelector('.vt-scroll'); if (!el) throw new Error('no vt-scroll'); el.focus(); return true; })()`);
+  const press = async (key, vk) => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: vk });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: vk });
+  };
+  await press("ArrowDown", 40);
+  await waitFor(`!!document.querySelector('.vt-row.selected') && !!document.querySelector('#shipDetailCard')`, "ArrowDown selects first row + opens detail");
+  const sel1 = await evaluate(cdp, `document.querySelector('.vt-row.selected')?.id || ''`);
+  await press("ArrowDown", 40);
+  await waitFor(`(() => { const sel = document.querySelector('.vt-row.selected')?.id || ''; const title = document.querySelector('#shipDetailTitle')?.textContent || ''; return sel !== ${JSON.stringify(sel1)} && sel.length > 0 && title.includes(sel.replace('ship-row-', '')); })()`, "ArrowDown moves selection & detail loaded");
+  const sel2 = await evaluate(cdp, `({ id: document.querySelector('.vt-row.selected')?.id || '', detailOpen: !!document.querySelector('#shipDetailCard'), title: document.querySelector('#shipDetailTitle')?.textContent || '' })`);
+  check("quality: keyboard ArrowDown selects row + moves selection, detail panel follows", sel2.id !== sel1 && sel2.detailOpen && sel2.title.includes(sel2.id.replace('ship-row-', '')), JSON.stringify({ sel1, sel2 }));
+
   /* ---------------- Dashboard dark/light + screenshot ---------------- */
   await go("dashboard");
   await waitFor(`document.querySelectorAll('.kpi-card').length === 4`, "dashboard back");

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export function PageHeader({
   title,
@@ -66,19 +66,65 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Focus trap: đưa focus vào modal khi mở, giữ Tab trong modal, Esc đóng, trả focus về nơi mở.
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const FOCUSABLE =
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const box = boxRef.current;
+    const focusables = () =>
+      box
+        ? Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement)
+        : [];
+    const timer = window.setTimeout(() => {
+      const items = focusables();
+      (items[0] ?? box)?.focus();
+    }, 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !box) return;
+      const items = focusables();
+      if (items.length === 0) {
+        e.preventDefault();
+        box.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !box.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !box.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", onKey, true);
+      const prev = prevFocusRef.current;
+      if (prev && document.contains(prev)) prev.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
   return (
     <div className="modal-overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} ref={boxRef} tabIndex={-1}>
         <header className="modal-header">
           <h2 className="modal-title">{title}</h2>
           <button type="button" className="close-btn" aria-label="Đóng hộp thoại" onClick={onClose}>
