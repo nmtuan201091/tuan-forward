@@ -44,7 +44,7 @@ Báo cáo tự động: `assets/qa/qa-report-before.json`, `qa-report-after.json
 | 4 | Mobile: header chia 3–4 hàng, nút “Hỏi trợ lý” chiếm chỗ | Nút menu gọn, select co giãn, nút hành động chia đều hàng dưới |
 | 5 | Bảng tracking/claims/carriers/debit note bị cắt ngang trên mobile (nằm trong `.table-wrap`, không thấy đường cuộn) | Giữ cuộn ngang trong card (đã xác nhận document không tràn ngang); tiêu đề card + tab-pills wrap gọn |
 | 6 | Tiêu đề workbench chứng từ và tab bị dồn chữ xấu ở 390px | Bỏ gradient header, thêm `.doc-workbench` cho phép wrap, tab-pills wrap |
-| 7 | Còn nhiều copy “AI” chung chung (tiêu đề màn, nút, KPI, agent log, data mẫu) | Đổi sang ngôn ngữ nghiệp vụ; giữ thương hiệu “LogiAI / LogiAI OS” và tên “Trợ lý LogiAI” |
+| 7 | Còn nhiều copy “AI” chung chung (tiêu đề màn, nút, KPI, agent log, data mẫu) | Đổi sang ngôn ngữ nghiệp vụ; giữ thương hiệu “TunForwarder / TunForwarder” và tên “Trợ lý TunForwarder” |
 | 8 | Hành động gửi Email/Zalo trông như gửi thật | Badge topbar “Bản mô phỏng”; nút “Mô phỏng gửi…”, toast tiền tố `[Mô phỏng]`, ghi chú cố định trong modal footer; camera preview ghi “MÔ PHỎNG • OCR + DETECT” |
 | 9 | Gradient trang trí ở header workbench & vùng biểu đồ OTIF; animation inline | Bỏ gradient, dùng nền phẳng + bảng màu navy `#1F4E79`; bỏ `animation:fadeInSlide` inline |
 | 10 | Emoji/ký hiệu trang trí ✓ ⚠ trong nút và kết luận | Bỏ ký hiệu, dùng chữ + màu trạng thái |
@@ -621,7 +621,7 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
   - Ô `#bkNo`, `#qtNo`, `#ivNo` có placeholder “Để trống sẽ tự sinh”; `#csDeclNo` placeholder “Để trống sẽ tự sinh (hoặc nhập số thật)”; ghi chú từng tab.
 - **In / Lưu PDF báo giá & hóa đơn (`openPrintDoc`):**
   - Nút `#btnPrintQuote` trong tab Báo giá (cạnh “Lưu báo giá”); nút `#btnPrintInvoice` trong tab Hóa đơn (disabled khi chưa có số hóa đơn); `#btnDoPrint` gọi `window.print()`; `#btnClosePrint` đóng modal.
-  - Phiếu xem trước `#printArea` (`.print-doc`, nền trắng chữ đậm): tiêu đề “LogiAI OS Logistics”, tag “BÁO GIÁ VẬN CHUYỂN” / “HÓA ĐƠN THANH TOÁN”; lưới thông tin (số, hiệu lực/ngày, khách, lô, tuyến, mode/dịch vụ, Incoterm, ETD/ETA; hóa đơn thêm trạng thái, ngày phát hành, hạn thanh toán); bảng dòng phí (STT, mô tả, SL, đơn vị, đơn giá, thành tiền); tổng báo giá hoặc tổng hóa đơn + đã thu/còn lại; lịch sử thanh toán (nếu có); ghi chú; footer “Bản mô phỏng — không có giá trị pháp lý. Ngày lập … Người lập …”.
+  - Phiếu xem trước `#printArea` (`.print-doc`, nền trắng chữ đậm): tiêu đề “TunForwarder Logistics”, tag “BÁO GIÁ VẬN CHUYỂN” / “HÓA ĐƠN THANH TOÁN”; lưới thông tin (số, hiệu lực/ngày, khách, lô, tuyến, mode/dịch vụ, Incoterm, ETD/ETA; hóa đơn thêm trạng thái, ngày phát hành, hạn thanh toán); bảng dòng phí (STT, mô tả, SL, đơn vị, đơn giá, thành tiền); tổng báo giá hoặc tổng hóa đơn + đã thu/còn lại; lịch sử thanh toán (nếu có); ghi chú; footer “Bản mô phỏng — không có giá trị pháp lý. Ngày lập … Người lập …”.
   - CSS `.print-doc*` (`.print-doc-head`, `.print-doc-brand`, `.print-doc-sub`, `.print-doc-tag`, `.print-doc-grid`, `.print-table`, `.print-total`, `.print-summary`, `.print-sub`, `.print-note`, `.print-foot`) + `@media print` ẩn mọi thứ trừ `#printArea`, nền trắng, bỏ border/shadow modal; mobile `.print-doc` padding nhỏ + lưới 1 cột.
   - In thật sử dụng hộp thoại In của trình duyệt (chọn “Save as PDF”); chưa dùng thư viện PDF nhúng.
 - **Xuất CSV lô hàng (`exportCoreShipmentsCsv`, nút `#btnExportShipments`):**
@@ -948,7 +948,7 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 
 ## 32. Nhóm ưu tiên cao #6 — Keycloak OIDC (26/12/2026)
 
-- [x] `deploy/keycloak/realm-logiai.json`: realm `logiai`, client `logiai-web` (PKCE S256), roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `logiai-web`, post-logout redirect.
+- [x] `deploy/keycloak/realm-tunforwarder.json`: realm `tunforwarder`, client `tunforwarder-web` (PKCE S256), roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `tunforwarder-web`, post-logout redirect.
 - [x] `docker-compose.yml`: service `keycloak` profile `oidc` (port 8081, `start-dev --import-realm`); `docker compose --profile oidc config -q` hợp lệ.
 - [x] `deploy/keycloak/README.md`: lệnh chạy, biến `AUTH_MODE=oidc`, `OIDC_*`, `VITE_OIDC_*`, user mẫu, lưu ý `OIDC_ISSUER` vs `OIDC_JWKS_URL`.
 - [x] `backend/tests/test_oidc.py` (8 test) — RSA key tự sinh, JWKS/discovery giả lập: chữ ký, hết hạn, issuer, audience, role `roles`/`realm_access.roles`, `/me`, 401, staff 403 ở endpoint admin → pytest **25 passed** SQLite & PostgreSQL.

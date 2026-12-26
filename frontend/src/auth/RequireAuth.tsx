@@ -14,7 +14,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
           <div className="auth-brand">
             <span className="auth-mark" aria-hidden="true" />
             <div>
-              <h1>LogiAI OS</h1>
+              <h1>TunForwarder</h1>
               <p>Đang kiểm tra phiên đăng nhập…</p>
             </div>
           </div>

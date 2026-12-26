@@ -85,7 +85,7 @@ export function AppLayout() {
             <BrandMark />
           </span>
           <div className="brand-text">
-            <strong>LogiAI OS</strong>
+            <strong>TunForwarder</strong>
             <span>Điều hành logistics &amp; chứng từ</span>
           </div>
         </div>

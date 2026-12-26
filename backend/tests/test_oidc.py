@@ -10,8 +10,8 @@ from fastapi import HTTPException
 from app import auth
 from app.config import settings
 
-ISSUER = "http://issuer.test/realms/logiai"
-AUDIENCE = "logiai-web"
+ISSUER = "http://issuer.test/realms/tunforwarder"
+AUDIENCE = "tunforwarder-web"
 
 
 def _gen_key():
@@ -52,7 +52,7 @@ def make_token(private_key=PRIVATE_KEY, **overrides):
         "iat": now,
         "exp": now + 300,
         "name": "Quản Trị OIDC",
-        "email": "admin@logiai.test",
+        "email": "admin@tunforwarder.test",
         "roles": ["admin"],
     }
     payload.update(overrides)
@@ -62,7 +62,7 @@ def make_token(private_key=PRIVATE_KEY, **overrides):
 def test_oidc_valid_admin_token_from_roles(oidc_settings):
     user = auth._verify_oidc(make_token())
     assert user.role == "admin" and user.mode == "oidc"
-    assert user.name == "Quản Trị OIDC" and user.email == "admin@logiai.test"
+    assert user.name == "Quản Trị OIDC" and user.email == "admin@tunforwarder.test"
 
 
 def test_oidc_staff_role_from_realm_access(oidc_settings):
@@ -91,7 +91,7 @@ def test_oidc_expired_token(oidc_settings):
 
 def test_oidc_wrong_issuer_and_audience(oidc_settings):
     with pytest.raises(HTTPException) as e1:
-        auth._verify_oidc(make_token(iss="http://evil.test/realms/logiai"))
+        auth._verify_oidc(make_token(iss="http://evil.test/realms/tunforwarder"))
     assert e1.value.status_code == 401
     with pytest.raises(HTTPException) as e2:
         auth._verify_oidc(make_token(aud="another-client"))

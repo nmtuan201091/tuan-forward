@@ -11,8 +11,8 @@ from jwt import PyJWKClient
 from .config import settings
 
 DEV_USERS: dict[str, dict[str, str]] = {
-    "dev-admin": {"name": "Trần Minh Quân", "email": "quan.tran@logiai.dev", "role": "admin"},
-    "dev-staff": {"name": "Nguyễn Thu Hà", "email": "ha.nguyen@logiai.dev", "role": "staff"},
+    "dev-admin": {"name": "Trần Minh Quân", "email": "quan.tran@tunforwarder.dev", "role": "admin"},
+    "dev-staff": {"name": "Nguyễn Thu Hà", "email": "ha.nguyen@tunforwarder.dev", "role": "staff"},
 }
 
 _bearer = HTTPBearer(auto_error=False)

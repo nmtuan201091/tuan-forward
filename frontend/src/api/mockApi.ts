@@ -510,15 +510,15 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const input = bodyOf<{ username?: string; password?: string }>(body);
       const u = (input.username || "").trim().toLowerCase();
       const p = input.password || "";
-      const isAdmin = (u === "admin" || u === "quan.tran@logiai.dev") && p === "admin";
-      const isStaff = (u === "staff" || u === "ha.nguyen@logiai.dev") && p === "staff";
+      const isAdmin = (u === "admin" || u === "quan.tran@tunforwarder.dev") && p === "admin";
+      const isStaff = (u === "staff" || u === "ha.nguyen@tunforwarder.dev") && p === "staff";
       if (!isAdmin && !isStaff) throw new MockHttpError(401, "Sai tài khoản hoặc mật khẩu.");
       const role = isAdmin ? "admin" : "staff";
       return {
         token: isAdmin ? "dev-admin" : "dev-staff",
         user: {
           name: isAdmin ? "Trần Minh Quân" : "Nguyễn Thu Hà",
-          email: isAdmin ? "quan.tran@logiai.dev" : "ha.nguyen@logiai.dev",
+          email: isAdmin ? "quan.tran@tunforwarder.dev" : "ha.nguyen@tunforwarder.dev",
           role,
           mode: "dev",
         },

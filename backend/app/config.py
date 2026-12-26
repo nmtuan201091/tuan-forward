@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     oidc_audience: str = ""
     oidc_jwks_url: str = ""
     oidc_role_claim: str = "roles"
-    oidc_admin_roles: str = "admin,administrator,logiai-admin,logistics-admin"
+    oidc_admin_roles: str = "admin,administrator,tunforwarder-admin,logistics-admin"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # None = tự quyết định: SQLite → True (dev/test tiện), PostgreSQL → False (bắt buộc chạy alembic).
     auto_create_tables: bool | None = None

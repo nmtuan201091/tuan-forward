@@ -1,6 +1,6 @@
-# LogiAI OS — Backend API (FastAPI + SQLAlchemy 2 + PostgreSQL)
+# TunForwarder — Backend API (FastAPI + SQLAlchemy 2 + PostgreSQL)
 
-Backend cho MVP nội bộ LogiAI OS: REST API cho 8 màn của frontend (`../frontend/`), seed dữ liệu mẫu, auth dev/OIDC và RBAC.
+Backend cho MVP nội bộ TunForwarder: REST API cho 8 màn của frontend (`../frontend/`), seed dữ liệu mẫu, auth dev/OIDC và RBAC.
 
 ## Stack
 
@@ -100,7 +100,7 @@ cd backend
 | `OIDC_AUDIENCE` | — | Audience của access token (nếu bật kiểm tra `aud`) |
 | `OIDC_JWKS_URL` | — | Ghi đè URL JWKS (bỏ trống → lấy từ discovery) |
 | `OIDC_ROLE_CLAIM` | `roles` | Claim chứa vai trò (hỗ trợ thêm `realm_access.roles` của Keycloak) |
-| `OIDC_ADMIN_ROLES` | `admin,administrator,logiai-admin,logistics-admin` | Các role được map thành `admin` |
+| `OIDC_ADMIN_ROLES` | `admin,administrator,tunforwarder-admin,logistics-admin` | Các role được map thành `admin` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin cách nhau dấu phẩy |
 | `AUTO_CREATE_TABLES` | bỏ trống | Bỏ trống: SQLite `true`, PostgreSQL `false`. `true` = `create_all` khi startup (dev/test); `false` = bắt buộc `alembic upgrade head` |
 | `STORAGE_BACKEND` | `local` | `local` hoặc `s3` (S3/MinIO) |
@@ -118,9 +118,9 @@ cd backend
 ## Auth & phân quyền
 
 - **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
-- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo `admin`/`admin`, `staff`/`staff` (hoặc email công ty `quan.tran@logiai.dev` / `ha.nguyen@logiai.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`; audit log ghi `Đăng nhập`.
+- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo `admin`/`admin`, `staff`/`staff` (hoặc email công ty `quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`; audit log ghi `Đăng nhập`.
 - **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`. `POST /auth/login` trả 400 (chỉ dùng SSO).
-- **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-logiai.json` (client `logiai-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `logiai-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
+- **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-tunforwarder.json` (client `tunforwarder-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `tunforwarder-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
 - **Kiểm chứng OIDC không cần IdP:** `tests/test_oidc.py` (8 test: sinh RSA key, giả lập JWKS/discovery; chữ ký, hết hạn, issuer, audience, map role từ `roles` & `realm_access.roles`, `GET /me` → `mode: oidc`, thiếu/sai token 401, staff 403 ở endpoint admin). **Chưa chạy Keycloak thật** trong môi trường này (không Docker daemon) — cần máy có Docker để nghiệm thu cuối.
 - **RBAC:**
   - `staff`: xem tất cả; tạo/sửa lô hàng, liên hệ; cập nhật cut-off, claim; đối soát Debit Note; chạy thử workflow.

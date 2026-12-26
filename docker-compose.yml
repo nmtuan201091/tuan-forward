@@ -1,4 +1,4 @@
-# LogiAI OS — stack MVP: PostgreSQL 16 + FastAPI + React (nginx)
+# TunForwarder — stack MVP: PostgreSQL 16 + FastAPI + React (nginx)
 # Chạy: docker compose up --build  → web http://localhost:8080, api http://localhost:8000
 services:
   db:
@@ -26,7 +26,7 @@ services:
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
       OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}
-      OIDC_ADMIN_ROLES: ${OIDC_ADMIN_ROLES:-admin,administrator,logiai-admin,logistics-admin}
+      OIDC_ADMIN_ROLES: ${OIDC_ADMIN_ROLES:-admin,administrator,tunforwarder-admin,logistics-admin}
       CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
       # Schema do alembic quản lý (entrypoint chạy `alembic upgrade head` trước khi start uvicorn)
       AUTO_CREATE_TABLES: "false"
@@ -54,7 +54,7 @@ services:
         VITE_USE_MOCK: "false"
         VITE_API_BASE_URL: /api
         VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
-        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-logiai-web}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-tunforwarder-web}
         VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI:-}
     ports:
       - "8080:80"
@@ -77,7 +77,7 @@ services:
       - miniodata:/data
 
   # Keycloak OIDC (tùy chọn): docker compose --profile oidc up --build
-  # Xem deploy/keycloak/README.md — realm logiai, client logiai-web (PKCE), user admin/admin & staff/staff
+  # Xem deploy/keycloak/README.md — realm tunforwarder, client tunforwarder-web (PKCE), user admin/admin & staff/staff
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     profiles: ["oidc"]
@@ -87,7 +87,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
       KC_HTTP_PORT: "8080"
     volumes:
-      - ./deploy/keycloak/realm-logiai.json:/opt/keycloak/data/import/realm-logiai.json:ro
+      - ./deploy/keycloak/realm-tunforwarder.json:/opt/keycloak/data/import/realm-tunforwarder.json:ro
     ports:
       - "8081:8080"
 

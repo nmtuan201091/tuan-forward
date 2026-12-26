@@ -579,7 +579,7 @@
       "contactName": "Trần Minh Quân",
       "title": "Điều phối viên Xuất khẩu",
       "phone": "0900 000 115",
-      "email": "quan.tran@logiai-demo.vn",
+      "email": "quan.tran@tunforwarder-demo.vn",
       "zalo": "",
       "address": "VP Hải Phòng",
       "tags": [
@@ -599,7 +599,7 @@
       "contactName": "Nguyễn Thu Hà",
       "title": "Chuyên viên chứng từ",
       "phone": "0900 000 116",
-      "email": "ha.nguyen@logiai-demo.vn",
+      "email": "ha.nguyen@tunforwarder-demo.vn",
       "zalo": "",
       "address": "VP Hải Phòng",
       "tags": [
@@ -619,7 +619,7 @@
       "contactName": "Lê Thị Mai",
       "title": "Kế toán cước",
       "phone": "0900 000 117",
-      "email": "mai.le@logiai-demo.vn",
+      "email": "mai.le@tunforwarder-demo.vn",
       "zalo": "",
       "address": "VP TP. Hồ Chí Minh",
       "tags": [
@@ -793,7 +793,7 @@
       "contactName": "Bà Hoàng Thị Lan (Warehouse Manager)",
       "phone": "0909 331 742",
       "email": "lan.ht@tancang3pl.vn",
-      "aiDiagnosis": "Độ chính xác tồn kho đạt 99.8%. Hệ thống quét mã vạch & camera cửa xuất đồng bộ mượt mà với LogiAI Vision."
+      "aiDiagnosis": "Độ chính xác tồn kho đạt 99.8%. Hệ thống quét mã vạch & camera cửa xuất đồng bộ mượt mà với TunForwarder Vision."
     }
   ],
   "claims": [
@@ -987,7 +987,7 @@
       "id": "lwf-doc-check",
       "name": "Email Chứng từ PDF → Đối chiếu chéo Invoice/PL/BL trước khi truyền Hải quan",
       "category": "Chứng từ XNK (Docs)",
-      "trigger": "Khi Khách hàng/Đại lý gửi email đính kèm bộ chứng từ vào docs@logiai.vn",
+      "trigger": "Khi Khách hàng/Đại lý gửi email đính kèm bộ chứng từ vào docs@tunforwarder.vn",
       "active": true,
       "runsToday": 26,
       "timeSaved": "45 phút/lô hàng",

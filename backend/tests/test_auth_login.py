@@ -7,7 +7,7 @@ def test_login_dev_admin_staff_and_email(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["token"] == "dev-admin" and body["user"]["role"] == "admin" and body["user"]["mode"] == "dev"
-    assert body["user"]["name"] == "Trần Minh Quân" and body["user"]["email"] == "quan.tran@logiai.dev"
+    assert body["user"]["name"] == "Trần Minh Quân" and body["user"]["email"] == "quan.tran@tunforwarder.dev"
     me = client.get("/me", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.status_code == 200 and me.json()["role"] == "admin"
 
@@ -15,11 +15,11 @@ def test_login_dev_admin_staff_and_email(client):
     assert s.status_code == 200
     sm = s.json()
     assert sm["token"] == "dev-staff" and sm["user"]["role"] == "staff" and sm["user"]["name"] == "Nguyễn Thu Hà"
-    assert sm["user"]["email"] == "ha.nguyen@logiai.dev"
+    assert sm["user"]["email"] == "ha.nguyen@tunforwarder.dev"
 
-    e = client.post("/auth/login", json={"username": "ha.nguyen@logiai.dev", "password": "staff"})
+    e = client.post("/auth/login", json={"username": "ha.nguyen@tunforwarder.dev", "password": "staff"})
     assert e.status_code == 200 and e.json()["token"] == "dev-staff"
-    e2 = client.post("/auth/login", json={"username": "QUAN.TRAN@logiai.dev", "password": "admin"})
+    e2 = client.post("/auth/login", json={"username": "QUAN.TRAN@tunforwarder.dev", "password": "admin"})
     assert e2.status_code == 200 and e2.json()["token"] == "dev-admin"
 
 
@@ -33,7 +33,7 @@ def test_login_dev_invalid_credentials_and_audit(client, admin):
     assert client.post("/auth/login", json={"username": "admin"}).status_code == 422
 
     logs = client.get("/audit-logs", params={"entityType": "auth"}, headers=admin).json()
-    assert any(l["action"] == "Đăng nhập" and l["entityId"] == "quan.tran@logiai.dev" for l in logs)
+    assert any(l["action"] == "Đăng nhập" and l["entityId"] == "quan.tran@tunforwarder.dev" for l in logs)
 
 
 def test_login_rejected_in_oidc_mode(client, monkeypatch):

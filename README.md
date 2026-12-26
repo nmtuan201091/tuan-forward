@@ -1,6 +1,6 @@
 <div align="center">
 
-# LogiAI OS
+# TunForwarder
 
 **Bàn điều phối vận tải biển, chứng từ & đối soát cước** — MVP mô phỏng với backend FastAPI + PostgreSQL và frontend React + TypeScript.
 
@@ -14,7 +14,7 @@
 
 ## Giới thiệu
 
-LogiAI OS mô phỏng luồng vận hành hằng ngày của một forwarder: theo dõi lô hàng, cut-off, cảnh báo rủi ro, hồ sơ chứng từ, duyệt nhiều cấp, đối soát Debit Note với rate card hợp đồng, quản lý danh bạ và phân quyền **Quản trị / Nhân viên**. Toàn bộ dữ liệu là **dữ liệu mẫu** phục vụ demo & kiểm thử.
+TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder: theo dõi lô hàng, cut-off, cảnh báo rủi ro, hồ sơ chứng từ, duyệt nhiều cấp, đối soát Debit Note với rate card hợp đồng, quản lý danh bạ và phân quyền **Quản trị / Nhân viên**. Toàn bộ dữ liệu là **dữ liệu mẫu** phục vụ demo & kiểm thử.
 
 - **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (4 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
 - **Frontend:** React 19 + Vite 6 + TypeScript strict, TanStack Query v5, TanStack Table v8 + Virtual v3, React Hook Form + Zod v4, React Router v7, `oidc-client-ts`.
@@ -82,7 +82,7 @@ uvicorn app.main:app --reload --port 8000
 # API docs: http://127.0.0.1:8000/docs · health: http://127.0.0.1:8000/health
 ```
 
-- **PostgreSQL:** đặt `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/logiai` rồi chạy `.venv/bin/alembic upgrade head` (xem [backend/README.md](backend/README.md)).
+- **PostgreSQL:** đặt `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/tunforwarder` rồi chạy `.venv/bin/alembic upgrade head` (xem [backend/README.md](backend/README.md)).
 - **Không có PostgreSQL server?** Dùng cluster nhúng cho test/dev: `.venv/bin/python scripts/with_pg.py --fresh -- .venv/bin/python -m pytest -q`.
 
 ### 2) Frontend (React + Vite)
@@ -104,13 +104,13 @@ Mở http://localhost:5173 → tự chuyển về **`/login`**.
 | `admin` | `admin` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác |
 | `staff` | `staff` | Nhân viên | Xem/thêm/sửa, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt |
 
-> Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_STAFF_PASSWORD` phía backend. Đăng nhập bằng email công ty cũng được hỗ trợ (`quan.tran@logiai.dev`, `ha.nguyen@logiai.dev`).
+> Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_STAFF_PASSWORD` phía backend. Đăng nhập bằng email công ty cũng được hỗ trợ (`quan.tran@tunforwarder.dev`, `ha.nguyen@tunforwarder.dev`).
 
 ### 3) Toàn bộ stack bằng Docker Compose
 
 ```bash
 docker compose up --build          # web http://localhost:8080 · api http://localhost:8000 · db postgres:16
-# Tuỳ chọn: Keycloak SSO (realm logiai, client logiai-web PKCE, user admin/admin & staff/staff)
+# Tuỳ chọn: Keycloak SSO (realm tunforwarder, client tunforwarder-web PKCE, user admin/admin & staff/staff)
 docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ```
 
@@ -143,7 +143,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ```text
 backend/              FastAPI app, models/schemas, Alembic migrations (4), seed, tests, scripts (backup, with_pg), storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
-deploy/keycloak/      Realm export logiai-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
+deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
 docs/                 VIEC-CON-TON (backlog), HANDOFF, QA-CHECKLIST, screenshots/ (ảnh cho README)
 scripts/              cdp-utils.cjs (dùng bởi E2E/QA), install-ci.sh

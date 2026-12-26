@@ -1,9 +1,9 @@
-# Keycloak OIDC cho LogiAI OS (profile `oidc`)
+# Keycloak OIDC cho TunForwarder (profile `oidc`)
 
-Realm export `realm-logiai.json` tạo sẵn: realm **logiai**, client **logiai-web** (public + PKCE S256, Authorization Code),
+Realm export `realm-tunforwarder.json` tạo sẵn: realm **tunforwarder**, client **tunforwarder-web** (public + PKCE S256, Authorization Code),
 2 realm role **admin** / **staff**, 2 user mẫu và 2 protocol mapper:
 - `realm roles to claim roles`: đưa realm roles vào claim `roles` (ID token + access token + userinfo).
-- `audience logiai-web`: thêm `aud = logiai-web` vào access token (backend kiểm tra `OIDC_AUDIENCE`).
+- `audience tunforwarder-web`: thêm `aud = tunforwarder-web` vào access token (backend kiểm tra `OIDC_AUDIENCE`).
 
 | User | Password | Vai trò trong app | Quyền |
 |---|---|---|---|
@@ -16,11 +16,11 @@ Từ thư mục gốc repo:
 
 ```bash
 AUTH_MODE=oidc \
-OIDC_ISSUER=http://localhost:8081/realms/logiai \
-OIDC_AUDIENCE=logiai-web \
-OIDC_JWKS_URL=http://keycloak:8080/realms/logiai/protocol/openid-connect/certs \
-VITE_OIDC_AUTHORITY=http://localhost:8081/realms/logiai \
-VITE_OIDC_CLIENT_ID=logiai-web \
+OIDC_ISSUER=http://localhost:8081/realms/tunforwarder \
+OIDC_AUDIENCE=tunforwarder-web \
+OIDC_JWKS_URL=http://keycloak:8080/realms/tunforwarder/protocol/openid-connect/certs \
+VITE_OIDC_AUTHORITY=http://localhost:8081/realms/tunforwarder \
+VITE_OIDC_CLIENT_ID=tunforwarder-web \
 VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback \
 docker compose --profile oidc up --build
 ```
@@ -32,7 +32,7 @@ docker compose --profile oidc up --build
 
 ### Vì sao `OIDC_ISSUER` != `OIDC_JWKS_URL`?
 
-Trình duyệt nhận token với `iss = http://localhost:8081/realms/logiai` (URL công khai), nên backend kiểm tra `iss` bằng URL đó.
+Trình duyệt nhận token với `iss = http://localhost:8081/realms/tunforwarder` (URL công khai), nên backend kiểm tra `iss` bằng URL đó.
 Container `api` không truy cập được `localhost:8081` của host → đặt riêng `OIDC_JWKS_URL` trỏ vào service nội bộ `http://keycloak:8080/.../certs`
 để lấy khoá công khai. Code backend: nếu có `OIDC_JWKS_URL` thì dùng trực tiếp (không gọi discovery), còn `iss` vẫn đối chiếu `OIDC_ISSUER`.
 
@@ -40,16 +40,16 @@ Container `api` không truy cập được `localhost:8081` của host → đặ
 
 ```bash
 # backend
-AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/logiai OIDC_AUDIENCE=logiai-web \
-  OIDC_JWKS_URL=http://localhost:8081/realms/logiai/protocol/openid-connect/certs \
+AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/tunforwarder OIDC_AUDIENCE=tunforwarder-web \
+  OIDC_JWKS_URL=http://localhost:8081/realms/tunforwarder/protocol/openid-connect/certs \
   .venv/bin/python -m uvicorn app.main:app --port 8000
 # frontend
 VITE_USE_MOCK=false VITE_API_BASE_URL=/api \
-VITE_OIDC_AUTHORITY=http://localhost:8081/realms/logiai VITE_OIDC_CLIENT_ID=logiai-web \
+VITE_OIDC_AUTHORITY=http://localhost:8081/realms/tunforwarder VITE_OIDC_CLIENT_ID=tunforwarder-web \
   npm run dev
 ```
 
-`realm-logiai.json` đã cho phép redirect `http://localhost:5173/*` & `http://localhost:8080/*`.
+`realm-tunforwarder.json` đã cho phép redirect `http://localhost:5173/*` & `http://localhost:8080/*`.
 
 ## Đã kiểm chứng ở đâu?
 

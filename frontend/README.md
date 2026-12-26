@@ -1,6 +1,6 @@
-# LogiAI OS — MVP frontend (React + Vite + TS + TanStack Query)
+# TunForwarder — MVP frontend (React + Vite + TS + TanStack Query)
 
-Project frontend cho **MVP nội bộ** LogiAI OS (React 19 + Vite + TypeScript).
+Project frontend cho **MVP nội bộ** TunForwarder (React 19 + Vite + TypeScript).
 Hướng giao diện: **Theme B “Bàn điều phối”** + **trục giờ cut-off 06:00–24:00**.
 
 ## Stack
@@ -43,7 +43,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | `VITE_USE_MOCK` | `true` | `true`: mock API trong trình duyệt; `false`: gọi backend thật |
 | `VITE_API_BASE_URL` | `/api` | URL gốc API (dev: Vite proxy; docker: nginx `/api/`) |
 | `VITE_OIDC_AUTHORITY` | — | Bỏ trống → chế độ dev (chọn Quản trị/Nhân viên ở sidebar). Có giá trị → bật OIDC |
-| `VITE_OIDC_CLIENT_ID` | `logiai-web` | Client ID OIDC |
+| `VITE_OIDC_CLIENT_ID` | `tunforwarder-web` | Client ID OIDC |
 | `VITE_OIDC_SCOPE` | `openid profile email` | Scope |
 | `VITE_OIDC_REDIRECT_URI` | `{origin}/auth/callback` | Redirect URI sau đăng nhập |
 | `VITE_OIDC_ROLE_CLAIM` | `roles` | Claim vai trò (hỗ trợ thêm `realm_access.roles`) |
@@ -53,8 +53,8 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 >
 > OIDC mode: `/login` hiển thị nút **Đăng nhập với Keycloak (SSO)** (form mật khẩu bị ẩn); sau callback, access token được gắn vào mọi request; role `admin` nếu claim khớp `VITE_OIDC_ADMIN_ROLES` phía backend.
 >
-> **Keycloak:** realm export `../deploy/keycloak/realm-logiai.json` + service `keycloak` (profile `oidc`, port 8081) + hướng dẫn `../deploy/keycloak/README.md` — client `logiai-web` (PKCE S256), user `admin`/`admin` & `staff`/`staff`, claim `roles` + `aud=logiai-web`.
-> Chạy nhanh (khi có Docker): `AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/logiai OIDC_AUDIENCE=logiai-web OIDC_JWKS_URL=http://keycloak:8080/realms/logiai/protocol/openid-connect/certs VITE_OIDC_AUTHORITY=http://localhost:8081/realms/logiai VITE_OIDC_CLIENT_ID=logiai-web VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback docker compose --profile oidc up --build`. Màn đăng nhập OIDC đã kiểm tra hiển thị khi đặt `VITE_OIDC_AUTHORITY`; **chưa đăng nhập thật với Keycloak** trong môi trường không Docker.
+> **Keycloak:** realm export `../deploy/keycloak/realm-tunforwarder.json` + service `keycloak` (profile `oidc`, port 8081) + hướng dẫn `../deploy/keycloak/README.md` — client `tunforwarder-web` (PKCE S256), user `admin`/`admin` & `staff`/`staff`, claim `roles` + `aud=tunforwarder-web`.
+> Chạy nhanh (khi có Docker): `AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/tunforwarder OIDC_AUDIENCE=tunforwarder-web OIDC_JWKS_URL=http://keycloak:8080/realms/tunforwarder/protocol/openid-connect/certs VITE_OIDC_AUTHORITY=http://localhost:8081/realms/tunforwarder VITE_OIDC_CLIENT_ID=tunforwarder-web VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback docker compose --profile oidc up --build`. Màn đăng nhập OIDC đã kiểm tra hiển thị khi đặt `VITE_OIDC_AUTHORITY`; **chưa đăng nhập thật với Keycloak** trong môi trường không Docker.
 
 ## 8 màn đã chuyển sang React
 

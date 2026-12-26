@@ -1,5 +1,5 @@
 {
-  "realm": "logiai",
+  "realm": "tunforwarder",
   "enabled": true,
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
@@ -10,15 +10,15 @@
   "defaultSignatureAlgorithm": "RS256",
   "roles": {
     "realm": [
-      { "name": "admin", "description": "Quản trị LogiAI OS — xoá, duyệt, bật/tắt quy trình", "composite": false, "clientRole": false },
+      { "name": "admin", "description": "Quản trị TunForwarder — xoá, duyệt, bật/tắt quy trình", "composite": false, "clientRole": false },
       { "name": "staff", "description": "Nhân viên vận hành — xem/thêm/sửa, chạy thử quy trình", "composite": false, "clientRole": false }
     ],
     "client": {}
   },
   "clients": [
     {
-      "clientId": "logiai-web",
-      "name": "LogiAI OS Web",
+      "clientId": "tunforwarder-web",
+      "name": "TunForwarder Web",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
@@ -62,12 +62,12 @@
           }
         },
         {
-          "name": "audience logiai-web",
+          "name": "audience tunforwarder-web",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "logiai-web",
+            "included.client.audience": "tunforwarder-web",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
@@ -84,7 +84,7 @@
       "emailVerified": true,
       "firstName": "Minh Quân",
       "lastName": "Trần",
-      "email": "admin@logiai.local",
+      "email": "admin@tunforwarder.local",
       "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
       "realmRoles": ["admin"],
       "requiredActions": []
@@ -95,7 +95,7 @@
       "emailVerified": true,
       "firstName": "Thu Hà",
       "lastName": "Nguyễn",
-      "email": "staff@logiai.local",
+      "email": "staff@tunforwarder.local",
       "credentials": [{ "type": "password", "value": "staff", "temporary": false }],
       "realmRoles": ["staff"],
       "requiredActions": []

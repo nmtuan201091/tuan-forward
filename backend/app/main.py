@@ -33,7 +33,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="LogiAI OS API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="TunForwarder API", version="0.3.0", lifespan=lifespan)
 # Middleware vận hành (log JSON + request id + security headers + rate limit) — đăng ký trước
 # để CORS (đăng ký sau, nằm ngoài cùng) vẫn gắn header cho cả response 429.
 install_middlewares(app)

@@ -52,7 +52,7 @@ export function LoginPage() {
           <div className="auth-brand">
             <span className="auth-mark" aria-hidden="true" />
             <div>
-              <h1>LogiAI OS</h1>
+              <h1>TunForwarder</h1>
               <p>Đang kiểm tra phiên đăng nhập…</p>
             </div>
           </div>
@@ -103,13 +103,13 @@ export function LoginPage() {
 
   return (
     <div className="login-screen">
-      <section className="login-hero" aria-label="Giới thiệu LogiAI OS">
+      <section className="login-hero" aria-label="Giới thiệu TunForwarder">
         <div className="login-hero-brand">
           <span className="login-brand-mark">
             <BrandMark />
           </span>
           <div>
-            <strong>LogiAI OS</strong>
+            <strong>TunForwarder</strong>
             <span>Điều hành logistics &amp; chứng từ</span>
           </div>
         </div>
@@ -161,14 +161,14 @@ export function LoginPage() {
               <BrandMark />
             </span>
             <div>
-              <strong>LogiAI OS</strong>
+              <strong>TunForwarder</strong>
               <span>Điều hành logistics &amp; chứng từ</span>
             </div>
           </div>
 
           <div>
             <h2>Đăng nhập</h2>
-            <p className="login-sub">Sử dụng tài khoản LogiAI OS để tiếp tục.</p>
+            <p className="login-sub">Sử dụng tài khoản TunForwarder để tiếp tục.</p>
           </div>
 
           {shownError && (
@@ -277,13 +277,13 @@ export function LoginPage() {
               <button type="button" className="btn btn-primary login-submit" disabled={ssoBusy} onClick={() => void startSso()}>
                 {ssoBusy ? "Đang chuyển tới SSO…" : "Đăng nhập với Keycloak (SSO)"}
               </button>
-              <p className="login-foot">Bạn sẽ được chuyển tới trang đăng nhập của tổ chức rồi quay lại LogiAI OS.</p>
+              <p className="login-foot">Bạn sẽ được chuyển tới trang đăng nhập của tổ chức rồi quay lại TunForwarder.</p>
             </>
           )}
         </div>
 
         <p className="login-panel-foot">
-          LogiAI OS · MVP mô phỏng · <span>React + FastAPI</span>
+          TunForwarder · MVP mô phỏng · <span>React + FastAPI</span>
         </p>
       </main>
     </div>

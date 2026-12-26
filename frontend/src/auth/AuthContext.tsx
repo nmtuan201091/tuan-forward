@@ -30,13 +30,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const DEV_TOKEN_KEY = "logiai-frontend-dev-token";
 const DEV_ROLE_KEY = "logiai-frontend-dev-role";
 const OIDC_AUTHORITY = (import.meta.env.VITE_OIDC_AUTHORITY ?? "").trim();
-const OIDC_CLIENT_ID = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "logiai-web").trim();
+const OIDC_CLIENT_ID = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "tunforwarder-web").trim();
 const OIDC_SCOPE = (import.meta.env.VITE_OIDC_SCOPE ?? "openid profile email").trim();
 const OIDC_ROLE_CLAIM = (import.meta.env.VITE_OIDC_ROLE_CLAIM ?? "roles").trim();
 
 const DEV_USERS: Record<UserRole, { name: string; email: string }> = {
-  admin: { name: "Trần Minh Quân", email: "quan.tran@logiai.dev" },
-  staff: { name: "Nguyễn Thu Hà", email: "ha.nguyen@logiai.dev" },
+  admin: { name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev" },
+  staff: { name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev" },
 };
 
 function readDevToken(): string | null {
@@ -74,7 +74,7 @@ function roleFromUser(u: User): UserRole {
   const profile = u.profile as Record<string, unknown>;
   const raw = profile[OIDC_ROLE_CLAIM] ?? (profile.realm_access as { roles?: unknown } | undefined)?.roles;
   const list = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? raw.split(/[\s,]+/) : [];
-  const isAdmin = list.some((r) => /^(admin|administrator|logiai-admin|logistics-admin)$/i.test(r));
+  const isAdmin = list.some((r) => /^(admin|administrator|tunforwarder-admin|logistics-admin)$/i.test(r));
   return isAdmin ? "admin" : "staff";
 }
 
