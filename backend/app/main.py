@@ -240,6 +240,22 @@ def me(user: auth.CurrentUser = Depends(auth.get_current_user)):
     return schemas.MeOut(name=user.name, email=user.email, role=user.role, mode=user.mode)
 
 
+@app.post("/auth/login", response_model=schemas.LoginOut)
+def login(payload: schemas.LoginIn, db: Session = Depends(get_db)):
+    if settings.auth_mode != "dev":
+        raise HTTPException(400, "AUTH_MODE=oidc — vui lòng đăng nhập bằng SSO (OIDC), không dùng mật khẩu cục bộ.")
+    result = auth.authenticate_dev(payload.username, payload.password)
+    if result is None:
+        raise HTTPException(401, "Sai tài khoản hoặc mật khẩu.")
+    user, token = result
+    log_audit(db, user, "Đăng nhập", "auth", user.email, {"mode": "dev"})
+    db.commit()
+    return schemas.LoginOut(
+        token=token,
+        user=schemas.MeOut(name=user.name, email=user.email, role=user.role, mode=user.mode),
+    )
+
+
 # ---------------- Operations & dashboard ----------------
 
 

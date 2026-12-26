@@ -29,8 +29,8 @@ export function AuthCallback() {
             <p className="form-error" role="alert">
               {localError}
             </p>
-            <Link className="btn btn-outline" to="/dashboard">
-              Về trang điều hành
+            <Link className="btn btn-primary" to="/login">
+              Quay lại trang đăng nhập
             </Link>
           </>
         ) : (

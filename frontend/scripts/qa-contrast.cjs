@@ -73,7 +73,20 @@ const AUDIT = `(() => {
   for (const theme of ["light", "dark"]) {
     await navigate(cdp, BASE + "/dashboard");
     await sleep(400);
-    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-theme", ${JSON.stringify(theme)}); localStorage.setItem("logiai-frontend-dev-role", "admin"); return true; })()`);
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-theme", ${JSON.stringify(theme)}); localStorage.setItem("logiai-frontend-dev-role", "admin"); localStorage.setItem("logiai-frontend-dev-token", "dev-admin"); return true; })()`);
+    // Trang /login (chưa đăng nhập): theme + contrast
+    await evaluate(cdp, `(() => { localStorage.removeItem("logiai-frontend-dev-token"); sessionStorage.removeItem("logiai-frontend-dev-token"); return true; })()`);
+    await navigate(cdp, BASE + "/login");
+    for (let i = 0; i < 40; i++) {
+      if (await evaluate(cdp, `!!document.querySelector('.login-card')`)) break;
+      await sleep(150);
+    }
+    await sleep(400);
+    const loginRes = await evaluate(cdp, AUDIT);
+    totalFails += loginRes.totalFails;
+    console.log(`${loginRes.totalFails === 0 ? "PASS" : "FAIL"} [${theme}] login: checked=${loginRes.checked} belowAA=${loginRes.totalFails}`);
+    for (const f of loginRes.fails) console.log(`   ${f.ratio.toFixed(2)}:1 ${f.fs}px/${f.fw} ${f.cls} "${f.text}" fg=${f.fg} bg=${f.bg}`);
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-dev-token", "dev-admin"); localStorage.setItem("logiai-frontend-dev-role", "admin"); return true; })()`);
     for (const route of ROUTES) {
       await navigate(cdp, BASE + "/" + route);
       for (let i = 0; i < 40; i++) {

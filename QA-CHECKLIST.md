@@ -976,3 +976,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Duyệt nhiều cấp: `approved_level`/`decisions`; duyệt đủ `level` mới approved; UI tiến độ + lịch sử quyết định + nút "Duyệt cấp x/y".
 - [x] pytest **33 passed** SQLite & PostgreSQL; E2E **65/65 PASS**; mock probe OK; `qa-responsive` 54/54, `qa-contrast` 18/18.
 - [ ] Giới hạn: OCR chưa nối dịch vụ thật; CSV ≤2 MB; thông báo chưa realtime/email/push; duyệt cấp nào cũng admin; cross-browser/screen reader chưa test.
+
+
+## 35. Trang đăng nhập /login (26/12/2026)
+
+- [x] `POST /auth/login` (dev): admin/staff hoặc email + mật khẩu demo; 401 sai mật khẩu; 400 khi OIDC; audit `Đăng nhập`; rate limit login 10/phút/IP; env `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`/`RATE_LIMIT_LOGIN_PER_MINUTE`.
+- [x] `RequireAuth` chưa đăng nhập → `/login`; `/login` form đầy đủ (hiện/ẩn mật khẩu, ghi nhớ đăng nhập, tài khoản demo điền nhanh, lỗi 401, đã đăng nhập thì chuyển về đích); OIDC mode ẩn form + nút SSO Keycloak.
+- [x] Đăng xuất (dev & OIDC) quay về `/login`; sidebar dev hiển thị tên/role/email + select đổi vai trò demo.
+- [x] Mock API `POST /auth/login`; mock mode login/logout OK; OIDC login page (Vite dev với `VITE_OIDC_AUTHORITY`) hiển thị SSO đúng.
+- [x] pytest **37 passed** SQLite & PostgreSQL; E2E **73/73 PASS**; `qa-responsive` **60/60**; `qa-contrast` **20/20**; `typecheck` + `build` PASS.
+- [ ] Giới hạn: dev password demo tĩnh, chưa đăng ký/quên mật khẩu/refresh token dev; chưa chạy Keycloak thật.

@@ -25,7 +25,25 @@ const VIEWPORTS = [
   for (const theme of ["light", "dark"]) {
     await navigate(cdp, BASE + "/dashboard");
     await sleep(400);
-    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-theme", ${JSON.stringify(theme)}); localStorage.setItem("logiai-frontend-dev-role", "admin"); return true; })()`);
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-theme", ${JSON.stringify(theme)}); localStorage.setItem("logiai-frontend-dev-role", "admin"); localStorage.setItem("logiai-frontend-dev-token", "dev-admin"); return true; })()`);
+    // Trang /login (chưa đăng nhập)
+    await evaluate(cdp, `(() => { localStorage.removeItem("logiai-frontend-dev-token"); sessionStorage.removeItem("logiai-frontend-dev-token"); return true; })()`);
+    await navigate(cdp, BASE + "/login");
+    for (let i = 0; i < 40; i++) {
+      if (await evaluate(cdp, `!!document.querySelector('.login-screen')`)) break;
+      await sleep(150);
+    }
+    await sleep(300);
+    for (const vp of VIEWPORTS) {
+      await setViewport(cdp, vp.w, vp.h, vp.mobile);
+      await sleep(300);
+      const m = await evaluate(cdp, `({ iw: window.innerWidth, sw: document.documentElement.scrollWidth, title: document.querySelector('.login-card h2')?.textContent || '' })`);
+      const ok = m.sw <= m.iw + 1 && m.title.includes("Đăng nhập");
+      if (!ok) issues.push({ theme, route: "login", vp: vp.name, sw: m.sw, iw: m.iw });
+      console.log(`${ok ? "PASS" : "FAIL"} [${theme}] login ${vp.name} sw=${m.sw}/${m.iw}`);
+    }
+    // Đăng nhập lại (token) cho các route sau
+    await evaluate(cdp, `(() => { localStorage.setItem("logiai-frontend-dev-token", "dev-admin"); localStorage.setItem("logiai-frontend-dev-role", "admin"); return true; })()`);
     for (const route of ROUTES) {
       await navigate(cdp, BASE + "/" + route);
       try {

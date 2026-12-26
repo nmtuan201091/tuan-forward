@@ -5,6 +5,7 @@ import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
+import { applyTheme, readInitialTheme, type Theme } from "../lib/theme";
 
 const NAV: { view: ViewKey; label: string }[] = [
   { view: "dashboard", label: "Tổng quan" },
@@ -24,19 +25,9 @@ export interface AppOutletContext {
   selectedOperation: Operation | null;
 }
 
-const THEME_KEY = "logiai-frontend-theme";
-
-function readInitialTheme(): "light" | "dark" {
-  try {
-    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
 export function AppLayout() {
   const [opsId, setOpsId] = useState("ops-export");
-  const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
+  const [theme, setTheme] = useState<Theme>(readInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
 
@@ -75,12 +66,7 @@ export function AppLayout() {
   const selectedOperation = operations.find((o) => o.id === opsId) ?? null;
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // trình duyệt chặn localStorage — bỏ qua, theme vẫn đổi trong phiên
-    }
+    applyTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -130,9 +116,10 @@ export function AppLayout() {
           {isDev && user ? (
             <div className="auth-box">
               <div className="auth-box-head">
-                <span>Người dùng mô phỏng</span>
-                <span className="badge badge-demo">dev</span>
+                <span>{user.name}</span>
+                <span className="badge badge-demo">{user.role === "staff" ? "Nhân viên" : "Quản trị"} · dev</span>
               </div>
+              <p className="side-note-text">{user.email}</p>
               <select
                 className="input"
                 aria-label="Chọn người dùng mô phỏng"
@@ -147,6 +134,9 @@ export function AppLayout() {
                   ? "Toàn quyền: xem, thêm, sửa, xoá, duyệt."
                   : "Được xem/thêm/sửa; không được xoá, duyệt hoặc bật/tắt quy trình."}
               </p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>
+                Đăng xuất
+              </button>
             </div>
           ) : user ? (
             <div className="auth-box">

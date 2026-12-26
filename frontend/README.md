@@ -49,7 +49,9 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | `VITE_OIDC_ROLE_CLAIM` | `roles` | Claim vai trò (hỗ trợ thêm `realm_access.roles`) |
 
 > Dev mode: người dùng mô phỏng chọn trong sidebar (lưu `logiai-frontend-dev-role`), frontend gửi `Authorization: Bearer dev-admin|dev-staff`.
-> OIDC mode: chưa đăng nhập → màn đăng nhập; sau callback, access token được gắn vào mọi request; role `admin` nếu claim khớp `VITE_OIDC_ADMIN_ROLES` phía backend.
+> Dev mode: chưa đăng nhập → chuyển về `/login`; đăng nhập bằng tài khoản demo (`admin`/`admin`, `staff`/`staff`) qua `POST /auth/login`, token lưu localStorage (ghi nhớ) hoặc sessionStorage; sidebar có select đổi vai trò demo + nút **Đăng xuất**.
+>
+> OIDC mode: `/login` hiển thị nút **Đăng nhập với Keycloak (SSO)** (form mật khẩu bị ẩn); sau callback, access token được gắn vào mọi request; role `admin` nếu claim khớp `VITE_OIDC_ADMIN_ROLES` phía backend.
 >
 > **Keycloak:** realm export `../deploy/keycloak/realm-logiai.json` + service `keycloak` (profile `oidc`, port 8081) + hướng dẫn `../deploy/keycloak/README.md` — client `logiai-web` (PKCE S256), user `admin`/`admin` & `staff`/`staff`, claim `roles` + `aud=logiai-web`.
 > Chạy nhanh (khi có Docker): `AUTH_MODE=oidc OIDC_ISSUER=http://localhost:8081/realms/logiai OIDC_AUDIENCE=logiai-web OIDC_JWKS_URL=http://keycloak:8080/realms/logiai/protocol/openid-connect/certs VITE_OIDC_AUTHORITY=http://localhost:8081/realms/logiai VITE_OIDC_CLIENT_ID=logiai-web VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback docker compose --profile oidc up --build`. Màn đăng nhập OIDC đã kiểm tra hiển thị khi đặt `VITE_OIDC_AUTHORITY`; **chưa đăng nhập thật với Keycloak** trong môi trường không Docker.
@@ -111,13 +113,13 @@ frontend/
 
 ## Kiểm thử
 
-- `npm run typecheck` / `npm run build` — PASS (**65/65 E2E PASS**; feature parity: CSV danh bạ, Debit Note/rate card CRUD, OCR mô phỏng, thông báo + duyệt 2 cấp).
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, chẩn đoán hãng tàu, liên hệ CRUD, RBAC admin/staff (UI + API 403), workflow, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (65/65)**, bổ sung: duyệt 2 cấp, OCR mô phỏng + chạy lại, Debit Note & rate card CRUD, nhập/xuất CSV danh bạ, chuông thông báo + đọc tất cả.
+- `npm run typecheck` / `npm run build` — PASS (**73/73 E2E PASS**; trang đăng nhập /login, CSV danh bạ, Debit Note/rate card CRUD, OCR mô phỏng, thông báo + duyệt 2 cấp).
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: **trang /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu → 401, hiện/ẩn mật khẩu, tài khoản demo admin, đăng xuất → form trống, đăng nhập staff), dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, OCR mô phỏng + chạy lại, duyệt 2 cấp, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, Debit Note/rate card CRUD, chẩn đoán hãng tàu, liên hệ CRUD + nhập/xuất CSV, RBAC admin/staff (UI + API 403), workflow, chuông thông báo + đọc tất cả, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (73/73)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
-- **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): 9 route × 2 theme × 3 viewport (1440/1280/390) → **54/54 PASS**, không tràn ngang cấp trang.
-- **Contrast QA** (`node scripts/qa-contrast.cjs`): 9 route × 2 theme (light/dark) → **0 phần tử dưới AA** (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
+- **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): (9 route + trang `/login`) × 2 theme × 3 viewport (1440/1280/390) → **60/60 PASS**, không tràn ngang cấp trang.
+- **Contrast QA** (`node scripts/qa-contrast.cjs`): (9 route + trang `/login`) × 2 theme (light/dark) → **0 phần tử dưới AA** (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
 - **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
-- Backend pytest: xem `../backend/README.md` (**33 tests PASS** trên SQLite & PostgreSQL, gồm OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR, duyệt nhiều cấp).
+- Backend pytest: xem `../backend/README.md` (**37 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR, duyệt nhiều cấp).
 
 ### Chạy E2E
 

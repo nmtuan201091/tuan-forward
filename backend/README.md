@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **33 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup & parity); SQLite vẫn **33 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (65/65)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **37 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup, parity & 4 test đăng nhập dev); SQLite vẫn **37 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (73/73)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu 401, hiện/ẩn mật khẩu, tài khoản demo, đăng xuất, đăng nhập staff), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -112,11 +112,14 @@ cd backend
 | `MAX_UPLOAD_MB` | `10` | Giới hạn dung lượng tệp tải lên |
 | `RATE_LIMIT_PER_MINUTE` | `300` | Rate limit request/phút theo IP (cửa sổ 60s, trong bộ nhớ) |
 | `RATE_LIMIT_UPLOAD_PER_MINUTE` | `30` | Rate limit riêng cho upload tài liệu/phút/IP |
+| `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | Rate limit riêng cho `POST /auth/login` (chống dò mật khẩu) |
+| `DEV_ADMIN_PASSWORD` / `DEV_STAFF_PASSWORD` | `admin` / `staff` | Mật khẩu tài khoản demo chế độ dev (dùng cho `/login` + `POST /auth/login`) |
 
 ## Auth & phân quyền
 
 - **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
-- **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`.
+- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo `admin`/`admin`, `staff`/`staff` (hoặc email công ty `quan.tran@logiai.dev` / `ha.nguyen@logiai.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_STAFF_PASSWORD`; audit log ghi `Đăng nhập`.
+- **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`. `POST /auth/login` trả 400 (chỉ dùng SSO).
 - **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-logiai.json` (client `logiai-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`admin` & `staff`/`staff`, mapper claim `roles` + audience `logiai-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
 - **Kiểm chứng OIDC không cần IdP:** `tests/test_oidc.py` (8 test: sinh RSA key, giả lập JWKS/discovery; chữ ký, hết hạn, issuer, audience, map role từ `roles` & `realm_access.roles`, `GET /me` → `mode: oidc`, thiếu/sai token 401, staff 403 ở endpoint admin). **Chưa chạy Keycloak thật** trong môi trường này (không Docker daemon) — cần máy có Docker để nghiệm thu cuối.
 - **RBAC:**
@@ -189,7 +192,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 33 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, migrations
+.venv/bin/python -m pytest -q     # 37 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup

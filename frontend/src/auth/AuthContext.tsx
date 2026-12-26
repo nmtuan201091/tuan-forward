@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
-import { setAuthTokenGetter } from "../api/client";
+import { apiPost, setAuthTokenGetter } from "../api/client";
 import type { UserRole } from "../api/types";
 
 export interface AuthUser {
@@ -16,7 +16,10 @@ interface AuthContextValue {
   isLoading: boolean;
   isDev: boolean;
   error: string | null;
+  /** Bắt đầu đăng nhập OIDC (redirect tới IdP). */
   login: () => Promise<void>;
+  /** Đăng nhập cục bộ chế độ dev bằng username/email + mật khẩu (POST /auth/login). */
+  loginDev: (username: string, password: string, remember: boolean) => Promise<void>;
   logout: () => Promise<void>;
   switchDevUser: (role: UserRole) => void;
   completeLogin: () => Promise<void>;
@@ -24,6 +27,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export const DEV_TOKEN_KEY = "logiai-frontend-dev-token";
 const DEV_ROLE_KEY = "logiai-frontend-dev-role";
 const OIDC_AUTHORITY = (import.meta.env.VITE_OIDC_AUTHORITY ?? "").trim();
 const OIDC_CLIENT_ID = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "logiai-web").trim();
@@ -35,11 +39,27 @@ const DEV_USERS: Record<UserRole, { name: string; email: string }> = {
   staff: { name: "Nguyễn Thu Hà", email: "ha.nguyen@logiai.dev" },
 };
 
-function readDevRole(): UserRole {
+function readDevToken(): string | null {
   try {
-    return localStorage.getItem(DEV_ROLE_KEY) === "staff" ? "staff" : "admin";
+    const token = localStorage.getItem(DEV_TOKEN_KEY) ?? sessionStorage.getItem(DEV_TOKEN_KEY);
+    return token === "dev-admin" || token === "dev-staff" ? token : null;
   } catch {
-    return "admin";
+    return null;
+  }
+}
+
+function writeDevToken(token: string | null, remember: boolean): void {
+  try {
+    localStorage.removeItem(DEV_TOKEN_KEY);
+    sessionStorage.removeItem(DEV_TOKEN_KEY);
+    if (token) {
+      (remember ? localStorage : sessionStorage).setItem(DEV_TOKEN_KEY, token);
+      localStorage.setItem(DEV_ROLE_KEY, token === "dev-staff" ? "staff" : "admin");
+    } else {
+      localStorage.removeItem(DEV_ROLE_KEY);
+    }
+  } catch {
+    // bỏ qua nếu trình duyệt chặn storage
   }
 }
 
@@ -60,7 +80,7 @@ function roleFromUser(u: User): UserRole {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const isDev = !OIDC_AUTHORITY;
-  const [devRole, setDevRole] = useState<UserRole>(readDevRole);
+  const [devToken, setDevToken] = useState<string | null>(readDevToken);
   const [oidcUser, setOidcUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(!isDev);
   const [error, setError] = useState<string | null>(null);
@@ -81,19 +101,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const user: AuthUser | null = useMemo(() => {
     if (isDev) {
-      const base = DEV_USERS[devRole];
-      return { ...base, role: devRole, token: `dev-${devRole}`, mode: "dev" };
+      if (!devToken) return null;
+      const role: UserRole = devToken === "dev-staff" ? "staff" : "admin";
+      return { ...DEV_USERS[role], role, token: devToken, mode: "dev" as const };
     }
     if (!oidcUser || oidcUser.expired) return null;
     return {
-      name: String((oidcUser.profile as { name?: string; preferred_username?: string }).name ||
-        (oidcUser.profile as { preferred_username?: string }).preferred_username || oidcUser.profile.sub),
+      name: String(
+        (oidcUser.profile as { name?: string; preferred_username?: string }).name ||
+          (oidcUser.profile as { preferred_username?: string }).preferred_username ||
+          oidcUser.profile.sub,
+      ),
       email: String((oidcUser.profile as { email?: string }).email || ""),
       role: roleFromUser(oidcUser),
       token: oidcUser.access_token,
       mode: "oidc",
     };
-  }, [isDev, devRole, oidcUser]);
+  }, [isDev, devToken, oidcUser]);
 
   // Cấp token cho API client ngay trong render để query đầu tiên đã có Authorization.
   const tokenRef = useRef<string | null>(null);
@@ -132,8 +156,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [isDev]);
 
+  const loginDev = useCallback(
+    async (username: string, password: string, remember: boolean) => {
+      if (!isDev) return;
+      setError(null);
+      try {
+        const res = await apiPost<{ token: string; user: { role?: UserRole; mode?: string } }>("/auth/login", {
+          username,
+          password,
+        });
+        const token = res.token;
+        if (token !== "dev-admin" && token !== "dev-staff") {
+          throw new Error("Máy chủ trả token dev không hợp lệ.");
+        }
+        writeDevToken(token, remember);
+        setDevToken(token);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Đăng nhập không thành công.";
+        setError(message);
+        throw err;
+      }
+    },
+    [isDev],
+  );
+
   const logout = useCallback(async () => {
-    if (isDev || !managerRef.current) return;
+    if (isDev) {
+      writeDevToken(null, true);
+      setDevToken(null);
+      setError(null);
+      return;
+    }
+    if (!managerRef.current) return;
     try {
       await managerRef.current.signoutRedirect();
     } catch (err) {
@@ -154,15 +208,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [isDev]);
 
-  const switchDevUser = useCallback((role: UserRole) => {
-    if (!isDev) return;
-    setDevRole(role);
-    try {
-      localStorage.setItem(DEV_ROLE_KEY, role);
-    } catch {
-      // bỏ qua nếu trình duyệt chặn localStorage
-    }
-  }, [isDev]);
+  const switchDevUser = useCallback(
+    (role: UserRole) => {
+      if (!isDev || !devToken) return;
+      const next = role === "staff" ? "dev-staff" : "dev-admin";
+      let remember = true;
+      try {
+        remember = localStorage.getItem(DEV_TOKEN_KEY) !== null;
+      } catch {
+        remember = true;
+      }
+      writeDevToken(next, remember);
+      setDevToken(next);
+    },
+    [isDev, devToken],
+  );
 
   const value: AuthContextValue = {
     user,
@@ -170,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isDev,
     error,
     login,
+    loginDev,
     logout,
     switchDevUser,
     completeLogin,

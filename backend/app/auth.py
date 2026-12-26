@@ -1,4 +1,5 @@
 import re
+import secrets
 from dataclasses import dataclass
 
 import httpx
@@ -102,3 +103,15 @@ def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     if user.role != "admin":
         raise HTTPException(403, "Chỉ Quản trị (admin) được thực hiện thao tác này.")
     return user
+
+
+def authenticate_dev(username: str, password: str) -> tuple[CurrentUser, str] | None:
+    """Đăng nhập cục bộ cho chế độ dev: chấp nhận username hoặc email demo, trả (user, token)."""
+    key = username.strip().lower()
+    for token, info in DEV_USERS.items():
+        short = token.removeprefix("dev-")
+        if key in (short, info["email"].lower()):
+            expected = settings.dev_admin_password if info["role"] == "admin" else settings.dev_staff_password
+            if secrets.compare_digest(password, expected):
+                return CurrentUser(name=info["name"], email=info["email"], role=info["role"], mode="dev"), token
+    return None

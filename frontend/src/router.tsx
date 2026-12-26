@@ -3,6 +3,7 @@ import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AppLayout } from "./layout/AppLayout";
 import { AuthCallback } from "./pages/AuthCallback";
+import { LoginPage } from "./pages/LoginPage";
 
 // Code-split theo route: mỗi màn là một chunk riêng, tải khi điều hướng tới.
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
@@ -24,6 +25,7 @@ const PageFallback = (
 const page = (node: React.ReactNode) => <Suspense fallback={PageFallback}>{node}</Suspense>;
 
 export const router = createBrowserRouter([
+  { path: "/login", element: <LoginPage /> },
   { path: "/auth/callback", element: <AuthCallback /> },
   {
     path: "/",

@@ -36,6 +36,8 @@ def _client_ip(request: Request) -> str:
 
 
 def _bucket_for(request: Request) -> tuple[str, int]:
+    if request.url.path == "/auth/login" and request.method == "POST":
+        return "login", settings.rate_limit_login_per_minute
     if "/documents" in request.url.path and request.method == "POST":
         return "upload", settings.rate_limit_upload_per_minute
     return "default", settings.rate_limit_per_minute

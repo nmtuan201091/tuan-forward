@@ -557,6 +557,16 @@ class MeOut(CamelModel):
     mode: str
 
 
+class LoginIn(CamelModel):
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class LoginOut(CamelModel):
+    token: str
+    user: MeOut
+
+
 # ---------------- Rate cards, notifications, debit note CRUD, contact import ----------------
 
 
