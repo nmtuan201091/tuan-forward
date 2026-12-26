@@ -34,3 +34,31 @@ backend/storage/
 
 # Thư mục lưu tệp tạm của test upload tài liệu
 backend/tests/_storage/
+
+# Dọn repo GitHub: demo tĩnh / tài liệu nội bộ cũ / ảnh QA sinh tự động — giữ local, không đưa lên GitHub
+/assets/
+/design-demos/
+/baseline/
+/reports/
+/references/
+/redesigned/
+/AGENT-BRIEF.md
+/DANH-GIA-QUY-TRINH-FORWARDER.md
+/HUONG-DAN-THAO-TAC.md
+/MANIFEST.txt
+/NEXT-STEPS.md
+/PHAN-TICH-WEBAPP.md
+/PROMPT-TIEP-THEO.txt
+/TRANG-THAI-BAN-GIAO.md
+/scripts/brutal-audit.cjs
+/scripts/contrast-audit.cjs
+/scripts/e2e-test.cjs
+/scripts/glass-audit.cjs
+/scripts/ops-audit.cjs
+/scripts/preview.cmd
+/scripts/preview.sh
+/scripts/qa-states.cjs
+/scripts/smoke-test.cjs
+/scripts/visual-qa.cjs
+/frontend/screenshots/
+/backend/backups/

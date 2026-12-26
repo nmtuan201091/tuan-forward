@@ -1,6 +1,6 @@
 # LogiAI OS — MVP frontend (React + Vite + TS + TanStack Query)
 
-Project frontend cho **MVP nội bộ** LogiAI OS, tách khỏi bản demo tĩnh (`../redesigned/`).
+Project frontend cho **MVP nội bộ** LogiAI OS (React 19 + Vite + TypeScript).
 Hướng giao diện: **Theme B “Bàn điều phối”** + **trục giờ cut-off 06:00–24:00**.
 
 ## Stack
@@ -108,7 +108,7 @@ frontend/
     pages/      Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, Trash, AuthCallback
     styles/     app.css (Theme B light/dark, form, modal, virtual table, …)
   scripts/e2e-check.cjs   E2E full-stack (cần backend + vite dev)
-  screenshots/            ảnh chụp từ E2E (dashboard, shipments, shipment-detail, docs, vision, audit, carriers, contacts, workflows)
+  screenshots/            ảnh chụp E2E sinh tự động (đã gitignore; ảnh chọn lọc cho README ở ../docs/screenshots/)
 ```
 
 ## Kiểm thử
@@ -144,4 +144,4 @@ cd frontend && node scripts/e2e-check.cjs
 - RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403). Mock mode lưu state trong bộ nhớ nên **F5/reload trang sẽ reset** dữ liệu (kể cả thùng rác) về seed.
 - Chưa i18n, chưa test Firefox/Safari/Edge thật.
 
-Bản demo tĩnh đầy đủ 8 màn vẫn ở `../redesigned/index.html` (mở trực tiếp, không cần build).
+Ảnh giao diện chọn lọc xem tại [`../docs/screenshots/`](../docs/screenshots/).

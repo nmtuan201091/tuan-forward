@@ -185,7 +185,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ## Seed & dữ liệu mẫu
 
-- `seed_data.json` sinh từ bộ dữ liệu demo (`../redesigned/data.js`): 3 mảng vận hành, 5 cảnh báo, 9 hàng chờ, 5 cut-off, **60 lô hàng** (5 lô gốc + 55 lô sinh tự động để thử bảng ảo hoá), 17 liên hệ, 7 hãng tàu, 4 claim, 3 Debit Note, 6 workflow, 3 vision feed.
+- `seed_data.json` là dữ liệu mẫu tĩnh của backend (nguồn gốc: bộ dữ liệu demo cũ, đã chuyển thành seed backend): 3 mảng vận hành, 5 cảnh báo, 9 hàng chờ, 5 cut-off, **60 lô hàng** (5 lô gốc + 55 lô sinh tự động để thử bảng ảo hoá), 17 liên hệ, 7 hãng tàu, 4 claim, 3 Debit Note, 6 workflow, 3 vision feed.
 - `app/seed.py` nạp seed khi bảng `operations` trống. Muốn seed lại: xoá DB (`rm logiai.db`) rồi chạy lại.
 
 ## Test

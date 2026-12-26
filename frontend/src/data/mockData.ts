@@ -1,4 +1,4 @@
-// Dữ liệu mẫu cho mock API/UI (chuyển thể từ redesigned/data.js + seed backend).
+// Dữ liệu mẫu cho mock API/UI (đồng bộ với backend/seed_data.json).
 // Khi nối backend thật (VITE_USE_MOCK=false), file này không được gọi tới.
 
 import type {
