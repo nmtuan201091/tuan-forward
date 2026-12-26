@@ -1,5 +1,5 @@
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
@@ -88,6 +88,129 @@ class StageOut(CamelModel):
 # ---------------- Shipments ----------------
 
 
+class QuoteItemOut(CamelModel):
+    desc: str
+    qty: float
+    unit: str
+    unit_price: float
+
+
+class PaymentOut(CamelModel):
+    id: str
+    date: str
+    amount: float
+    method: str
+    ref: str
+
+
+class PaymentCreate(CamelModel):
+    amount: float = Field(gt=0)
+    method: str = Field(min_length=1)
+    ref: str = ""
+    date: str | None = None
+
+    @field_validator("date")
+    @classmethod
+    def _check_date(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return v
+        v = v.strip()
+        if not DATE_RE.match(v):
+            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        return v
+
+
+class ShipmentTaskOut(CamelModel):
+    id: str
+    shipment_id: str
+    title: str
+    assignee: str
+    due: str
+    done: bool
+    created_at: str
+    created_by: str
+
+
+class ShipmentTaskCreate(CamelModel):
+    title: str = Field(min_length=1)
+    assignee: str = ""
+    due: str = ""
+
+    @field_validator("due")
+    @classmethod
+    def _check_due(cls, v: str) -> str:
+        v = v.strip()
+        if v and not DATE_RE.match(v):
+            raise ValueError("Hạn phải theo định dạng dd/mm/yyyy")
+        return v
+
+
+class ShipmentTaskUpdate(CamelModel):
+    title: str | None = Field(default=None, min_length=1)
+    assignee: str | None = None
+    due: str | None = None
+    done: bool | None = None
+
+    @field_validator("due")
+    @classmethod
+    def _check_due(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if v and not DATE_RE.match(v):
+            raise ValueError("Hạn phải theo định dạng dd/mm/yyyy")
+        return v
+
+
+class ShipmentApprovalOut(CamelModel):
+    id: str
+    shipment_id: str
+    title: str
+    level: int
+    status: str
+    requested_by: str
+    note: str
+    created_at: str
+    decided_by: str
+    decided_at: str
+    decision_note: str
+
+
+class ShipmentApprovalCreate(CamelModel):
+    title: str = Field(min_length=1)
+    level: int = Field(default=1, ge=1, le=3)
+    note: str = ""
+
+
+class ShipmentApprovalUpdate(CamelModel):
+    status: Literal["approved", "rejected", "withdrawn"]
+    decision_note: str = ""
+
+
+class ShipmentDocumentOut(CamelModel):
+    id: str
+    shipment_id: str
+    name: str
+    kind: str
+    size: int
+    content_type: str
+    uploaded_at: str
+    uploaded_by: str
+    download_url: str
+    presigned_url: str | None = None
+
+
+class AuditLogOut(CamelModel):
+    id: int
+    time: str
+    user_name: str
+    user_role: str
+    action: str
+    entity_type: str
+    entity_id: str
+    detail: dict[str, Any] = {}
+
+
 class ShipmentOut(CamelModel):
     id: str
     ops_id: str
@@ -119,6 +242,15 @@ class ShipmentOut(CamelModel):
     invoice_no: str
     invoice_amount: float
     paid_amount: float
+    quote_items: list[QuoteItemOut] = []
+    payments: list[PaymentOut] = []
+
+
+class ShipmentDetailOut(ShipmentOut):
+    tasks: list[ShipmentTaskOut] = []
+    approvals: list[ShipmentApprovalOut] = []
+    documents: list[ShipmentDocumentOut] = []
+    history: list[AuditLogOut] = []
 
 
 class ShipmentPageOut(CamelModel):

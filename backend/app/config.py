@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # None = tự quyết định: SQLite → True (dev/test tiện), PostgreSQL → False (bắt buộc chạy alembic).
     auto_create_tables: bool | None = None
+    # Lưu tệp tài liệu lô hàng: local (mặc định) hoặc s3 (S3/MinIO qua boto3)
+    storage_backend: str = "local"
+    storage_dir: str = "./storage"
+    s3_endpoint_url: str = ""
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "logiai"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_auto_create_bucket: bool = True
+    max_upload_mb: int = 10
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

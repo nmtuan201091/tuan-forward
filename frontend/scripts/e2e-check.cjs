@@ -139,6 +139,107 @@ const check = (name, ok, detail = "") => {
   const editedApi = await apiJson(`/shipments/${newId}`);
   check("shipments: edited fields persisted (stage docs)", editedApi.body.stage === "docs" && editedApi.body.customer.endsWith("đã sửa"), JSON.stringify({ stage: editedApi.body.stage, customer: editedApi.body.customer }));
 
+  /* ---------------- Shipment detail tabs (#4) ---------------- */
+  // Mở hồ sơ SHP-261201 (seed) để kiểm tra các tab dữ liệu mẫu
+  await setVal(".toolbar-search", "SHP-261201");
+  await waitFor(`(() => { const r = document.querySelector('.vt-row'); return r && r.innerText.includes('SHP-261201'); })()`, "search SHP-261201");
+  await evaluate(cdp, `(() => { document.querySelector('.vt-row').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#shipDetailCard .tabs') && (document.querySelector('#shipDetailTitle')?.innerText || '').includes('SHP-261201')`, "detail panel tabs");
+  check("detail: tabs render (8 tabs)", (await evaluate(cdp, `document.querySelectorAll('#shipDetailCard .tab-btn').length`)) === 8);
+
+  await clickText("#shipDetailCard .tab-btn", "Báo giá");
+  await waitFor(`document.querySelectorAll('#shipDetailCard table tbody tr').length === 4`, "quote items");
+  check("detail: quote tab shows 4 quote items", true);
+
+  await clickText("#shipDetailCard .tab-btn", "Hải quan");
+  await waitFor(`(document.querySelector('#shipDetailCard')?.innerText || '').includes('306123456789')`, "customs tab");
+  check("detail: customs tab shows declaration no", true);
+
+  await clickText("#shipDetailCard .tab-btn", "Công việc & Duyệt");
+  await waitFor(`document.querySelectorAll('#shipDetailCard .task-row').length === 3 && document.querySelectorAll('#shipDetailCard .approval-row').length === 2`, "tasks & approvals tab");
+  const pendingApproval = await evaluate(cdp, `({ approveBtns: Array.from(document.querySelectorAll('#shipDetailCard .approval-row .btn-primary')).length })`);
+  check("detail: tasks (3) + approvals (2) render", pendingApproval.approveBtns >= 1, JSON.stringify(pendingApproval));
+
+  // Admin duyệt yêu cầu đang chờ
+  await click("#shipDetailCard .approval-row .btn-primary");
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt yêu cầu')`, "approve banner");
+  check("detail: approval approved by admin", (await evaluate(cdp, `document.querySelector('#shipDetailCard')?.innerText || ''`)).includes("Đã duyệt"), "no approved badge");
+
+  // Thêm task → tick → xoá
+  await setVal('#shipDetailCard input[aria-label="Tiêu đề công việc"]', "Việc E2E");
+  await setVal('#shipDetailCard input[aria-label="Người làm công việc"]', "Nguyễn Thu Hà");
+  await setVal('#shipDetailCard input[aria-label="Hạn công việc"]', "22/12/2026");
+  await clickText("#shipDetailCard button", "Thêm công việc");
+  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success'); return b && b.textContent.includes('Đã thêm công việc'); })()`, "task added");
+  await waitFor(`Array.from(document.querySelectorAll('#shipDetailCard .task-row')).some(r => r.innerText.includes('Việc E2E'))`, "task row visible");
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .task-row')).find(r => r.innerText.includes('Việc E2E')); row.querySelector('input[type="checkbox"]').click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã hoàn thành công việc')`, "task toggled");
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .task-row')).find(r => r.innerText.includes('Việc E2E')); row.querySelector('.btn-soft-danger').click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã xoá công việc')`, "task deleted");
+  await waitFor(`!Array.from(document.querySelectorAll('#shipDetailCard .task-row')).some(r => r.innerText.includes('Việc E2E'))`, "task gone");
+  check("detail: task add/toggle/delete mutations", true);
+
+  // Tạo yêu cầu duyệt → staff thu hồi (không thấy nút Duyệt)
+  await setVal('#shipDetailCard input[aria-label="Tiêu đề yêu cầu duyệt"]', "Duyệt E2E");
+  await clickText("#shipDetailCard button", "Gửi yêu cầu duyệt");
+  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success'); return b && b.textContent.includes('Đã gửi yêu cầu duyệt'); })()`, "approval requested");
+  await waitFor(`Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).some(r => r.innerText.includes('Duyệt E2E') && r.innerText.includes('Chờ duyệt'))`, "approval row visible");
+  await setVal(".auth-box select", "staff");
+  await sleep(300);
+  const staffAp = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Duyệt E2E')); return { approve: !!row.querySelector('.btn-primary'), withdraw: !!row.querySelector('.btn-outline'), hiddenNote: row.innerText.includes('Chỉ Quản trị') }; })()`);
+  check("detail: staff cannot approve (no Duyệt button, only Thu hồi)", !staffAp.approve && staffAp.withdraw && staffAp.hiddenNote, JSON.stringify(staffAp));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Duyệt E2E')); row.querySelector('.btn-outline').click(); return true; })()`);
+  await waitFor(`(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Duyệt E2E')); return row && row.innerText.includes('Đã thu hồi'); })()`, "approval withdrawn");
+  check("detail: approval withdrawn by staff", true);
+  await setVal(".auth-box select", "admin");
+  await sleep(300);
+
+  // Ghi thanh toán
+  await clickText("#shipDetailCard .tab-btn", "Hoá đơn & thanh toán");
+  await waitFor(`!!document.querySelector('#shipDetailCard input[aria-label="Số tiền thanh toán"]')`, "invoice tab");
+  await setVal('#shipDetailCard input[aria-label="Số tiền thanh toán"]', "5000000");
+  await setVal('#shipDetailCard input[aria-label="Tham chiếu thanh toán"]', "FT-E2E-001");
+  await clickText("#shipDetailCard button", "Ghi nhận thanh toán");
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã ghi nhận thanh toán')`, "payment banner");
+  await waitFor(`(document.querySelector('#shipDetailCard')?.innerText || '').includes('FT-E2E-001')`, "payment row visible");
+  const seedApi = await apiJson(`/shipments/SHP-261201`);
+  check("detail: payment recorded (paidAmount +5,000,000)", seedApi.body.paidAmount === 5000000 && seedApi.body.payments.some((p) => p.ref === "FT-E2E-001"), JSON.stringify({ paidAmount: seedApi.body.paidAmount, payments: seedApi.body.payments.length }));
+
+  // Tài liệu: upload multipart → download kèm Bearer → xoá
+  await clickText("#shipDetailCard .tab-btn", "Tài liệu");
+  await waitFor(`!!document.querySelector('#shipDetailCard input[type="file"]')`, "documents tab");
+  const uploadPath = path.join(outDir, "_e2e_upload.pdf");
+  fs.writeFileSync(uploadPath, "%PDF-1.4\nE2E upload SHP-261201\n");
+  const domDoc = await cdp.send("DOM.getDocument", { depth: -1 });
+  const fileInput = await cdp.send("DOM.querySelector", { nodeId: domDoc.root.nodeId, selector: '#shipDetailCard input[type="file"]' });
+  await cdp.send("DOM.setFileInputFiles", { files: [uploadPath], nodeId: fileInput.nodeId });
+  await waitFor(`(document.querySelector('#shipDetailCard .doc-upload')?.innerText || '').includes('_e2e_upload.pdf')`, "file selected");
+  await clickText("#shipDetailCard button", "Tải lên tài liệu");
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã tải lên tài liệu')`, "upload banner");
+  await waitFor(`Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).some(r => r.innerText.includes('_e2e_upload.pdf'))`, "doc row visible");
+  const docApi = await apiJson(`/shipments/SHP-261201`);
+  const upDoc = (docApi.body.documents || []).find((d) => d.name === "_e2e_upload.pdf");
+  check("detail: document uploaded (multipart) with metadata", !!upDoc && upDoc.kind === "pdf" && upDoc.size > 0, JSON.stringify({ upDoc: upDoc && { name: upDoc.name, kind: upDoc.kind, size: upDoc.size } }));
+  const dlCheck = await evaluate(cdp, `(async () => { const r = await fetch(${JSON.stringify(API)} + ${JSON.stringify(upDoc ? upDoc.downloadUrl : "/shipments/x")}, { headers: { Authorization: "Bearer dev-admin" } }); const txt = await r.text(); return { status: r.status, hasContent: txt.includes("E2E upload SHP-261201"), disposition: r.headers.get("content-disposition") }; })()`);
+  check("detail: document download returns bytes with attachment header", dlCheck.status === 200 && dlCheck.hasContent && (dlCheck.disposition || "").includes("attachment"), JSON.stringify(dlCheck));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); row.querySelector('.btn-soft-danger').click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã xoá tài liệu')`, "doc delete banner");
+  await waitFor(`!Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).some(r => r.innerText.includes('_e2e_upload.pdf'))`, "doc gone");
+  fs.unlinkSync(uploadPath);
+  check("detail: document deleted", true);
+
+  // Lịch sử
+  await clickText("#shipDetailCard .tab-btn", "Lịch sử");
+  await waitFor(`document.querySelectorAll('#shipDetailCard .history-row').length >= 5`, "history rows");
+  const histText = await evaluate(cdp, `document.querySelector('#shipDetailCard')?.innerText || ''`);
+  check("detail: history records actions (duyệt, thanh toán, tài liệu)", ["Duyệt yêu cầu", "Ghi nhận thanh toán", "Tải lên tài liệu"].every((s) => histText.includes(s)), histText.slice(0, 200));
+  await shot("shipment-detail-light");
+
+  // Đóng panel + xoá bộ lọc để quay lại lô vừa tạo cho bước xoá
+  await evaluate(cdp, `(() => { const btns = document.querySelectorAll('#shipDetailCard .card-header .row-actions .btn'); btns[btns.length - 1]?.click(); return true; })()`);
+  await setVal(".toolbar-search", "");
+  await waitFor(`(() => { const r = document.querySelector('.vt-row'); return r && r.innerText.includes(${JSON.stringify(newId)}); })()`, "back to new shipment row");
+
   // Delete (admin)
   await waitFor(`!!document.querySelector('.vt-row') && Array.from(document.querySelectorAll('.vt-row')).some(r => r.innerText.includes(${JSON.stringify(newId)}))`, "row after edit");
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.vt-row')).find(r => r.innerText.includes(${JSON.stringify(newId)})); const btn = Array.from(row.querySelectorAll('.btn-soft-danger'))[0]; btn.click(); return true; })()`);

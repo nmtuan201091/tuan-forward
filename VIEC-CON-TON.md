@@ -1,6 +1,6 @@
 # Việc còn tồn — LogiAI OS
 
-Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server).
+Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang server + #4 tab lô hàng & upload tài liệu).
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
 
 ## Trạng thái hiện tại (đã có)
@@ -36,10 +36,12 @@ Cập nhật: **26/12/2026** (sau #1 PostgreSQL + #2 Alembic + #3 phân trang se
 
 ### 4. Hoàn thiện màn Lô hàng (các tab như demo) + upload tài liệu
 
-- [ ] Tab Booking, Báo giá, Hải quan, Hoá đơn & thanh toán, Công việc & Duyệt, Tài liệu, Lịch sử.
-- [ ] API + UI ghi thanh toán (`payments`), task (thêm/tick), approval (yêu cầu + duyệt/từ chối — admin), upload/delete tài liệu.
-- [ ] Lưu file: storage abstraction local → S3/MinIO (presigned download, cấu hình env; thêm MinIO vào compose nếu cần).
-- [ ] Mock API + E2E cho các thao tác trên.
+- [x] **Tab hồ sơ lô hàng** (`ShipmentDetailPanel`): Tổng quan, Booking, Báo giá (bảng `quoteItems`), Hải quan, Hoá đơn & thanh toán (payments + form ghi thanh toán), Công việc & Duyệt (task + approval), Tài liệu (upload/download/xoá), Lịch sử (audit log của lô).
+- [x] **API + UI:** `POST /shipments/:id/payments` (cập nhật `paidAmount` = tổng payments), `POST/PATCH/DELETE /shipments/:id/tasks`, `POST /shipments/:id/approvals` + `PATCH .../{approvalId}` (approved/rejected chỉ admin, withdrawn mọi user; 403/409 đúng), `POST/GET download/DELETE /shipments/:id/documents`, `GET /shipments/:id` trả `ShipmentDetailOut` (`quoteItems, payments, tasks, approvals, documents, history`), `GET /audit-logs?entityType&entityId&limit`; ghi audit log cho mọi thao tác (shipments, contacts, cutoffs, claim, debit, workflow…).
+- [x] **Lưu tệp:** `app/storage.py` abstraction **local** (mặc định `STORAGE_DIR`, đã test) + **S3/MinIO** (boto3, `STORAGE_BACKEND=s3`, `S3_ENDPOINT_URL/BUCKET/REGION/ACCESS_KEY/SECRET_KEY`, tự tạo bucket, presigned URL trong `DocumentOut.presignedUrl`); upload multipart qua backend, download stream kèm Bearer + `Content-Disposition` (CORS expose header); giới hạn 10 MB (`MAX_UPLOAD_MB`), validate tệp rỗng (400) / quá cỡ (413). Thêm service `minio` (profile `s3`) + volume `apidata` vào docker-compose; `.env.example`, `.gitignore`.
+- [x] **Migration:** thêm `af4fb5b6ccbb_shipment_tabs_payments_tasks_approvals_.py` (bảng `shipment_tasks`, `shipment_approvals`, `shipment_documents`, `audit_logs`; cột `shipments.quote_items`, `shipments.payments` JSON default `'[]'`) — `alembic upgrade head` + `alembic check` OK trên SQLite & PostgreSQL.
+- [x] **Kiểm thử:** backend thêm `tests/test_shipment_tabs.py` (6 test: detail data, task CRUD, approval flow + RBAC, payment + paidAmount, upload/download/delete + size/empty + audit, audit-logs) → **16 passed** cả SQLite & PostgreSQL (embedded, schema Alembic). E2E full-stack PostgreSQL qua `entrypoint.sh` → **42/42 PASS** (thêm: 8 tab, quote 4 dòng, tờ khai hải quan, task thêm/tick/xoá, duyệt + staff thu hồi, thanh toán +5.000.000, upload multipart → download bytes + `Content-Disposition` → xoá, lịch sử, RBAC ẩn nút duyệt với staff, 0 lỗi console). Mock mode kiểm tra riêng: 8 tab, quote 4 dòng, thêm task, thanh toán, upload metadata, lịch sử → OK, 0 lỗi console. Ảnh `frontend/screenshots/shipment-detail-light.png`.
+- [ ] Giới hạn: đường **S3/MinIO chưa test thực tế** (môi trường không Docker/MinIO) — mới test local storage; cần chạy thử `docker compose --profile s3 up` ở máy có Docker; mock mode không enforce RBAC duyệt (UI ẩn nút, backend thật mới chặn 403); chưa có sửa/xoá quote items/customs trên UI (chỉ hiển thị dữ liệu).
 
 ### 5. Audit log + soft-delete/thùng rác
 

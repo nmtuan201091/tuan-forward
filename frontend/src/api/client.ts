@@ -41,26 +41,92 @@ async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
     throw new ApiError(0, "Không kết nối được tới máy chủ API.");
   }
 
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const data = (await res.json()) as { detail?: string | { msg?: string }[]; message?: string };
-      if (typeof data.detail === "string") message = data.detail;
-      else if (Array.isArray(data.detail)) message = data.detail.map((d) => d.msg || "").filter(Boolean).join("; ") || message;
-      else if (data.message) message = data.message;
-    } catch {
-      // body không phải JSON — giữ message mặc định
-    }
-    throw new ApiError(res.status, message);
-  }
+  if (!res.ok) throw await errorFromResponse(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+async function errorFromResponse(res: Response): Promise<ApiError> {
+  let message = `HTTP ${res.status}`;
+  try {
+    const data = (await res.json()) as { detail?: string | { msg?: string }[]; message?: string };
+    if (typeof data.detail === "string") message = data.detail;
+    else if (Array.isArray(data.detail)) message = data.detail.map((d) => d.msg || "").filter(Boolean).join("; ") || message;
+    else if (data.message) message = data.message;
+  } catch {
+    // body không phải JSON — giữ message mặc định
+  }
+  return new ApiError(res.status, message);
 }
 
 export const apiGet = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
 export const apiPost = <T>(path: string, body: unknown) => request<T>("POST", path, body);
 export const apiPatch = <T>(path: string, body: unknown) => request<T>("PATCH", path, body);
 export const apiDelete = <T = void>(path: string) => request<T>("DELETE", path);
+
+/** Upload multipart (FormData có field "file") — dùng cho tài liệu lô hàng. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  if (USE_MOCK) {
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new ApiError(400, "Thiếu tệp.");
+    return mockRequest<T>("POST", path, {
+      mockUpload: true,
+      name: file.name,
+      size: file.size,
+      contentType: file.type || "application/octet-stream",
+    });
+  }
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = getAuthToken?.() ?? null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { method: "POST", headers, body: form });
+  } catch {
+    throw new ApiError(0, "Không kết nối được tới máy chủ API.");
+  }
+  if (!res.ok) throw await errorFromResponse(res);
+  return (await res.json()) as T;
+}
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string | null;
+  contentType: string | null;
+}
+
+/** Tải tệp kèm Bearer token; chế độ mock trả blob mô phỏng. */
+export async function apiDownload(path: string): Promise<DownloadedFile> {
+  if (USE_MOCK) {
+    return {
+      blob: new Blob([`Tệp mô phỏng (mock) cho ${path}`], { type: "text/plain" }),
+      filename: "mock-file.txt",
+      contentType: "text/plain",
+    };
+  }
+  const headers: Record<string, string> = {};
+  const token = getAuthToken?.() ?? null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { headers });
+  } catch {
+    throw new ApiError(0, "Không kết nối được tới máy chủ API.");
+  }
+  if (!res.ok) throw await errorFromResponse(res);
+  const cd = res.headers.get("content-disposition") ?? "";
+  const match = /filename\*=UTF-8''([^;]+)/i.exec(cd) ?? /filename="([^"]+)"/i.exec(cd);
+  let filename: string | null = null;
+  if (match) {
+    try {
+      filename = decodeURIComponent(match[1]);
+    } catch {
+      filename = match[1];
+    }
+  }
+  return { blob: await res.blob(), filename, contentType: res.headers.get("content-type") };
+}
+
 export function isMockMode(): boolean {
   return USE_MOCK;
 }

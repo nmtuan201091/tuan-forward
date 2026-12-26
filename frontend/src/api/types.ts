@@ -105,6 +105,100 @@ export interface Shipment {
   invoiceNo: string;
   invoiceAmount: number;
   paidAmount: number;
+  quoteItems: QuoteItem[];
+  payments: Payment[];
+}
+
+export interface QuoteItem {
+  desc: string;
+  qty: number;
+  unit: string;
+  unitPrice: number;
+}
+
+export interface Payment {
+  id: string;
+  date: string;
+  amount: number;
+  method: string;
+  ref: string;
+}
+
+export interface PaymentInput {
+  amount: number;
+  method: string;
+  ref: string;
+  date?: string;
+}
+
+export interface ShipmentTask {
+  id: string;
+  shipmentId: string;
+  title: string;
+  assignee: string;
+  due: string;
+  done: boolean;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ShipmentTaskInput {
+  title: string;
+  assignee?: string;
+  due?: string;
+}
+
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "withdrawn" | (string & {});
+
+export interface Approval {
+  id: string;
+  shipmentId: string;
+  title: string;
+  level: number;
+  status: ApprovalStatus;
+  requestedBy: string;
+  note: string;
+  createdAt: string;
+  decidedBy: string;
+  decidedAt: string;
+  decisionNote: string;
+}
+
+export interface ApprovalInput {
+  title: string;
+  level: number;
+  note?: string;
+}
+
+export interface ShipmentDocument {
+  id: string;
+  shipmentId: string;
+  name: string;
+  kind: string;
+  size: number;
+  contentType: string;
+  uploadedAt: string;
+  uploadedBy: string;
+  downloadUrl: string;
+  presignedUrl: string | null;
+}
+
+export interface AuditLog {
+  id: number;
+  time: string;
+  userName: string;
+  userRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  detail: Record<string, unknown>;
+}
+
+export interface ShipmentDetail extends Shipment {
+  tasks: ShipmentTask[];
+  approvals: Approval[];
+  documents: ShipmentDocument[];
+  history: AuditLog[];
 }
 
 /** Trang lô hàng trả về từ GET /shipments (phân trang/lọc/sort phía server). */

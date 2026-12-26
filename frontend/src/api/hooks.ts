@@ -1,6 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiDelete, apiGet, apiPatch, apiPost } from "./client";
+import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./client";
 import type {
+  Approval,
+  ApprovalInput,
   Carrier,
   Claim,
   Contact,
@@ -9,11 +11,17 @@ import type {
   DebitNote,
   DebitNoteReconcileResult,
   Operation,
+  Payment,
+  PaymentInput,
   QueueShipment,
   Risk,
   Shipment,
+  ShipmentDetail,
+  ShipmentDocument,
   ShipmentInput,
   ShipmentPage,
+  ShipmentTask,
+  ShipmentTaskInput,
   VisionFeed,
   Workflow,
   WorkflowRunResult,
@@ -27,6 +35,7 @@ export const queryKeys = {
   risks: (opsId: string) => ["operations", opsId, "risks"] as const,
   allCutoffs: ["cutoffs"] as const,
   shipments: ["shipments"] as const,
+  shipment: (shipId: string) => ["shipment", shipId] as const,
   contacts: ["contacts"] as const,
   carriers: ["carriers"] as const,
   claims: ["claims"] as const,
@@ -134,9 +143,106 @@ export function useUpdateShipment() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Partial<ShipmentInput> }) =>
       apiPatch<Shipment>(`/shipments/${id}`, patch),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipment(vars.id) });
     },
+  });
+}
+
+/* ---------------- Shipment detail tabs: payments / tasks / approvals / documents ---------------- */
+
+function useInvalidateShipment() {
+  const qc = useQueryClient();
+  return (shipId: string) => {
+    void qc.invalidateQueries({ queryKey: queryKeys.shipment(shipId) });
+    void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+  };
+}
+
+export function useShipmentDetail(shipId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.shipment(shipId ?? ""),
+    queryFn: ({ signal }) => apiGet<ShipmentDetail>(`/shipments/${shipId}`, signal),
+    enabled: Boolean(shipId),
+    staleTime: 5_000,
+  });
+}
+
+export function useAddPayment(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (input: PaymentInput) => apiPost<Payment>(`/shipments/${shipId}/payments`, input),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useCreateTask(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (input: ShipmentTaskInput) => apiPost<ShipmentTask>(`/shipments/${shipId}/tasks`, input),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useUpdateTask(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: ({ taskId, patch }: { taskId: string; patch: Partial<ShipmentTaskInput> & { done?: boolean } }) =>
+      apiPatch<ShipmentTask>(`/shipments/${shipId}/tasks/${taskId}`, patch),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useDeleteTask(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (taskId: string) => apiDelete(`/shipments/${shipId}/tasks/${taskId}`),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useCreateApproval(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (input: ApprovalInput) => apiPost<Approval>(`/shipments/${shipId}/approvals`, input),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useDecideApproval(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: ({
+      approvalId,
+      status,
+      decisionNote,
+    }: {
+      approvalId: string;
+      status: "approved" | "rejected" | "withdrawn";
+      decisionNote?: string;
+    }) => apiPatch<Approval>(`/shipments/${shipId}/approvals/${approvalId}`, { status, decisionNote: decisionNote ?? "" }),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useUploadDocument(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return apiUpload<ShipmentDocument>(`/shipments/${shipId}/documents`, form);
+    },
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
+export function useDeleteDocument(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: (docId: string) => apiDelete(`/shipments/${shipId}/documents/${docId}`),
+    onSuccess: () => invalidate(shipId),
   });
 }
 

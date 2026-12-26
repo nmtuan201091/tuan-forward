@@ -18,6 +18,10 @@ EXPECTED_TABLES = {
     "debit_notes",
     "workflows",
     "vision_feeds",
+    "shipment_tasks",
+    "shipment_approvals",
+    "shipment_documents",
+    "audit_logs",
 }
 
 

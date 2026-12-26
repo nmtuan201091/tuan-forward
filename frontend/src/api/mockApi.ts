@@ -2,20 +2,27 @@
 // create/update/delete như API thật. Khi nối backend, đặt VITE_USE_MOCK=false.
 
 import {
+  mockApprovalsByShip,
   mockCarriers,
   mockClaims,
   mockContacts,
   mockCutoffs,
   mockDebitNotes,
+  mockDocumentsByShip,
+  mockHistoryByShip,
   mockOperations,
   mockQueue,
   mockRisks,
   mockShipments,
   mockStages,
+  mockTasksByShip,
   mockVisionFeeds,
   mockWorkflows,
 } from "../data/mockData";
 import type {
+  Approval,
+  ApprovalInput,
+  AuditLog,
   Carrier,
   Claim,
   Contact,
@@ -24,10 +31,15 @@ import type {
   DebitNote,
   DebitNoteReconcileResult,
   Operation,
+  Payment,
+  PaymentInput,
   QueueShipment,
   Risk,
   Shipment,
+  ShipmentDocument,
   ShipmentInput,
+  ShipmentTask,
+  ShipmentTaskInput,
   VisionFeed,
   Workflow,
   WorkflowRunResult,
@@ -57,6 +69,10 @@ const state = {
   visionFeeds: structuredClone(mockVisionFeeds) as VisionFeed[],
   stages: structuredClone(mockStages) as { id: string; label: string }[],
   risks: structuredClone(mockRisks) as Risk[],
+  tasks: structuredClone(mockTasksByShip) as Record<string, ShipmentTask[]>,
+  approvals: structuredClone(mockApprovalsByShip) as Record<string, Approval[]>,
+  documents: structuredClone(mockDocumentsByShip) as Record<string, ShipmentDocument[]>,
+  history: structuredClone(mockHistoryByShip) as Record<string, AuditLog[]>,
 };
 
 let seq = 0;
@@ -75,13 +91,44 @@ function bodyOf<T>(body: unknown): T {
   return body as T;
 }
 
+let auditSeq = 5000;
+
+function nowStamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function addHistory(shipId: string, action: string, detail: Record<string, unknown> = {}): void {
+  const entry: AuditLog = {
+    id: ++auditSeq,
+    time: nowStamp(),
+    userName: "Người dùng mô phỏng",
+    userRole: "staff",
+    action,
+    entityType: "shipment",
+    entityId: shipId,
+    detail,
+  };
+  state.history[shipId] = [entry, ...(state.history[shipId] ?? [])];
+}
+
+function kindFor(name: string): string {
+  const ext = name.includes(".") ? (name.split(".").pop() ?? "").toLowerCase() : "";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) return "img";
+  if (["xls", "xlsx", "csv"].includes(ext)) return "xls";
+  if (["doc", "docx"].includes(ext)) return "doc";
+  return "file";
+}
+
 export async function mockRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   await delay();
   const [pathname, queryString = ""] = path.split("?");
   const params = new URLSearchParams(queryString);
   const clean = pathname.replace(/\/+$/, "");
   const seg = clean.split("/").filter(Boolean);
-  const [root, id, action] = seg;
+  const [root, id, action, subId] = seg;
 
   if (method === "GET") {
     if (root === "operations") {
@@ -99,7 +146,13 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (id) {
         const ship = state.shipments.find((s) => s.id === id);
         if (!ship) notFound(method, path);
-        return ship as T;
+        return {
+          ...ship,
+          tasks: state.tasks[id] ?? [],
+          approvals: state.approvals[id] ?? [],
+          documents: state.documents[id] ?? [],
+          history: state.history[id] ?? [],
+        } as T;
       }
       // Phân trang/lọc/sort giống backend (GET /shipments?page&pageSize&opsId&stage&q&sort&order)
       const opsId = params.get("opsId") ?? "";
@@ -161,11 +214,21 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "workflows") return state.workflows as T;
     if (root === "vision-feeds") return state.visionFeeds as T;
     if (root === "stages") return state.stages as T;
+    if (root === "audit-logs") {
+      const et = params.get("entityType");
+      const eid = params.get("entityId");
+      const limit = Math.min(500, Math.max(1, Number(params.get("limit") ?? 100) || 100));
+      let logs = Object.values(state.history).flat();
+      if (et) logs = logs.filter((l) => l.entityType === et);
+      if (eid) logs = logs.filter((l) => l.entityId === eid);
+      logs.sort((a, b) => b.id - a.id);
+      return logs.slice(0, limit) as T;
+    }
     notFound(method, path);
   }
 
   if (method === "POST") {
-    if (root === "shipments") {
+    if (root === "shipments" && !action) {
       const input = bodyOf<ShipmentInput>(body);
       const prefix = input.opsId === "ops-import" ? "IMP" : input.opsId === "ops-domestic" ? "DOM" : "SHP";
       let newId = "";
@@ -205,8 +268,25 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         invoiceNo: "",
         invoiceAmount: 0,
         paidAmount: 0,
+        quoteItems: [],
+        payments: [],
       };
       state.shipments.unshift(ship);
+      state.tasks[newId] = [];
+      state.approvals[newId] = [];
+      state.documents[newId] = [];
+      state.history[newId] = [
+        {
+          id: ++auditSeq,
+          time: nowStamp(),
+          userName: "Người dùng mô phỏng",
+          userRole: "staff",
+          action: "Tạo lô hàng",
+          entityType: "shipment",
+          entityId: newId,
+          detail: { stage: ship.stage, customer: ship.customer },
+        },
+      ];
       return ship as T;
     }
     if (root === "contacts") {
@@ -257,11 +337,131 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       };
       return result as T;
     }
+    if (root === "shipments" && id && action === "payments") {
+      const ship = state.shipments.find((s) => s.id === id);
+      if (!ship) notFound(method, path);
+      const input = bodyOf<PaymentInput>(body);
+      const payment: Payment = {
+        id: `pay-${(++seq).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        date: input.date?.trim() || todayStr(),
+        amount: Number(input.amount) || 0,
+        method: (input.method || "").trim(),
+        ref: (input.ref || "").trim(),
+      };
+      ship.payments = [...(ship.payments ?? []), payment];
+      ship.paidAmount = ship.payments.reduce((sum, p) => sum + p.amount, 0);
+      ship.updatedAt = todayStr();
+      addHistory(id, "Ghi nhận thanh toán", { paymentId: payment.id, amount: payment.amount, method: payment.method, paidAmount: ship.paidAmount });
+      return payment as T;
+    }
+    if (root === "shipments" && id && action === "tasks") {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const input = bodyOf<ShipmentTaskInput>(body);
+      if (!input.title || !input.title.trim()) throw new MockHttpError(422, "Tiêu đề công việc không được để trống.");
+      const task: ShipmentTask = {
+        id: `tk-${(++seq).toString(36)}`,
+        shipmentId: id,
+        title: input.title.trim(),
+        assignee: (input.assignee ?? "").trim(),
+        due: (input.due ?? "").trim(),
+        done: false,
+        createdAt: nowStamp(),
+        createdBy: "Người dùng mô phỏng",
+      };
+      state.tasks[id] = [...(state.tasks[id] ?? []), task];
+      addHistory(id, "Thêm công việc", { taskId: task.id, title: task.title });
+      return task as T;
+    }
+    if (root === "shipments" && id && action === "approvals") {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const input = bodyOf<ApprovalInput>(body);
+      if (!input.title || !input.title.trim()) throw new MockHttpError(422, "Tiêu đề yêu cầu duyệt không được để trống.");
+      const approval: Approval = {
+        id: `ap-${(++seq).toString(36)}`,
+        shipmentId: id,
+        title: input.title.trim(),
+        level: Number(input.level) || 1,
+        status: "pending",
+        requestedBy: "Người dùng mô phỏng",
+        note: (input.note ?? "").trim(),
+        createdAt: nowStamp(),
+        decidedBy: "",
+        decidedAt: "",
+        decisionNote: "",
+      };
+      state.approvals[id] = [...(state.approvals[id] ?? []), approval];
+      addHistory(id, "Yêu cầu duyệt", { approvalId: approval.id, title: approval.title });
+      return approval as T;
+    }
+    if (root === "shipments" && id && action === "documents") {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const up = bodyOf<{ mockUpload?: boolean; name?: string; size?: number; contentType?: string }>(body);
+      const docId = `doc-${(++seq).toString(36)}${Date.now().toString(36).slice(-3)}`;
+      const name = up.name || "tai-lieu";
+      const doc: ShipmentDocument = {
+        id: docId,
+        shipmentId: id,
+        name,
+        kind: kindFor(name),
+        size: Number(up.size) || 0,
+        contentType: up.contentType || "application/octet-stream",
+        uploadedAt: nowStamp(),
+        uploadedBy: "Người dùng mô phỏng",
+        downloadUrl: `/shipments/${id}/documents/${docId}/download`,
+        presignedUrl: null,
+      };
+      state.documents[id] = [doc, ...(state.documents[id] ?? [])];
+      addHistory(id, "Tải lên tài liệu", { documentId: docId, name, size: doc.size });
+      return doc as T;
+    }
     notFound(method, path);
   }
 
   if (method === "PATCH") {
-    if (root === "shipments" && id) {
+    if (root === "shipments" && id && action === "tasks" && subId) {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const list = state.tasks[id] ?? [];
+      const idx = list.findIndex((t) => t.id === subId);
+      if (idx < 0) notFound(method, path);
+      const patch = bodyOf<Partial<ShipmentTaskInput> & { done?: boolean }>(body);
+      const wasDone = list[idx].done;
+      const updated: ShipmentTask = {
+        ...list[idx],
+        title: patch.title !== undefined ? patch.title.trim() : list[idx].title,
+        assignee: patch.assignee !== undefined ? patch.assignee.trim() : list[idx].assignee,
+        due: patch.due !== undefined ? patch.due.trim() : list[idx].due,
+        done: patch.done !== undefined ? Boolean(patch.done) : list[idx].done,
+      };
+      list[idx] = updated;
+      state.tasks[id] = list;
+      const action = patch.done !== undefined && updated.done !== wasDone ? (updated.done ? "Hoàn thành công việc" : "Mở lại công việc") : "Cập nhật công việc";
+      addHistory(id, action, { taskId: updated.id, done: updated.done });
+      return updated as T;
+    }
+    if (root === "shipments" && id && action === "approvals" && subId) {
+      if (!state.shipments.some((s) => s.id === id)) notFound(method, path);
+      const list = state.approvals[id] ?? [];
+      const idx = list.findIndex((a) => a.id === subId);
+      if (idx < 0) notFound(method, path);
+      if (list[idx].status !== "pending") throw new MockHttpError(409, "Yêu cầu này đã được xử lý.");
+      const patch = bodyOf<{ status: string; decisionNote?: string }>(body);
+      const updated: Approval = {
+        ...list[idx],
+        status: patch.status,
+        decidedBy: "Người dùng mô phỏng",
+        decidedAt: nowStamp(),
+        decisionNote: (patch.decisionNote ?? (patch.status === "withdrawn" ? "Thu hồi yêu cầu." : "")).trim(),
+      };
+      list[idx] = updated;
+      state.approvals[id] = list;
+      addHistory(
+        id,
+        patch.status === "approved" ? "Duyệt yêu cầu" : patch.status === "rejected" ? "Từ chối yêu cầu" : "Thu hồi yêu cầu duyệt",
+        { approvalId: updated.id, status: updated.status },
+      );
+      return updated as T;
+    }
+    if (root === "shipments" && id && !action) {
       const idx = state.shipments.findIndex((s) => s.id === id);
       if (idx < 0) notFound(method, path);
       const patch = bodyOf<Partial<ShipmentInput>>(body);
@@ -302,10 +502,32 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   }
 
   if (method === "DELETE") {
-    if (root === "shipments" && id) {
+    if (root === "shipments" && id && action === "tasks" && subId) {
+      const list = state.tasks[id] ?? [];
+      const idx = list.findIndex((t) => t.id === subId);
+      if (idx < 0) notFound(method, path);
+      const [removed] = list.splice(idx, 1);
+      state.tasks[id] = list;
+      addHistory(id, "Xoá công việc", { taskId: removed.id, title: removed.title });
+      return undefined as T;
+    }
+    if (root === "shipments" && id && action === "documents" && subId) {
+      const list = state.documents[id] ?? [];
+      const idx = list.findIndex((d) => d.id === subId);
+      if (idx < 0) notFound(method, path);
+      const [removed] = list.splice(idx, 1);
+      state.documents[id] = list;
+      addHistory(id, "Xoá tài liệu", { documentId: removed.id, name: removed.name });
+      return undefined as T;
+    }
+    if (root === "shipments" && id && !action) {
       const idx = state.shipments.findIndex((s) => s.id === id);
       if (idx < 0) notFound(method, path);
       state.shipments.splice(idx, 1);
+      delete state.tasks[id];
+      delete state.approvals[id];
+      delete state.documents[id];
+      delete state.history[id];
       return undefined as T;
     }
     if (root === "contacts" && id) {

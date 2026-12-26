@@ -11,11 +11,12 @@ import { useOutletContext } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useCreateShipment, useDeleteShipment, useShipmentsInfinite, useUpdateShipment } from "../api/hooks";
 import type { Shipment, ShipmentInput } from "../api/types";
+import { ShipmentDetailPanel } from "../components/ShipmentDetailPanel";
 import { ShipmentFormModal } from "../components/ShipmentFormModal";
 import { Banner, LoadingCard, Modal, PageHeader, errorText } from "../components/ui";
 import type { AppOutletContext } from "../layout/AppLayout";
-import { formatMoneyM, formatVnd } from "../lib/format";
-import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
+import { formatVnd } from "../lib/format";
+import { STAGE_OPTIONS, stageBadgeClass, stageLabel } from "../lib/shipment";
 
 type FormState = { mode: "create" } | { mode: "edit"; shipment: Shipment } | null;
 
@@ -382,59 +383,15 @@ export function ShipmentsPage() {
       </section>
 
       {selected && (
-        <section className="card" aria-labelledby="shipDetailTitle">
-          <header className="card-header">
-            <h2 className="card-title" id="shipDetailTitle">
-              <span className="mono">{selected.id}</span> — {selected.customer}
-            </h2>
-            <div className="row-actions">
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setFormError(null);
-                  setFormState({ mode: "edit", shipment: selected });
-                }}
-              >
-                Sửa lô
-              </button>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedId(null)}>
-                Bỏ chọn
-              </button>
-            </div>
-          </header>
-          <div className="card-body">
-            <div className="stepper" aria-label="Chặng của lô">
-              {STAGE_OPTIONS.map((s, i) => {
-                const idx = stageIndex(selected.stage);
-                return (
-                  <span
-                    key={s.id}
-                    className={`step${idx > i ? " done" : idx === i ? " current" : ""}`}
-                    aria-current={idx === i ? "step" : undefined}
-                  >
-                    {s.label}
-                  </span>
-                );
-              })}
-            </div>
-            <div className="detail-grid">
-              <div><span>Tuyến</span><strong>{selected.route}</strong></div>
-              <div><span>Phương thức / Dịch vụ</span><strong>{selected.mode}{selected.service ? ` · ${selected.service}` : ""}</strong></div>
-              <div><span>Incoterm</span><strong>{selected.incoterm || "—"}</strong></div>
-              <div><span>ETD / ETA</span><strong>{selected.etd} → {selected.eta}</strong></div>
-              <div><span>Phụ trách</span><strong>{selected.owner}</strong></div>
-              <div><span>Mặt hàng / HS Code</span><strong>{selected.cargo || "—"}{selected.hsCode ? ` · ${selected.hsCode}` : ""}</strong></div>
-              <div><span>Kiện / Trọng lượng / CBM</span><strong>{selected.cartons} kiện · {selected.grossKg} kg · {selected.cbm} CBM</strong></div>
-              <div><span>Booking / Hãng tàu</span><strong>{selected.bookingNo || "—"}{selected.carrier ? ` · ${selected.carrier}` : ""}{selected.vessel ? ` · ${selected.vessel} ${selected.voyage}` : ""}</strong></div>
-              <div><span>Báo giá</span><strong>{formatMoneyM(selected.quoteAmount)} · {selected.quoteStatus || "—"}</strong></div>
-              <div><span>Hải quan</span><strong>{selected.customsStatus || "—"}{selected.customsDecl ? ` · ${selected.customsDecl}` : ""}</strong></div>
-              <div><span>Hoá đơn</span><strong>{selected.invoiceNo || "—"} · {formatVnd(selected.invoiceAmount)}</strong></div>
-              <div><span>Đã thu</span><strong>{formatVnd(selected.paidAmount)}</strong></div>
-            </div>
-            {selected.note && <p className="detail-note">Ghi chú: {selected.note}</p>}
-          </div>
-        </section>
+        <ShipmentDetailPanel
+          key={selected.id}
+          shipmentId={selected.id}
+          onClose={() => setSelectedId(null)}
+          onEdit={(ship) => {
+            setFormError(null);
+            setFormState({ mode: "edit", shipment: ship });
+          }}
+        />
       )}
 
       <ShipmentFormModal

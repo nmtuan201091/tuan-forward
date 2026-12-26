@@ -924,3 +924,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Mock API mô phỏng phân trang/lọc/sort/response shape giống backend.
 - [x] pytest thêm `test_shipments_pagination_filter_sort` → **10 passed** SQLite & PostgreSQL.
 - [x] E2E full-stack PostgreSQL qua entrypoint → **29/29 PASS** (30/36 → 36/36, q=VinaTech → 12 lô, sort customer asc); mock mode kiểm tra riêng OK.
+
+
+## 30. Nhóm ưu tiên cao #4 — Tab hồ sơ lô hàng + upload tài liệu (26/12/2026)
+
+- [x] Migration `af4fb5b6ccbb_…`: bảng `shipment_tasks`, `shipment_approvals`, `shipment_documents`, `audit_logs`; cột JSON `shipments.quote_items`, `shipments.payments`; upgrade/check/downgrade OK trên SQLite & PostgreSQL.
+- [x] Backend: detail tabs, payments (+paidAmount), tasks CRUD, approvals (admin duyệt/từ chối 403 với staff, 409 đã xử lý, withdrawn), documents upload/download/delete (400 rỗng, 413 quá cỡ, 401 thiếu token), audit-logs + log mọi mutation.
+- [x] Storage local (`STORAGE_DIR`) test đầy đủ; S3/MinIO code + env + compose `minio` profile `s3` (chưa chạy thực tế).
+- [x] Frontend: `ShipmentDetailPanel` 8 tab + mutations + mock API; CSS; E2E 42/42 PASS trên PostgreSQL; mock mode OK.
+- [x] Backend pytest 16 passed SQLite & PostgreSQL; ảnh `shipment-detail-light.png`.
+- [ ] Giới hạn: S3/MinIO chưa nghiệm thu thật; chưa sửa quote items/tờ khai trên UI; mock mode không chặn RBAC duyệt.

@@ -1,6 +1,7 @@
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import text as sa_text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -111,6 +112,8 @@ class Shipment(Base):
     invoice_no: Mapped[str] = mapped_column(String(60), default="")
     invoice_amount: Mapped[float] = mapped_column(Float, default=0)
     paid_amount: Mapped[float] = mapped_column(Float, default=0)
+    quote_items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+    payments: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
 class Contact(Base):
@@ -210,3 +213,59 @@ class VisionFeed(Base):
     metric_right: Mapped[str] = mapped_column(String(200), default="")
     last_alert: Mapped[str] = mapped_column(Text, default="")
     zones: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+
+
+class ShipmentTask(Base):
+    __tablename__ = "shipment_tasks"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    assignee: Mapped[str] = mapped_column(String(120), default="")
+    due: Mapped[str] = mapped_column(String(20), default="")
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+
+
+class ShipmentApproval(Base):
+    __tablename__ = "shipment_approvals"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    level: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    requested_by: Mapped[str] = mapped_column(String(120), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_at: Mapped[str] = mapped_column(String(30), default="")
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+
+
+class ShipmentDocument(Base):
+    __tablename__ = "shipment_documents"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(260))
+    kind: Mapped[str] = mapped_column(String(20), default="file")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    storage_key: Mapped[str] = mapped_column(String(400), default="")
+    uploaded_at: Mapped[str] = mapped_column(String(30), default="")
+    uploaded_by: Mapped[str] = mapped_column(String(120), default="")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    time: Mapped[str] = mapped_column(String(30), default="")
+    user_name: Mapped[str] = mapped_column(String(120), default="")
+    user_role: Mapped[str] = mapped_column(String(20), default="")
+    action: Mapped[str] = mapped_column(String(200), default="")
+    entity_type: Mapped[str] = mapped_column(String(40), default="", index=True)
+    entity_id: Mapped[str] = mapped_column(String(60), default="", index=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default=sa_text("'{}'"))

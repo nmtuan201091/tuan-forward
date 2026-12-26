@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **10 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **10 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS**, `/health` → `{"database":"postgresql"}`, seed/JSON/UTF-8 không lỗi (gồm phân trang server 30/36 → tải trang 2).
+- pytest full suite trên PostgreSQL: **16 passed** (dialect `postgresql`, schema tạo bằng Alembic); SQLite vẫn **16 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (42/42)**, `/health` → `{"database":"postgresql"}`, gồm phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu, duyệt/từ chối, thanh toán, lịch sử.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,17 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK; pytest **10 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (2 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…`); pytest **16 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS**.
+
+
+## Lưu trữ tài liệu (local / S3-MinIO)
+
+- **local (mặc định):** `STORAGE_BACKEND=local`, `STORAGE_DIR=./storage`; tệp lưu theo key `shipments/<ship>/<doc>-<tên>`. Tải qua `GET /shipments/{id}/documents/{docId}/download` (Bearer token).
+- **s3/MinIO:** `STORAGE_BACKEND=s3`, `S3_ENDPOINT_URL` (vd `http://localhost:9000`), `S3_BUCKET=logiai`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION`; `S3_AUTO_CREATE_BUCKET=true` tự tạo bucket. `DocumentOut.presignedUrl` có URL tải trực tiếp (hết hạn 300s) khi dùng S3.
+- **Giới hạn upload:** `MAX_UPLOAD_MB` (mặc định 10). Backend đọc tối đa `limit+1` byte để chặn sớm → 413.
+- **Docker:** `docker compose up --build` dùng local storage (volume `apidata`). Muốn MinIO: `STORAGE_BACKEND=s3 S3_ENDPOINT_URL=http://minio:9000 S3_ACCESS_KEY=minioadmin S3_SECRET_KEY=minioadmin docker compose --profile s3 up --build` (service `minio`, console `:9001`).
+- **Đã kiểm chứng:** backend **local** (pytest + E2E: upload multipart → download bytes + `Content-Disposition` → xoá). Đường **S3/MinIO chưa test thực tế** trong môi trường này (không Docker/MinIO) — cần chạy thử ở máy có Docker.
+- Mock API (`frontend`, `VITE_USE_MOCK=true`) lưu metadata tài liệu trong bộ nhớ; tải xuống trả blob mô phỏng.
 
 
 ## Biến môi trường
@@ -93,6 +103,13 @@ cd backend
 | `OIDC_ADMIN_ROLES` | `admin,administrator,logiai-admin,logistics-admin` | Các role được map thành `admin` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin cách nhau dấu phẩy |
 | `AUTO_CREATE_TABLES` | bỏ trống | Bỏ trống: SQLite `true`, PostgreSQL `false`. `true` = `create_all` khi startup (dev/test); `false` = bắt buộc `alembic upgrade head` |
+| `STORAGE_BACKEND` | `local` | `local` hoặc `s3` (S3/MinIO) |
+| `STORAGE_DIR` | `./storage` | Thư mục lưu tệp khi backend local |
+| `S3_ENDPOINT_URL` | — | URL S3/MinIO (vd `http://minio:9000`), để trống với AWS S3 |
+| `S3_BUCKET` / `S3_REGION` | `logiai` / `us-east-1` | Bucket & region |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | — | Credentials S3/MinIO |
+| `S3_AUTO_CREATE_BUCKET` | `true` | Tự tạo bucket nếu chưa có |
+| `MAX_UPLOAD_MB` | `10` | Giới hạn dung lượng tệp tải lên |
 
 ## Auth & phân quyền
 
@@ -117,9 +134,17 @@ cd backend
 | GET | `/stages` | user | 8 chặng lô hàng |
 | GET | `/shipments?page=&pageSize=&opsId=&stage=&q=&sort=&order=` | user | **Phân trang server** → `{ items, total, page, pageSize, pages }`; mặc định `page=1, pageSize=30, sort=id, order=desc`; `sort` ∈ `id, customer, route, etd, eta, stage, invoiceAmount, owner`; `order` ∈ `asc, desc`; `q` tìm id/khách/tuyến/owner/cargo/booking/invoice; sai → 422 |
 | POST | `/shipments` | user | Tạo lô (validate ngày, chặng, số ≥ 0…) |
-| GET | `/shipments/{id}` | user | Chi tiết lô |
+| GET | `/shipments/{id}` | user | **Chi tiết lô**: `ShipmentOut` + `quoteItems`, `payments`, `tasks`, `approvals`, `documents`, `history` |
 | PATCH | `/shipments/{id}` | user | Sửa lô |
-| DELETE | `/shipments/{id}` | **admin** | Xoá lô |
+| DELETE | `/shipments/{id}` | **admin** | Xoá lô (kèm tasks/approvals/documents + file) |
+| POST | `/shipments/{id}/payments` | user | Ghi thanh toán → cập nhật `paidAmount` (tổng payments) |
+| POST/PATCH/DELETE | `/shipments/{id}/tasks[/{taskId}]` | user | Công việc của lô (thêm/tick/xoá) |
+| POST | `/shipments/{id}/approvals` | user | Yêu cầu duyệt cấp 1–3 |
+| PATCH | `/shipments/{id}/approvals/{id}` | user/**admin** | `approved`/`rejected` chỉ **admin** (403 nếu staff); `withdrawn` mọi user; đã xử lý → 409 |
+| POST | `/shipments/{id}/documents` | user | Upload multipart (`file`, tùy chọn `kind`) — tối đa 10 MB; lỗi 400 tệp rỗng / 413 quá cỡ |
+| GET | `/shipments/{id}/documents/{docId}/download` | user | Tải tệp (Bearer) + `Content-Disposition: attachment`; thiếu token → 401 |
+| DELETE | `/shipments/{id}/documents/{docId}` | user | Xoá metadata + file lưu trữ |
+| GET | `/audit-logs?entityType=&entityId=&limit=` | user | Lịch sử thao tác (mới nhất trước) |
 | GET | `/cutoffs` | user | Tất cả mốc cut-off |
 | PATCH | `/cutoffs/{id}` | user | `{ docsUpdated: bool }` |
 | GET | `/contacts` | user | 17 liên hệ seed |
@@ -147,7 +172,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 10 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, cutoffs, contacts, claims/debit/vision, workflows, migrations (SQLite upgrade/check/downgrade, startup fail khi thiếu migration)
+.venv/bin/python -m pytest -q     # 16 test: auth, dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, migrations
 ```
 
 ## Giới hạn hiện tại / việc tiếp theo

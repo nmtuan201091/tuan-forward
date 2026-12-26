@@ -31,3 +31,6 @@ backend/tests/*.db
 # PostgreSQL embedded tạm (pgserver) & storage upload local
 .pgdata*/
 backend/storage/
+
+# Thư mục lưu tệp tạm của test upload tài liệu
+backend/tests/_storage/

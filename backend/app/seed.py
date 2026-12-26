@@ -129,6 +129,8 @@ def seed_if_empty(db: Session) -> None:
                 invoice_no=s.get("invoiceNo", ""),
                 invoice_amount=float(s.get("invoiceAmount", 0)),
                 paid_amount=float(s.get("paidAmount", 0)),
+                quote_items=s.get("quoteItems", []),
+                payments=s.get("payments", []),
             )
         )
 
@@ -236,5 +238,52 @@ def seed_if_empty(db: Session) -> None:
                 zones=f.get("zones", []),
             )
         )
+
+    for ship_id, tasks in data.get("tasksByShip", {}).items():
+        for t in tasks:
+            db.add(
+                models.ShipmentTask(
+                    id=t["id"],
+                    shipment_id=ship_id,
+                    title=t.get("title", ""),
+                    assignee=t.get("assignee", ""),
+                    due=t.get("due", ""),
+                    done=bool(t.get("done")),
+                    created_at=t.get("createdAt", ""),
+                    created_by=t.get("createdBy", ""),
+                )
+            )
+
+    for ship_id, approvals in data.get("approvalsByShip", {}).items():
+        for a in approvals:
+            db.add(
+                models.ShipmentApproval(
+                    id=a["id"],
+                    shipment_id=ship_id,
+                    title=a.get("title", ""),
+                    level=int(a.get("level", 1)),
+                    status=a.get("status", "pending"),
+                    requested_by=a.get("requestedBy", ""),
+                    note=a.get("note", ""),
+                    created_at=a.get("createdAt", ""),
+                    decided_by=a.get("decidedBy", ""),
+                    decided_at=a.get("decidedAt", ""),
+                    decision_note=a.get("decisionNote", ""),
+                )
+            )
+
+    for _ship_id, logs in data.get("historyByShip", {}).items():
+        for entry in logs:
+            db.add(
+                models.AuditLog(
+                    time=entry.get("time", ""),
+                    user_name=entry.get("userName", ""),
+                    user_role=entry.get("userRole", ""),
+                    action=entry.get("action", ""),
+                    entity_type=entry.get("entityType", "shipment"),
+                    entity_id=entry.get("entityId", ""),
+                    detail=entry.get("detail") or {},
+                )
+            )
 
     db.commit()

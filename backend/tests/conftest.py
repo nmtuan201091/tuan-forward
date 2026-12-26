@@ -17,6 +17,8 @@ if not preset_url.startswith("postgresql"):
 
 os.environ["AUTH_MODE"] = "dev"
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
+os.environ.setdefault("STORAGE_BACKEND", "local")
+os.environ.setdefault("STORAGE_DIR", str(pathlib.Path(__file__).resolve().parent / "_storage"))
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
