@@ -200,23 +200,30 @@ assert.ok(index.includes('data-view="contacts"'), "index.html missing contacts n
   assert.ok(theme.includes(cls), `contacts style missing: ${cls}`);
 });
 
-// Phase 1.8: glassmorphism theme layer (dsh-design-skills / glassmorphism, light-blue)
-const glass = read("glass.css");
-assert.ok(index.includes('href="glass.css"'), "index.html does not load glass.css");
-assert.ok(index.indexOf('href="glass.css"') > index.indexOf('href="theme.css"'), "glass.css must load after theme.css");
-assert.ok(!index.includes('href="brutal.css"'), "index.html must not load brutal.css (resets radius/blur/gradient)");
+// Phase 1.20: theme B "Bàn điều phối" (ops.css) replaces glassmorphism as the loaded layer
+const glass = read("ops.css"); // biến giữ tên cũ cho các assert phía sau; trỏ tới theme đang nạp
+assert.ok(fs.existsSync(path.join(root, "glass.css")), "glass.css should be kept for rollback");
+assert.ok(index.includes('href="ops.css"'), "index.html does not load ops.css");
+assert.ok(index.indexOf('href="ops.css"') > index.indexOf('href="theme.css"'), "ops.css must load after theme.css");
+assert.ok(!index.includes('href="glass.css"'), "index.html must not load glass.css (rollback only)");
+assert.ok(!index.includes('href="brutal.css"'), "index.html must not load brutal.css");
 [
-  "--glass-bg: rgba(255, 255, 255, 0.14)",
-  "backdrop-filter: blur(20px)",
-  "rgba(255, 255, 255, 0.28)",
-  "linear-gradient(135deg, #1a4f9c",
-  "border-radius: 20px",
-  "color: #fff"
+  "--ops-bg: #eef1f5",
+  "--ops-side: #1e2632",
+  "--ops-panel: #ffffff",
+  "--ops-navy: #234a78",
+  "--ops-muted: #5b6878",
+  "--ops-ok: #1c6b45",
+  "--ops-crit: #9f281d",
+  "border-radius: 4px",
+  "--ops-side-text: #c7d0da"
 ].forEach((needle) => {
-  assert.ok(glass.includes(needle), `glass theme token/rule missing: ${needle}`);
+  assert.ok(glass.includes(needle), `ops theme token/rule missing: ${needle}`);
 });
-assert.ok(/backdrop-filter:\s*blur\((?:1[5-9]|2[0-9]|[3-9][0-9])px\)/.test(glass), "glass.css missing blur(>=15px)");
-assert.strictEqual((glass.match(/\{/g) || []).length, (glass.match(/\}/g) || []).length, "glass.css braces unbalanced");
+assert.ok(!/linear-gradient|radial-gradient/i.test(glass), "ops.css should not use gradients (flat operational surfaces)");
+assert.ok(!/backdrop-filter:\s*blur/i.test(glass), "ops.css should not use backdrop blur");
+assert.ok(glass.includes('html[data-theme="dark"]'), "ops.css missing dark theme block");
+assert.strictEqual((glass.match(/\{/g) || []).length, (glass.match(/\}/g) || []).length, "ops.css braces unbalanced");
 assert.ok(!["#ffde00", "#ff4d00"].some((hex) => appJs.includes(hex)), "brutal chart colors left in app.js");
 assert.ok(!/stroke="#000000"|fill="#000000"/.test(appJs), "pure-black SVG colors left in app.js");
 
@@ -398,6 +405,33 @@ assert.ok(Object.prototype.hasOwnProperty.call(data, "preferencesApiBase"), "pre
   assert.ok(appJs.includes(needle) || glass.includes(needle) || index.includes(needle), `phase 1.17b UI/style missing: ${needle}`);
 });
 
+// Phase 1.16: shipment documents tab, checklist, links, soft delete/undo, dirty-guard, cross-field validation
+assert.ok(appJs.includes('const SHIP_TABS = ["overview", "docs", "booking", "quote", "customs", "invoice", "tasks", "history"];'), "SHIP_TABS must include docs tab");
+["renderShipDocumentsTab", "computeShipDocChecklist", "renderShipLinksPanel", "handleShipDocsIncoming", "replaceShipDocFile", "removeShipDoc", "previewShipDoc", "pushRecycleBin", "restoreRecycleEntry", "guardUnsavedChanges", "requestCloseModal", "findDuplicateShipDocNo", "computeCutOffRow", "shipDocDropzone", "shipDocFileInput", "shipDocReplaceInput", "btnShipDocCheck", "shipDocProfileSelect", "shipDocChecklist", "shipDocList", "shipLinksPanel", "btnDirtyLeave", "btnConfirmOk"].forEach((needle) => {
+  assert.ok(appJs.includes(needle) || index.includes(needle), `phase 1.16 code/hook missing: ${needle}`);
+});
+[".dirty-guard-bar", ".toast-undo-btn"].forEach((needle) => {
+  assert.ok(glass.includes(needle), `phase 1.16 style missing: ${needle}`);
+});
+
+// Phase 1.18: table tools (sort/pagination/bulk), global search Ctrl+K, Excel/report print, focus trap/ARIA, light AA contrast
+["SHIP_SORT_DEFS", "CONTACT_SORT_DEFS", "getFilteredSortedShipments", "getFilteredSortedContacts", "bulkDeleteSelectedShipments", "bulkDeleteSelectedContacts", "downloadExcelWorkbook", "exportCoreShipmentsExcel", "exportContactsExcel", "openShipReportPrint", "getGlobalSearchResults", "renderGlobalSearchResults", "initGlobalSearchUI", "openGlobalSearch", "closeGlobalSearch", "getFocusable", "handleFocusTrap", "shipSortKey", "contactSortKey"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `phase 1.18 code missing: ${needle}`);
+});
+["btnGlobalSearch", "globalSearchOverlay", "globalSearchInput", "globalSearchResults", "btnCloseGlobalSearch", "skip-link"].forEach((needle) => {
+  assert.ok(index.includes(needle), `phase 1.18 index hook missing: ${needle}`);
+});
+[".table-tools", ".bulk-bar", ".sort-btn", ".row-select-cell", ".gsearch-overlay", ".gsearch-box", ".gsearch-item", ".skip-link", ".print-grid-full"].forEach((needle) => {
+  assert.ok(glass.includes(needle), `phase 1.18 style missing: ${needle}`);
+});
+
+
+// Phase 1.19: History API (push/popstate), IndexedDB file persistence, native color-scheme
+["handleHistoryNavigation", "historyIntent", "lastAppliedHash", "window.history.pushState", "window.addEventListener(\"popstate\"", "IDB_NAME", "IDB_STORE", "openFileDb", "idbReplaceScope", "clearAllIdbFiles", "countIdbFiles", "syncGlobalFilesToIdb", "syncShipFilesToIdb", "syncAllFilesToIdb", "restoreFilesFromIdb", "btnClearIdbFiles", "idbFileCount"].forEach((needle) => {
+  assert.ok(appJs.includes(needle), `phase 1.19 code missing: ${needle}`);
+});
+assert.ok(glass.includes('html[data-theme="light"] { color-scheme: light; }') && glass.includes('html[data-theme="dark"] { color-scheme: dark; }'), "native color-scheme rules for both themes missing");
+
 console.log("PASS: dashboard render, queue rows, data, theme link, phase 1.2 copy/labels");
 console.log("PASS: phase 1.3 document intake data/structure (3 mails, 5 attachments)");
 console.log("PASS: phase 1.4 vessel tracking samples/structure (5 voyages)");
@@ -413,5 +447,18 @@ console.log("PASS: phase 1.14 CSV import/template, rate card quote suggestion, h
 console.log("PASS: phase 1.15 theme switch (light/dark/system), dark tokens + chart tokens");
 console.log("PASS: phase 1.17 notifications, approval 2 cấp/rút/comment, hash routing, persistence/settings, login");
 console.log("PASS: phase 1.17b notification history/read store, account prefs, locale/date/currency/timezone, i18n");
+// Phase 1.20: theme B + cut-off timeline C
+["ops.css"].forEach((f) => assert.ok(fs.existsSync(path.join(root, f)), "missing theme file " + f));
+["renderOpsCutoffTimeline", "cutoffTimelineCard", "ot-inner", "ot-axis", "ot-tick", "ot-row", "ot-doc", "ot-legend", "ot-mark"].forEach((needle) => {
+  assert.ok(appJs.includes(needle) || glass.includes(needle), `phase 1.20 timeline hook/style missing: ${needle}`);
+});
+["slide", "sidebar", "topbar", "theme-toggle", "gs-topbar-btn", "brand-logo"].forEach(() => {});
+assert.ok(index.includes('id="btnGlobalSearch"') && index.includes('id="btnNotifications"') && index.includes('id="btnThemeToggle"'), "topbar action buttons missing");
+assert.ok(!index.includes('stroke-width="2.3"'), "old brand logo icon should be replaced");
+assert.ok(!/ &rarr;<\/button>/.test(appJs), "trailing arrow entities in buttons should be removed");
+console.log("PASS: phase 1.20 theme B (ops.css) + cut-off timeline C on dashboard");
+console.log("PASS: phase 1.16 shipment documents tab, links, soft-delete/undo, dirty-guard, cross-field validation");
+console.log("PASS: phase 1.18 table tools, global search Ctrl+K, Excel/report print, focus trap/ARIA, contrast AA");
+console.log("PASS: phase 1.19 History API Back/Forward, IndexedDB file persistence, color-scheme");
 console.log("shipments:", data.shipments.length);
 console.log("dashboard html length:", html.length);

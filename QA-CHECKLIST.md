@@ -751,7 +751,7 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Màn Cài đặt chỉ hiển thị ngôn ngữ/định dạng ngày/tiền tệ/múi giờ cố định; chưa đổi được.
 - [ ] Thông báo tính lại từ dữ liệu hiện tại, không lưu lịch sử; trạng thái đã đọc lưu Set RAM (chỉ đi kèm snapshot nếu bật tự lưu & xuất JSON).
 - [ ] Duyệt 2 cấp chỉ áp dụng loại “Duyệt thanh toán”; các loại khác 1 cấp. Rút yêu cầu cho người gửi/Quản trị; không có duyệt ủy quyền/chuyển cấp.
-- [ ] Phase 1.16 (nối hồ sơ lô: tab Tài liệu, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, confirm xoá/xoá mềm/hoàn tác, dirty-guard, validate chéo, xác nhận rate card) **chưa làm**.
+- [x] Phase 1.16 (nối hồ sơ lô: tab Tài liệu, liên kết booking↔phân bổ↔cut-off↔compliance↔tracking, confirm xoá/xoá mềm/hoàn tác, dirty-guard, validate chéo, xác nhận rate card) **đã xong 25/12/2026** — chi tiết mục 22.
 - [ ] Chưa test Firefox/Safari/Edge thật + screen reader; dark contrast/screenshot vẫn cần truyền `--theme dark`.
 
 
@@ -774,4 +774,98 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [ ] Ô nhập ngày & số tiền gốc vẫn theo dd/mm/yyyy & VND; đổi định dạng/tiền tệ chỉ áp dụng hiển thị/in/tem thời gian.
 - [ ] Đồng bộ preferences/theme backend mới là hook (`DATA.preferencesApiBase`), chưa có server thật; hiện đồng bộ giữa các tài khoản mô phỏng trên cùng trình duyệt/máy.
 - [ ] Múi giờ chỉ áp dụng cho tem thời gian mới; dữ liệu mẫu tĩnh giữ nguyên; lịch sử thông báo tối đa 100 mục, mất nếu xoá dữ liệu trình duyệt.
-- [ ] **Phase 1.16 chưa làm** và **Phase 1.18 chưa làm** (mới có kế hoạch).
+- [x] **Phase 1.16 & Phase 1.18 đã xong (25/12/2026)**.
+
+## 22. Phase 1.16 — Nối hồ sơ lô: tab Tài liệu, liên kết dữ liệu, xoá mềm/hoàn tác, dirty-guard, validate chéo (25/12/2026)
+
+### 22.1. Đã triển khai
+
+- **Tab Tài liệu trong hồ sơ lô** (`data-ship-tab="docs"`, `SHIP_TABS` thêm `docs`): upload/kéo-thả nhiều tệp (`#shipDocDropzone`, `#shipDocFileInput`, giới hạn đuôi/tối đa 10 MB như màn Chứng từ), danh sách `#shipDocList` với **Xem trước**, **Thay thế** (`#shipDocReplaceInput`, tăng `version`, hiển thị `v2 (thay cho …)`), **Xoá** (có xác nhận + hoàn tác); checklist theo nhóm hàng/loại lô (`computeShipDocChecklist`: `cargoProfiles` tự nhận diện từ mô tả hàng + tên tệp, tick tay `.ship-doc-check`, chọn profile `#shipDocProfileSelect`, nút `#btnShipDocCheck` ghi lịch sử, `#btnShipDocResetManual`), banner kết quả đủ/thiếu + nguồn đối chiếu.
+- **Liên kết hồ sơ** (`#shipLinksPanel`): booking container ↔ phân bổ container (so khớp theo loại & số lượng; badge Khớp/Lệch/Chưa phân bổ), cut-off (`computeCutOffRow`), compliance (đủ/thiếu), tracking (`findSampleVessel` theo tàu/chuyến/B/L); nút `[data-ship-link-action]` mở nhanh tab Booking / card phân bổ / card cut-off / card soát giấy tờ / tra cứu hành trình.
+- **Xoá mềm/hoàn tác**: `pushRecycleBin`, `restoreRecycleEntry`, `showUndoToast` (toast nút “Hoàn tác”, 8 giây); `confirmAction` trước khi xoá lô, liên hệ, container, tài liệu lô, dòng phí báo giá, công việc, thanh toán; `recycleBin` + `nextBinId` + `nextShipDocId` nằm trong snapshot JSON/localStorage (giữ tối đa 30 mục xoá gần nhất).
+- **Dirty-guard**: `setFormBaseline`/`isFormDirty`/`guardUnsavedChanges`/`requestCloseModal`; chặn rời view/tab/lô khi form đang sửa (modal xác nhận “Có thay đổi chưa lưu”); modal form (lô, liên hệ, container) có bar `.dirty-guard-bar` “Ở lại / Rời đi không lưu” khi Huỷ/X/backdrop/Esc; `beforeunload` cảnh báo.
+- **Validate chéo**: ETA ≥ ETD (lô & booking), ngày thông quan ≥ ngày nộp tờ khai, hạn thanh toán ≥ ngày phát hành hoá đơn, CFS cut-off ≤ SI cut-off, ngày thanh toán dd/mm/yyyy, số tiền thanh toán ≤ còn phải thu, giá trị hoá đơn ≥ đã thu, chống trùng số booking/báo giá/tờ khai/hoá đơn giữa các lô (`findDuplicateShipDocNo`), container dự kiến loại + số lượng nguyên dương.
+- **Xác nhận trước khi “Điền từ rate card”**: hộp thoại hiển thị số dòng phí hiện tại bị thay, số dòng mới và tổng tiền sau thay; chỉ ghi đè sau khi xác nhận.
+
+### 22.2. Kiểm thử
+
+- [x] `node --check redesigned/app.js` + `node --check scripts/e2e-test.cjs` PASS; `node scripts/smoke-test.cjs` PASS (có assert hook Phase 1.16).
+- [x] E2E **46/46 PASS** — thêm 2 kịch bản: (1) tài liệu lô: upload 2 tệp, auto-detect invoice/packing, tick tay CO, nút Đối chiếu, xem trước, thay thế v2, xoá + confirm + Hoàn tác, panel liên kết khớp booking↔phân bổ, mở card phân bổ/cut-off/compliance/tracking; (2) dirty-guard (chuyển tab, bar trong modal, ở lại/rời đi), validate ETA<ETD, trùng số booking/tờ khai/hoá đơn, ngày thông quan < ngày nộp, hạn thanh toán < ngày phát hành, thanh toán vượt còn phải thu, xoá mềm lô + Hoàn tác.
+- [x] `glass-audit.cjs`: **11/11 PASS** cả 2 theme; `visual-qa.cjs --tag glass`: `issues: none` cả 2 theme; `contrast-audit.cjs`: Sáng 38/1.543 dưới AA (0 dưới 3:1), Tối 0 dưới AA.
+
+### 22.3. Giới hạn / lưu ý
+
+- [ ] Tệp tài liệu lô chỉ lưu RAM theo phiên (không lưu vào JSON/localStorage; khôi phục backup chỉ giữ metadata nếu có); chưa có OCR thật — phân loại theo từ khoá tên tệp + mô tả hàng.
+- [ ] Panel liên kết chỉ đọc, không tự đồng bộ ngược sang màn Chứng từ; xoá mềm lưu tối đa 30 mục gần nhất trong snapshot.
+- [ ] Dirty-guard theo dõi form đang hiển thị (so DOM với baseline lúc render); không theo dõi thay đổi của các phần không phải input/select/textarea.
+- [ ] Chưa commit/push Phase 1.16 (theo quy tắc không tự commit/push).
+
+
+## 23. Phase 1.18 — Bảng dữ liệu, tìm kiếm toàn cục, xuất Excel/in báo cáo, a11y, contrast Sáng AA (25/12/2026)
+
+### 23.1. Đã triển khai
+
+- **Bảng Lô hàng:** sort 3 trạng thái (`[data-ship-sort]` id/route/stage/booking/amount/tasks; mặc định `default`, `aria-sort`), phân trang `#shipPageSize` (5/10/20/50, mặc định 10) + `#shipPrevPage/#shipNextPage/#shipPageInfo`, chọn nhiều `.ship-select` + `#shipSelectAll` + `#shipBulkBar` (`#btnBulkExportShips`, `#btnBulkDeleteShips` → confirm + `shipmentBatch` + Hoàn tác, `#btnBulkClearShips`).
+- **Bảng Danh bạ:** sort (`[data-contact-sort]` name/group/contact/address/notes), phân trang `#contactPageSize` (10/20/50, mặc định 20) + `#contactPrevPage/#contactNextPage/#contactPageInfo`, chọn nhiều `.contact-select` + `#contactBulkBar` (`#btnContactBulkExport/#btnContactBulkDelete/#btnContactBulkClear`).
+- **Tìm kiếm toàn cục Ctrl/Cmd+K:** `#btnGlobalSearch`, `#globalSearchOverlay`, `#globalSearchInput`, `#globalSearchResults`; `getGlobalSearchResults`/`renderGlobalSearchResults`/`openGlobalSearch`/`closeGlobalSearch`/`openGlobalResult`/`initGlobalSearchUI`; tìm lô hàng/liên hệ/debit note/tàu-chuyến/quy trình; ↑↓/Enter/Esc; focus trap; điều hướng có `guardUnsavedChanges`.
+- **Xuất Excel & báo cáo:** `downloadExcelWorkbook` xuất `.xls` (HTML table + BOM UTF-8) cho lô hàng/danh bạ/đã chọn; `openShipReportPrint` (`#btnPrintShipReport`) in báo cáo lô hàng theo bộ lọc + sort (`.print-doc#printArea`, KPI, phân bố chặng, bảng công nợ).
+- **A11y:** `getFocusable`/`handleFocusTrap` cho `#actionModal .modal-box` và `.gsearch-box`; `modalReturnFocus` trả focus khi đóng modal; skip-link `.skip-link`; nhãn/ARIA cho sort, checkbox, bulk bar, pager.
+- **Contrast Sáng AA:** gradient canvas `#154582→#235cad→#3673be→#447ec9`; `.ship-row-selected`/`tr.alloc-mine` nền xanh đậm; `.row-warn/.row-bad` nền xanh đậm 0.34/0.42 + `inset 3px` màu cảnh báo.
+
+### 23.2. Kiểm thử
+
+- [x] `node --check` PASS; `smoke-test.cjs` PASS (assert hook + gradient mới).
+- [x] E2E **50/50 PASS** (thêm 4 kịch bản: table tools; contacts pagination/sort/bulk/Excel; global search; report print + focus trap).
+- [x] `glass-audit.cjs` 11/11 cả 2 theme; `visual-qa.cjs` 2 theme `issues: none`; `contrast-audit.cjs`: Sáng **0 dưới AA**, Tối 0 dưới AA.
+
+### 23.3. Giới hạn / lưu ý
+
+- [ ] Sort/trang/chọn dòng lưu RAM (không vào snapshot); Excel là HTML-table `.xls` (không phải XLSX).
+- [ ] Ctrl+K ở cấp document, chặn phím mặc định khi palette mở/đóng; chưa có tùy biến phím tắt.
+- [ ] Môi trường chỉ có Chromium/Google Chrome — **chưa test thật Firefox/Safari/Edge** và screen reader.
+- [ ] Chưa commit/push Phase 1.16 & 1.18.
+
+
+## 24. Phase 1.19 — Nền tảng frontend: History API, IndexedDB tệp upload, color-scheme (26/12/2026)
+
+### 24.1. Đã triển khai
+
+- **History API đầy đủ:** `historyIntent` (`push`/`replace`), `lastAppliedHash`, `syncHashToLocation()` dùng `pushState` cho điều hướng người dùng (`switchView`, `openCoreShipmentTab`, tab hồ sơ, chọn lô, đổi mảng, kết quả global search) và `replaceState` cho cập nhật phụ; `handleHistoryNavigation()` gắn cho `popstate` + `hashchange`; dirty-guard khi Back/Forward còn form dở. `window.openGlobalResult`/global search điều hướng có push.
+- **IndexedDB tệp upload** (`logiai-files-v1` / store `files`): `openFileDb`, `idbReplaceScope`, `clearAllIdbFiles`, `countIdbFiles`, `syncGlobalFilesToIdb` (`g:<docId>`), `syncShipFilesToIdb` (`s:<shipId>:<docId>`), `syncAllFilesToIdb`, `restoreFilesFromIdb`; hook trong `handleIncomingFiles`, `clearUploadedDocs`, `removeUploadedDoc`, `addMailAttachmentToDocs`, `handleShipDocsIncoming`, `replaceShipDocFile`, `removeShipDoc`, `restoreRecycleEntry` (shipDoc/shipmentBatch), `setPersistState`, `resetDemoState`, `init` (restore sau render). Cài đặt: `#idbFileCount`, `#btnClearIdbFiles`; cập nhật mô tả checkbox tự lưu.
+- **color-scheme:** `html[data-theme="light"] { color-scheme: light; }`, `html[data-theme="dark"] { color-scheme: dark; }`.
+
+### 24.2. Kiểm thử
+
+- [x] `node --check` PASS; `smoke-test.cjs` PASS (assert Phase 1.19).
+- [x] E2E **52/52 PASS** (thêm 2 check: browser Back/Forward + dirty-guard; IndexedDB persistence toàn cục + tài liệu lô + xem trước text sau reload + Cài đặt đếm/xoá + tắt tự lưu).
+- [x] `glass-audit` 11/11 cả 2 theme; `visual-qa` 2 theme `issues: none`; `contrast-audit` Sáng 0 dưới AA, Tối 0 dưới AA.
+
+### 24.3. Giới hạn
+
+- [ ] Chưa lưu claim/vision vào IndexedDB; chưa đồng bộ nhiều máy qua backend (cần Phase 2).
+- [ ] Dirty-guard khi Back/Forward có thể để lại bản ghi hash trùng trong lịch sử (không ảnh hưởng chức năng).
+- [ ] Môi trường chỉ có Chromium/Google Chrome — chưa test thật Firefox/Safari/Edge.
+- [ ] Chưa commit/push Phase 1.16, 1.18, 1.19.
+
+
+## 25. Phase 1.20 — Theme B “Bàn điều phối” + trục giờ cut-off C (26/12/2026)
+
+### 25.1. Đã triển khai
+
+- **Theme B `redesigned/ops.css`** nạp sau `theme.css`, thay `glass.css` (giữ `glass.css`/`brutal.css` rollback): bộ token `--ops-*` light/dark, chart token `--chart-*`, sidebar tối `#1e2632`, canvas `#eef1f5`, panel trắng viền 1px bo 4px, navy `#234a78` (primary `--ops-primary-bg #2c5d8c` ở dark), status xanh/amber/đỏ dùng chung biến; phủ style mới cho ship/tài liệu/compliance/cut-off/table-tools/bulk/global-search/notif/login/settings/print/toast/dirty-guard/copilot + ~240 dark override sinh tự động từ `theme.css`.
+- **Trục giờ cut-off 06:00–24:00 (C)** trên dashboard: `renderOpsCutoffTimeline`, `#cutoffTimelineCard`, `.ot-*`; lọc theo mảng vận hành, nhãn lô + khách, mốc CFS (hình thoi teal) / SI (vạch amber hoặc đỏ nếu chưa cập nhật chứng từ), legend, tooltip, 7 tick 06..24.
+- **Icon mới:** logo 2 khối, 8 icon nav nét mảnh (16px, stroke 1.6), icon topbar mới; bỏ `&rarr;` cuối nhãn nút; login dùng logo mới.
+- **Hướng thiết kế:** chốt B + trục giờ C trong `design-demos/direction-approved.md`; 6 hướng/directions.md, 3 draft HTML + ảnh `design-demos/screens/`, polish log; MVP frontend chốt React + Vite + TS + TanStack Query.
+
+### 25.2. Kiểm thử
+
+- [x] `node --check redesigned/app.js` PASS; smoke PASS (assert `ops.css`, token `--ops-*`, không gradient/blur, timeline hooks, icon cũ đã thay, không còn ` &rarr;</button>`).
+- [x] E2E **53/53 PASS** — thêm kịch bản "phase 1.20: theme B (ops.css) + cut-off timeline C + new icons".
+- [x] `scripts/ops-audit.cjs` PASS **8/8 views** cả light & dark; `contrast-audit.cjs` **0 dưới AA** cả 2 theme; `visual-qa.cjs --tag ops` (light + dark) `issues: none`, 48 ảnh `ops-*` / `ops-dark-*`.
+- [x] `glass-audit.cjs` giữ cho rollback glass.css (không còn là audit mặc định).
+
+### 25.3. Giới hạn
+
+- [ ] `ops.css` phụ thuộc thứ tự nạp sau `theme.css`; dark override tự sinh từ `theme.css` (nếu sửa màu nền theme.css cần regenerate/kiểm tra lại).
+- [ ] Môi trường chỉ có Chromium/Google Chrome — chưa test Firefox/Safari/Edge thật.
+- [ ] Chưa commit/push (Phase 1.16, 1.18, 1.19, 1.20).

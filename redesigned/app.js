@@ -52,6 +52,21 @@
     nextApprovalCommentId: 1,
     prefs: { theme: "light", locale: "vi", dateFormat: "dd/mm/yyyy", currency: "VND", timezone: "Asia/Ho_Chi_Minh", persistState: false },
     applyingSnapshot: false,
+    recycleBin: [],
+    nextBinId: 1,
+    nextShipDocId: 1,
+    shipSortKey: "default",
+    shipSortDir: "asc",
+    shipPage: 1,
+    shipPageSize: 10,
+    shipSelected: new Set(),
+    contactSortKey: "name",
+    contactSortDir: "asc",
+    contactPage: 1,
+    contactPageSize: 20,
+    contactSelected: new Set(),
+    globalSearchQuery: "",
+    globalSearchIndex: 0,
     vesselTrackQuery: "",
     vesselTrackResult: null,
     vesselTrackMode: "mock",
@@ -86,6 +101,12 @@
   const ALLOWED_UPLOAD_EXT = ["pdf", "jpg", "jpeg", "png", "webp", "xml", "csv", "txt", "xls", "xlsx", "doc", "docx"];
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
   const TEXT_PREVIEW_EXT = ["txt", "csv", "xml"];
+  const shipDocRuntime = new Map();
+  let formBaseline = null;
+  let modalReturnFocus = null;
+  let globalSearchReturnFocus = null;
+  let historyIntent = "replace";
+  let lastAppliedHash = "";
 
   function getOps() {
     return DATA.operations.find((o) => o.id === state.currentOpsId) || DATA.operations[0];
@@ -203,8 +224,10 @@
   // ==========================================================================
   const PREFS_KEY = "logiai-prefs-v1";
   const SAVED_STATE_KEY = "logiai-state-v1";
+  const IDB_NAME = "logiai-files-v1";
+  const IDB_STORE = "files";
   const APP_VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts", "vision", "workflows"];
-  const SHIP_TABS = ["overview", "booking", "quote", "customs", "invoice", "tasks", "history"];
+  const SHIP_TABS = ["overview", "docs", "booking", "quote", "customs", "invoice", "tasks", "history"];
 
   // ---------- Phase 1.17b — account-scoped preferences + locale/format + notification store ----------
   const ACCOUNT_PREFS_KEY = "logiai-account-prefs-v1";
@@ -495,8 +518,41 @@
   function syncHashToLocation() {
     try {
       const next = buildAppHash();
-      if (window.location.hash !== next) window.history.replaceState(null, "", next);
-    } catch (err) {}
+      if (window.location.hash !== next) {
+        if (historyIntent === "push") window.history.pushState({ hash: next }, "", next);
+        else window.history.replaceState({ hash: next }, "", next);
+      }
+      lastAppliedHash = next;
+      historyIntent = "replace";
+    } catch (err) {
+      historyIntent = "replace";
+    }
+  }
+
+  function handleHistoryNavigation() {
+    const targetHash = String(window.location.hash || "");
+    if (targetHash === lastAppliedHash) return;
+    if (isFormDirty()) {
+      const currentHash = lastAppliedHash || buildAppHash();
+      try { window.history.pushState({ hash: currentHash }, "", currentHash); } catch (err) {}
+      confirmAction({
+        title: "Có thay đổi chưa lưu",
+        message: "Bạn có thay đổi chưa lưu trong biểu mẫu hiện tại. Rời đi sẽ mất các thay đổi này.",
+        confirmLabel: "Rời đi không lưu",
+        cancelLabel: "Ở lại",
+        onConfirm: () => {
+          clearFormBaseline();
+          try { window.history.replaceState({ hash: targetHash }, "", targetHash); } catch (err) {}
+          lastAppliedHash = targetHash;
+          applyHashStateFromLocation();
+          renderView();
+        }
+      });
+      return;
+    }
+    lastAppliedHash = targetHash;
+    applyHashStateFromLocation();
+    renderView();
   }
 
   function parseAppHash() {
@@ -552,6 +608,7 @@
     $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "shipments"));
     setSidebarOpen(false);
     updateTopbarBadge();
+    historyIntent = "push";
     renderView();
     window.scrollTo({ top: 0, behavior: "smooth" });
     setTimeout(() => {
@@ -799,9 +856,12 @@
       nextDocSeq: state.nextDocSeq,
       nextAuditId: state.nextAuditId,
       nextApprovalCommentId: state.nextApprovalCommentId,
+      nextShipDocId: state.nextShipDocId,
       currentUserId: state.currentUserId,
       coreShipments: JSON.parse(JSON.stringify(state.coreShipments || [])),
       coreAuditLog: JSON.parse(JSON.stringify(state.coreAuditLog || [])),
+      recycleBin: JSON.parse(JSON.stringify(state.recycleBin || [])),
+      nextBinId: state.nextBinId,
       contacts: JSON.parse(JSON.stringify(state.contacts || [])),
       nextContactId: state.nextContactId,
       containerAllocations: JSON.parse(JSON.stringify(state.containerAllocations || [])),
@@ -827,6 +887,9 @@
     if (!isArr(snap.coreShipments)) return false;
     state.coreShipments = JSON.parse(JSON.stringify(snap.coreShipments));
     state.coreAuditLog = isArr(snap.coreAuditLog) ? JSON.parse(JSON.stringify(snap.coreAuditLog)) : JSON.parse(JSON.stringify(DATA.coreAuditLog || []));
+    state.recycleBin = isArr(snap.recycleBin) ? JSON.parse(JSON.stringify(snap.recycleBin)) : [];
+    if (Number.isFinite(Number(snap.nextBinId))) state.nextBinId = Number(snap.nextBinId);
+    if (Number.isFinite(Number(snap.nextShipDocId))) state.nextShipDocId = Number(snap.nextShipDocId);
     if (isArr(snap.contacts)) state.contacts = JSON.parse(JSON.stringify(snap.contacts));
     if (isArr(snap.containerAllocations)) state.containerAllocations = JSON.parse(JSON.stringify(snap.containerAllocations));
     if (isArr(snap.shipmentsQueue)) DATA.shipments = JSON.parse(JSON.stringify(snap.shipmentsQueue));
@@ -877,6 +940,148 @@
       return ok;
     } catch (err) {
       return false;
+    }
+  }
+
+  // ---------- Phase 1.19 — IndexedDB for uploaded files (File/Blob) ----------
+  function openFileDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") { reject(new Error("IndexedDB không khả dụng")); return; }
+      let req;
+      try { req = indexedDB.open(IDB_NAME, 1); } catch (err) { reject(err); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: "key" });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Không mở được IndexedDB"));
+    });
+  }
+
+  function idbReplaceScope(prefix, records) {
+    return openFileDb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      const store = tx.objectStore(IDB_STORE);
+      const keysReq = store.getAllKeys();
+      keysReq.onsuccess = () => {
+        (keysReq.result || []).forEach((k) => { if (String(k).startsWith(prefix)) store.delete(k); });
+        (records || []).forEach((rec) => store.put(rec));
+      };
+      keysReq.onerror = () => { try { reject(keysReq.error); } catch (err) {} };
+      tx.oncomplete = () => { try { db.close(); } catch (err) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (err) {} reject(tx.error); };
+      tx.onabort = () => { try { db.close(); } catch (err) {} reject(tx.error || new Error("aborted")); };
+    })).catch(() => false);
+  }
+
+  function clearAllIdbFiles() {
+    return openFileDb().then((db) => new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => { try { db.close(); } catch (err) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (err) {} resolve(false); };
+      tx.onabort = () => { try { db.close(); } catch (err) {} resolve(false); };
+    })).catch(() => false);
+  }
+
+  function countIdbFiles() {
+    return openFileDb().then((db) => new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const rq = tx.objectStore(IDB_STORE).count();
+      rq.onsuccess = () => { try { db.close(); } catch (err) {} resolve(Number(rq.result) || 0); };
+      rq.onerror = () => { try { db.close(); } catch (err) {} resolve(0); };
+    })).catch(() => 0);
+  }
+
+  function syncGlobalFilesToIdb() {
+    if (!state.prefs || !state.prefs.persistState) return;
+    const records = (state.uploadedDocs || []).map((doc) => ({
+      key: "g:" + doc.id,
+      scope: "global",
+      meta: {
+        id: doc.id, name: doc.name, ext: doc.ext, kind: doc.kind, sizeLabel: doc.sizeLabel,
+        source: doc.source, sourceLabel: doc.sourceLabel, addedAt: doc.addedAt,
+        mailRef: doc.mailRef || "", used: !!doc.used
+      },
+      blob: doc.file || null
+    }));
+    idbReplaceScope("g:", records);
+  }
+
+  function syncShipFilesToIdb(ship) {
+    if (!state.prefs || !state.prefs.persistState || !ship) return;
+    const records = [];
+    (ship.documents || []).forEach((doc) => {
+      const rt = shipDocRuntime.get(doc.id) || {};
+      records.push({
+        key: "s:" + ship.id + ":" + doc.id,
+        scope: "ship",
+        shipmentId: ship.id,
+        meta: JSON.parse(JSON.stringify(doc)),
+        blob: rt.file || null
+      });
+    });
+    idbReplaceScope("s:" + ship.id + ":", records);
+  }
+
+  function syncAllFilesToIdb() {
+    if (!state.prefs || !state.prefs.persistState) return;
+    syncGlobalFilesToIdb();
+    (state.coreShipments || []).forEach((s) => syncShipFilesToIdb(s));
+  }
+
+  async function restoreFilesFromIdb() {
+    if (!state.prefs || !state.prefs.persistState) return 0;
+    try {
+      const db = await openFileDb();
+      const records = await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const rq = tx.objectStore(IDB_STORE).getAll();
+        rq.onsuccess = () => resolve(rq.result || []);
+        rq.onerror = () => reject(rq.error);
+      });
+      try { db.close(); } catch (err) {}
+      let restored = 0;
+      records.forEach((rec) => {
+        const blob = rec.blob || null;
+        const meta = rec.meta || {};
+        if (rec.scope === "global") {
+          if (!meta.id || (state.uploadedDocs || []).some((d) => d.id === meta.id)) return;
+          const doc = Object.assign({}, meta, { used: false, url: null, file: blob });
+          if (blob && (meta.kind === "img" || meta.ext === "pdf") && typeof URL !== "undefined" && URL.createObjectURL) doc.url = URL.createObjectURL(blob);
+          state.uploadedDocs.unshift(doc);
+          const m = /^doc-(\d+)$/.exec(String(meta.id));
+          if (m) state.nextUploadId = Math.max(Number(state.nextUploadId) || 1, Number(m[1]) + 1);
+          restored++;
+        } else if (rec.scope === "ship") {
+          const ship = findCoreShipment(rec.shipmentId);
+          if (!ship || !meta.id) return;
+          ship.documents = ship.documents || [];
+          let doc = ship.documents.find((d) => d.id === meta.id);
+          if (!doc) {
+            doc = Object.assign({}, meta);
+            ship.documents.push(doc);
+          }
+          const prevRt = shipDocRuntime.get(doc.id);
+          if (prevRt && prevRt.url && typeof URL !== "undefined" && URL.revokeObjectURL) {
+            try { URL.revokeObjectURL(prevRt.url); } catch (err) {}
+          }
+          let url = null;
+          if (blob && (doc.kind === "img" || doc.ext === "pdf") && typeof URL !== "undefined" && URL.createObjectURL) url = URL.createObjectURL(blob);
+          shipDocRuntime.set(doc.id, { file: blob, url });
+          if (blob) restored++;
+        }
+      });
+      if (restored > 0) {
+        if (state.currentView === "docs" || state.currentView === "shipments") {
+          clearFormBaseline();
+          renderView();
+        }
+        showToast(`Đã khôi phục ${restored} tệp đã lưu trên máy này (IndexedDB).`, "info");
+      }
+      return restored;
+    } catch (err) {
+      return 0;
     }
   }
 
@@ -936,9 +1141,11 @@
     saveUserPrefs({ persistState: !!on }, { applyTheme: false, rerender: false });
     if (state.prefs.persistState) {
       persistAppState();
-      showToast("Đã bật tự lưu dữ liệu demo vào localStorage trên máy này.", "success");
+      clearAllIdbFiles().then(() => syncAllFilesToIdb());
+      showToast("Đã bật tự lưu dữ liệu demo vào localStorage + tệp đã tải lên vào IndexedDB trên máy này.", "success");
     } else {
       try { localStorage.removeItem(SAVED_STATE_KEY); } catch (err) {}
+      clearAllIdbFiles();
       showToast("Đã tắt tự lưu — dữ liệu chỉ còn trong RAM.", "info");
     }
   }
@@ -957,6 +1164,12 @@
     state.docRawDocId = null;
     state.uploadedDocs = [];
     state.nextUploadId = 1;
+    state.recycleBin = [];
+    state.nextBinId = 1;
+    state.nextShipDocId = 1;
+    shipDocRuntime.clear();
+    clearAllIdbFiles();
+    formBaseline = null;
     state.cargoCalc = Object.assign({ mode: DATA.cargoCalcOptions.defaultMode, volumeMode: "cbm", rateKg: DATA.cargoCalcOptions.defaultRateKg, rateCbm: DATA.cargoCalcOptions.defaultRateCbm }, DATA.cargoCalcSample);
     state.complianceProfileId = "auto";
     state.complianceChecked = new Set();
@@ -967,6 +1180,18 @@
     state.shipTab = "overview";
     state.shipSearch = "";
     state.shipStageFilter = "all";
+    state.shipSortKey = "default";
+    state.shipSortDir = "asc";
+    state.shipPage = 1;
+    state.shipPageSize = 10;
+    state.shipSelected = new Set();
+    state.contactSortKey = "name";
+    state.contactSortDir = "asc";
+    state.contactPage = 1;
+    state.contactPageSize = 20;
+    state.contactSelected = new Set();
+    state.globalSearchQuery = "";
+    state.globalSearchIndex = 0;
     state.nextShipmentId = 261231;
     state.nextCoreTaskId = 1;
     state.nextCoreApprovalId = 1;
@@ -1027,13 +1252,17 @@
         <div class="ship-section-title">Dữ liệu trên máy này</div>
         <label class="settings-check" for="prefPersistState">
           <input type="checkbox" id="prefPersistState" ${state.prefs.persistState ? "checked" : ""} />
-          <span><strong>Tự lưu dữ liệu demo vào localStorage</strong><br/><span class="cell-sub">Bật: F5 không mất hồ sơ lô, liên hệ, phân bổ, lịch sử, trạng thái duyệt… (không lưu tệp đã tải lên do trình duyệt không cho lưu File; chưa lưu trạng thái claim). Tắt: dữ liệu chỉ trong RAM.</span></span>
+          <span><strong>Tự lưu dữ liệu demo (localStorage + tệp IndexedDB)</strong><br/><span class="cell-sub">Bật: F5 không mất hồ sơ lô, liên hệ, phân bổ, lịch sử, trạng thái duyệt… và tệp đã tải lên (màn Chứng từ + tài liệu lô) được lưu trong IndexedDB trên máy này. Chưa lưu trạng thái claim/vision. Tắt: dữ liệu chỉ trong RAM, tệp lưu trên máy bị xoá.</span></span>
         </label>
         <div class="row-actions settings-actions">
           <button class="btn btn-outline" id="btnExportState" type="button">Xuất JSON sao lưu</button>
           <label class="btn btn-outline settings-file-label" for="importStateInput">Nhập JSON sao lưu</label>
           <input type="file" id="importStateInput" accept=".json,application/json" hidden />
           <button class="btn btn-soft-danger" id="btnResetDemoState" type="button">Khôi phục dữ liệu mẫu</button>
+        </div>
+        <div class="row-actions settings-actions">
+          <span class="cell-sub" id="idbFileCount" aria-live="polite">Tệp đã lưu trên máy (IndexedDB): …</span>
+          <button class="btn btn-outline" id="btnClearIdbFiles" type="button">Xoá tệp đã lưu trên máy</button>
         </div>
       </div>
       <div class="settings-section">
@@ -1120,6 +1349,15 @@
         confirmLabel: "Khôi phục dữ liệu mẫu",
         danger: true,
         onConfirm: resetDemoState
+      });
+    });
+    const idbCountEl = $("#idbFileCount");
+    countIdbFiles().then((n) => { if (idbCountEl) idbCountEl.textContent = `Tệp đã lưu trên máy (IndexedDB): ${n}`; });
+    const clearIdbBtn = $("#btnClearIdbFiles");
+    if (clearIdbBtn) clearIdbBtn.addEventListener("click", () => {
+      clearAllIdbFiles().then(() => {
+        if (idbCountEl) idbCountEl.textContent = "Tệp đã lưu trên máy (IndexedDB): 0";
+        showToast("Đã xoá tệp lưu IndexedDB trên máy này (tệp trong RAM hiện tại không bị xoá).", "info");
       });
     });
     updatePrefsPreview();
@@ -1466,16 +1704,10 @@
     }
   }
 
-  function exportCoreShipmentsCsv() {
-    const rows = (state.coreShipments || []).filter(shipMatchesFilter);
-    if (!rows.length) {
-      showToast("Không có lô hàng phù hợp để xuất CSV.", "info");
-      return;
-    }
-    const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  // Phase 1.18 — shared export rows (CSV + Excel), report printing, bulk delete
+  function buildShipmentExportRows(rows) {
     const header = ["Mã lô", "Mảng", "Khách hàng", "Tuyến", "Phương thức", "Dịch vụ", "Incoterm", "ETD", "ETA", "Người phụ trách", "Chặng", "Booking", "Số booking", "Báo giá", "Số báo giá", "Tổng báo giá (VNĐ)", "Tờ khai", "Số tờ khai", "Hóa đơn", "Số hóa đơn", "Giá trị hóa đơn (VNĐ)", "Đã thu (VNĐ)", "Còn lại (VNĐ)", "Công việc", "Chờ duyệt"];
-    const lines = [header.map(esc).join(",")];
-    rows.forEach((s) => {
+    const data = rows.map((s) => {
       const ops = (DATA.operations || []).find((o) => o.id === s.opsId);
       const bk = s.booking || {};
       const q = s.quote || {};
@@ -1486,19 +1718,27 @@
       const tasks = s.tasks || [];
       const doneTasks = tasks.filter((t) => t.done).length;
       const pending = (s.approvals || []).filter((a) => a.status === "pending").length;
-      lines.push(
-        [
-          s.id, ops ? ops.shortName || ops.name : s.opsId, s.customer, s.route, s.mode, s.service, s.incoterm, s.etd, s.eta, s.owner, shipStageLabel(s.stage),
-          coreLabel(SHIP_BOOKING_STATUS, bk.status), bk.bookingNo,
-          coreLabel(SHIP_QUOTE_STATUS, q.status), q.quoteNo, quoteTotal(q),
-          coreLabel(SHIP_CUSTOMS_STATUS, c.status), c.declarationNo,
-          coreInvoiceState(inv).label, inv.invoiceNo, amount, paid, Math.max(0, amount - paid),
-          `${doneTasks}/${tasks.length}`, pending
-        ]
-          .map(esc)
-          .join(",")
-      );
+      return [
+        s.id, ops ? ops.shortName || ops.name : s.opsId, s.customer, s.route, s.mode, s.service, s.incoterm, s.etd, s.eta, s.owner, shipStageLabel(s.stage),
+        coreLabel(SHIP_BOOKING_STATUS, bk.status), bk.bookingNo,
+        coreLabel(SHIP_QUOTE_STATUS, q.status), q.quoteNo, quoteTotal(q),
+        coreLabel(SHIP_CUSTOMS_STATUS, c.status), c.declarationNo,
+        coreInvoiceState(inv).label, inv.invoiceNo, amount, paid, Math.max(0, amount - paid),
+        `${doneTasks}/${tasks.length}`, pending
+      ];
     });
+    return { header, rows: data };
+  }
+
+  function exportCoreShipmentsCsv() {
+    const rows = (state.coreShipments || []).filter(shipMatchesFilter);
+    if (!rows.length) {
+      showToast("Không có lô hàng phù hợp để xuất CSV.", "info");
+      return;
+    }
+    const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+    const table = buildShipmentExportRows(rows);
+    const lines = [table.header.map(esc).join(",")].concat(table.rows.map((r) => r.map(esc).join(",")));
     const csv = "\uFEFF" + lines.join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1510,6 +1750,141 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(`Đã xuất ${rows.length} lô hàng ra tệp CSV (tải về máy).`, "success");
+  }
+
+  function downloadExcelWorkbook(filename, sheetName, table) {
+    const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const safeSheet = String(sheetName || "Sheet1").replace(/[\\/?*[\]:]/g, "").slice(0, 31) || "Sheet1";
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta http-equiv="content-type" content="text/html; charset=UTF-8" /><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${esc(safeSheet)}</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body><table border="1"><thead><tr>${table.header.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+    const blob = new Blob(["\uFEFF" + html], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportCoreShipmentsExcel() {
+    const rows = (state.coreShipments || []).filter(shipMatchesFilter);
+    if (!rows.length) {
+      showToast("Không có lô hàng phù hợp để xuất Excel.", "info");
+      return;
+    }
+    downloadExcelWorkbook("lo-hang.xls", "Lô hàng", buildShipmentExportRows(rows));
+    showToast(`Đã xuất ${rows.length} lô hàng ra tệp Excel (.xls, dữ liệu RAM).`, "success");
+  }
+
+  function exportSelectedShipmentsExcel() {
+    const ids = state.shipSelected instanceof Set ? state.shipSelected : new Set();
+    const rows = (state.coreShipments || []).filter((s) => ids.has(s.id));
+    if (!rows.length) {
+      showToast("Chưa chọn lô hàng nào để xuất Excel.", "info");
+      return;
+    }
+    downloadExcelWorkbook("lo-hang-da-chon.xls", "Lô hàng đã chọn", buildShipmentExportRows(rows));
+    showToast(`Đã xuất ${rows.length} lô hàng đã chọn ra tệp Excel (.xls).`, "success");
+  }
+
+  function bulkDeleteSelectedShipments() {
+    if (!requirePermission("shipment.delete", "xoá lô hàng")) return;
+    if (!(state.shipSelected instanceof Set)) state.shipSelected = new Set();
+    const ids = Array.from(state.shipSelected).filter((id) => (state.coreShipments || []).some((s) => s.id === id));
+    if (!ids.length) {
+      showToast("Chưa chọn lô hàng nào.", "info");
+      return;
+    }
+    confirmAction({
+      title: "Xoá các lô đã chọn",
+      message: `Bạn có chắc muốn xoá <strong>${ids.length}</strong> lô hàng đã chọn? Có thể hoàn tác ngay sau khi xoá.`,
+      confirmLabel: "Xoá đã chọn",
+      danger: true,
+      onConfirm: () => {
+        const picked = (state.coreShipments || []).map((s, i) => ({ s, i })).filter((x) => ids.includes(x.s.id)).sort((a, b) => b.i - a.i);
+        const items = [];
+        picked.forEach(({ s }) => {
+          const idx = (state.coreShipments || []).findIndex((x) => x.id === s.id);
+          if (idx < 0) return;
+          const [removed] = state.coreShipments.splice(idx, 1);
+          const qIdx = (DATA.shipments || []).findIndex((row) => row.id === removed.id);
+          let queueRow = null;
+          if (qIdx >= 0) queueRow = DATA.shipments.splice(qIdx, 1)[0];
+          logCoreAction(removed.id, "Xoá lô hàng", `${removed.id} — ${removed.customer} (hàng loạt)`);
+          items.push({ index: idx, queueIndex: qIdx, queueRow, data: removed });
+        });
+        if (state.selectedShipId && ids.includes(state.selectedShipId)) {
+          state.selectedShipId = state.coreShipments[0] ? state.coreShipments[0].id : null;
+          state.shipTab = "overview";
+        }
+        state.shipSelected = new Set();
+        const binId = pushRecycleBin({ type: "shipmentBatch", items, label: `${items.length} lô đã chọn` });
+        renderView();
+        updateShipmentCount();
+        updateTopbarBadge();
+        showUndoToast(`Đã xoá <strong>${items.length}</strong> lô hàng đã chọn khỏi hồ sơ nghiệp vụ.`, binId, "info");
+      }
+    });
+  }
+
+  function openShipReportPrint() {
+    const rows = getFilteredSortedShipments();
+    if (!rows.length) {
+      showToast("Không có lô hàng phù hợp để in báo cáo.", "info");
+      return;
+    }
+    const total = rows.length;
+    const openCount = rows.filter((s) => s.stage !== "closed").length;
+    const pendingCount = rows.reduce((n, s) => n + (s.approvals || []).filter((a) => a.status === "pending").length, 0);
+    const receivable = rows.reduce((sum, s) => {
+      const inv = s.invoice || {};
+      const amount = Number(inv.amount) || 0;
+      const paid = Number(inv.paidAmount) || 0;
+      return inv.invoiceNo && amount > paid ? sum + (amount - paid) : sum;
+    }, 0);
+    const stageCounts = (DATA.shipmentStages || []).map((st) => [st.label, rows.filter((s) => s.stage === st.id).length]).filter((x) => x[1] > 0).map((x) => `${x[0]}: ${x[1]}`).join(", ");
+    const trs = rows.map((s) => {
+      const inv = s.invoice || {};
+      const amount = Number(inv.amount) || 0;
+      const paid = Number(inv.paidAmount) || 0;
+      return `<tr><td>${escapeHtml(s.id)}</td><td>${escapeHtml(s.customer)}</td><td>${escapeHtml(s.route || "—")}</td><td>${escapeHtml(shipStageLabel(s.stage))}</td><td>${escapeHtml(fmtD(s.etd || "—"))}</td><td>${escapeHtml(fmtD(s.eta || "—"))}</td><td class="num">${fmtVnd(amount)}</td><td class="num">${fmtVnd(paid)}</td><td class="num">${fmtVnd(Math.max(0, amount - paid))}</td></tr>`;
+    }).join("");
+    const filterBits = [];
+    if (state.shipSearch) filterBits.push(`từ khoá “${escapeHtml(state.shipSearch)}”`);
+    if (state.shipStageFilter && state.shipStageFilter !== "all") filterBits.push(`chặng “${escapeHtml(shipStageLabel(state.shipStageFilter))}”`);
+    const defaultSort = !state.shipSortKey || state.shipSortKey === "default";
+    const sortNote = defaultSort ? "Thứ tự mặc định (mới tạo ở trên)" : `${(SHIP_SORT_DEFS[state.shipSortKey] || SHIP_SORT_DEFS.id).label} (${state.shipSortDir === "desc" ? "giảm dần" : "tăng dần"})`;
+    const body = `
+      <div class="print-doc" id="printArea">
+        <div class="print-doc-head">
+          <div>
+            <div class="print-doc-brand">LogiAI OS Logistics</div>
+            <div class="print-doc-sub">Điều hành logistics &amp; chứng từ xuất nhập khẩu</div>
+          </div>
+          <div class="print-doc-tag">BÁO CÁO TỔNG HỢP LÔ HÀNG</div>
+        </div>
+        <div class="print-doc-grid">
+          <div><span>Thời điểm lập</span><strong>${escapeHtml(coreNowStamp())}</strong></div>
+          <div><span>Mảng vận hành</span><strong>${escapeHtml(getOps().shortName || getOps().name || "—")}</strong></div>
+          <div><span>Tổng lô (theo bộ lọc)</span><strong>${total}</strong></div>
+          <div><span>Đang xử lý</span><strong>${openCount}</strong></div>
+          <div><span>Yêu cầu chờ duyệt</span><strong>${pendingCount}</strong></div>
+          <div><span>Công nợ phải thu</span><strong>${fmtVnd(receivable)}</strong></div>
+          <div class="print-grid-full"><span>Phân bố theo chặng</span><strong>${escapeHtml(stageCounts || "—")}</strong></div>
+        </div>
+        <table class="print-table">
+          <thead><tr><th>Mã lô</th><th>Khách hàng</th><th>Tuyến</th><th>Chặng</th><th>ETD</th><th>ETA</th><th class="num">Hóa đơn</th><th class="num">Đã thu</th><th class="num">Còn lại</th></tr></thead>
+          <tbody>${trs}</tbody>
+        </table>
+        ${filterBits.length || !defaultSort ? `<div class="print-note">${filterBits.length ? "Bộ lọc đang áp dụng: " + filterBits.join(" • ") + ". " : ""}Thứ tự: ${escapeHtml(sortNote)}.</div>` : ""}
+        <div class="print-foot">Bản mô phỏng — không có giá trị pháp lý. Ngày lập: ${fmtD(coreDemoToday())} • Người lập: ${escapeHtml(currentAuthUser().name)}</div>
+      </div>`;
+    openModal("In báo cáo lô hàng", `${total} lô • ${getOps().shortName || ""} • dữ liệu RAM`, body, `<button class="btn btn-outline" id="btnClosePrint" type="button">Đóng</button><button class="btn btn-primary" id="btnDoPrint" type="button">In / Lưu PDF</button>`);
+    const closeBtn = $("#btnClosePrint");
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    const printBtn = $("#btnDoPrint");
+    if (printBtn) printBtn.addEventListener("click", () => { if (typeof window.print === "function") window.print(); });
   }
 
   // Phase 1.14 — CSV import/template, rate card suggestion, history CSV
@@ -1775,19 +2150,29 @@
     if (menuBtn) menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
-  function showToast(msg, type = "info") {
+  function showToast(msg, type = "info", opts = {}) {
     const container = $("#toastContainer");
+    if (!container) return;
     const el = document.createElement("div");
     el.className = `toast ${type}`;
     el.setAttribute("role", "status");
-    el.innerHTML = `<span>${msg}</span>`;
+    const actionLabel = opts && opts.actionLabel ? String(opts.actionLabel) : "";
+    el.innerHTML = `<span>${msg}</span>` + (actionLabel ? `<button type="button" class="toast-undo-btn">${escapeHtml(actionLabel)}</button>` : "");
+    if (actionLabel && opts && typeof opts.onAction === "function") {
+      const btn = el.querySelector(".toast-undo-btn");
+      if (btn) btn.addEventListener("click", () => {
+        el.remove();
+        try { opts.onAction(); } catch (err) {}
+      });
+    }
     container.appendChild(el);
+    const duration = opts && Number(opts.duration) > 0 ? Number(opts.duration) : 3800;
     setTimeout(() => {
       el.style.opacity = "0";
       el.style.transform = "translateY(-6px)";
       el.style.transition = "all 0.25s";
       setTimeout(() => el.remove(), 260);
-    }, 3800);
+    }, duration);
   }
 
   function confirmAction(opts = {}) {
@@ -1821,6 +2206,254 @@
     if (cancelBtn) cancelBtn.focus();
   }
 
+  // ==========================================================================
+  // Phase 1.16 — Soft delete / undo, form dirty-guard & cross-field validation
+  // ==========================================================================
+  function pushRecycleBin(entry) {
+    if (!Array.isArray(state.recycleBin)) state.recycleBin = [];
+    const id = "bin-" + (Number(state.nextBinId) || 1);
+    state.nextBinId = (Number(state.nextBinId) || 1) + 1;
+    const record = Object.assign({ id, deletedAt: coreNowStamp(), deletedBy: currentAuthUser().name }, entry);
+    state.recycleBin.unshift(record);
+    if (state.recycleBin.length > 30) state.recycleBin.length = 30;
+    return id;
+  }
+
+  function restoreRecycleEntry(binId) {
+    const bin = state.recycleBin || [];
+    const idx = bin.findIndex((b) => b.id === binId);
+    if (idx < 0) return null;
+    const rec = bin[idx];
+    let label = rec.label || "dữ liệu";
+    if (rec.type === "shipmentBatch" || rec.type === "contactBatch") {
+      const items = (Array.isArray(rec.items) ? rec.items : []).slice().sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0));
+      let restored = 0;
+      let firstShip = null;
+      items.forEach((it) => {
+        if (rec.type === "shipmentBatch") {
+          const ship = it.data;
+          if (!ship || (state.coreShipments || []).some((s) => s.id === ship.id)) return;
+          state.coreShipments.splice(Math.max(0, Math.min(Number(it.index) || 0, state.coreShipments.length)), 0, ship);
+          if (it.queueRow && Array.isArray(DATA.shipments) && !DATA.shipments.some((r) => r.id === it.queueRow.id)) {
+            DATA.shipments.splice(Math.min(Number(it.queueIndex) || 0, DATA.shipments.length), 0, it.queueRow);
+          }
+          syncShipFilesToIdb(ship);
+          if (!firstShip) firstShip = ship;
+          restored++;
+        } else {
+          const c = it.data;
+          if (!c || (state.contacts || []).some((x) => x.id === c.id)) return;
+          state.contacts.splice(Math.max(0, Math.min(Number(it.index) || 0, state.contacts.length)), 0, c);
+          restored++;
+        }
+      });
+      if (firstShip) {
+        state.selectedShipId = firstShip.id;
+        state.currentOpsId = firstShip.opsId || state.currentOpsId;
+        const opsSel = $("#opsSelect");
+        if (opsSel) opsSel.value = state.currentOpsId;
+      }
+      label = rec.type === "shipmentBatch" ? `${restored} lô đã chọn` : `${restored} liên hệ đã chọn`;
+    } else if (rec.type === "shipment") {
+      const ship = rec.data;
+      if (!ship || (state.coreShipments || []).some((s) => s.id === ship.id)) { bin.splice(idx, 1); return null; }
+      const at = Math.max(0, Math.min(Number(rec.index) || 0, state.coreShipments.length));
+      state.coreShipments.splice(at, 0, ship);
+      if (rec.queueRow && Array.isArray(DATA.shipments) && !DATA.shipments.some((r) => r.id === rec.queueRow.id)) {
+        DATA.shipments.splice(Math.min(Number(rec.queueIndex) || 0, DATA.shipments.length), 0, rec.queueRow);
+      }
+      state.selectedShipId = ship.id;
+      state.currentOpsId = ship.opsId || state.currentOpsId;
+      const opsSel = $("#opsSelect");
+      if (opsSel) opsSel.value = state.currentOpsId;
+      label = `lô ${ship.id}`;
+    } else if (rec.type === "contact") {
+      const c = rec.data;
+      if (!c || state.contacts.some((x) => x.id === c.id)) { bin.splice(idx, 1); return null; }
+      state.contacts.splice(Math.max(0, Math.min(Number(rec.index) || 0, state.contacts.length)), 0, c);
+      label = `liên hệ ${c.name}`;
+    } else if (rec.type === "container") {
+      const alloc = (state.containerAllocations || []).find((a) => a.id === rec.allocId);
+      if (!alloc || !rec.data) { bin.splice(idx, 1); return null; }
+      alloc.containers = alloc.containers || [];
+      if (alloc.containers.some((c) => c.id === rec.data.id)) { bin.splice(idx, 1); return null; }
+      alloc.containers.splice(Math.max(0, Math.min(Number(rec.index) || 0, alloc.containers.length)), 0, rec.data);
+      label = `container ${rec.data.no}`;
+    } else if (rec.type === "shipDoc") {
+      const ship = findCoreShipment(rec.shipmentId);
+      if (!ship || !rec.data) { bin.splice(idx, 1); return null; }
+      ship.documents = ship.documents || [];
+      if (ship.documents.some((d) => d.id === rec.data.id)) { bin.splice(idx, 1); return null; }
+      ship.documents.splice(Math.max(0, Math.min(Number(rec.index) || 0, ship.documents.length)), 0, rec.data);
+      label = `tài liệu ${rec.data.name}`;
+      syncShipFilesToIdb(ship);
+    } else if (rec.type === "quoteItem") {
+      const ship = findCoreShipment(rec.shipmentId);
+      if (!ship || !rec.data) { bin.splice(idx, 1); return null; }
+      ship.quote = ship.quote || {};
+      ship.quote.items = ship.quote.items || [];
+      ship.quote.items.splice(Math.max(0, Math.min(Number(rec.index) || 0, ship.quote.items.length)), 0, rec.data);
+      label = `dòng phí ${rec.data.desc || "(chưa đặt tên)"}`;
+    } else if (rec.type === "payment") {
+      const ship = findCoreShipment(rec.shipmentId);
+      if (!ship || !ship.invoice || !rec.data) { bin.splice(idx, 1); return null; }
+      ship.invoice.payments = ship.invoice.payments || [];
+      if (ship.invoice.payments.some((p) => p.id === rec.data.id)) { bin.splice(idx, 1); return null; }
+      ship.invoice.payments.splice(Math.max(0, Math.min(Number(rec.index) || 0, ship.invoice.payments.length)), 0, rec.data);
+      ship.invoice.paidAmount = ship.invoice.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      label = `thanh toán ${fmtVnd(rec.data.amount)}`;
+    } else if (rec.type === "task") {
+      const ship = findCoreShipment(rec.shipmentId);
+      if (!ship || !rec.data) { bin.splice(idx, 1); return null; }
+      ship.tasks = ship.tasks || [];
+      if (ship.tasks.some((t) => t.id === rec.data.id)) { bin.splice(idx, 1); return null; }
+      ship.tasks.splice(Math.max(0, Math.min(Number(rec.index) || 0, ship.tasks.length)), 0, rec.data);
+      label = `công việc ${rec.data.title || ""}`;
+    } else {
+      bin.splice(idx, 1);
+      return null;
+    }
+    bin.splice(idx, 1);
+    renderView();
+    updateContactCount();
+    updateShipmentCount();
+    updateTopbarBadge();
+    persistAppState();
+    return label;
+  }
+
+  function showUndoToast(msg, binId, type = "info") {
+    showToast(msg, type, {
+      actionLabel: "Hoàn tác",
+      duration: 8000,
+      onAction: () => {
+        const label = restoreRecycleEntry(binId);
+        if (label) showToast(`Đã khôi phục <strong>${escapeHtml(label)}</strong> (lưu RAM).`, "success");
+        else showToast("Không thể hoàn tác thao tác này (dữ liệu đã thay đổi).", "info");
+      }
+    });
+  }
+
+  function collectFormValues(root) {
+    if (!root) return "";
+    const chunks = [];
+    const els = root.querySelectorAll("input, select, textarea");
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (["file", "hidden", "button", "submit", "reset"].includes(el.type)) continue;
+      const key = el.id || el.dataset.qiField || el.dataset.bkField || el.name || "f" + i;
+      const val = el.type === "checkbox" || el.type === "radio" ? (el.checked ? "1" : "0") : String(el.value);
+      chunks.push(key + "=" + val);
+    }
+    return chunks.join("|");
+  }
+
+  function setFormBaseline(root) {
+    formBaseline = root ? { node: root, values: collectFormValues(root) } : null;
+  }
+
+  function clearFormBaseline() {
+    formBaseline = null;
+  }
+
+  function isFormDirty() {
+    if (!formBaseline || !formBaseline.node) return false;
+    if (!document.body || !document.body.contains(formBaseline.node)) return false;
+    return collectFormValues(formBaseline.node) !== formBaseline.values;
+  }
+
+  function guardUnsavedChanges(proceed) {
+    if (!isFormDirty()) {
+      clearFormBaseline();
+      proceed();
+      return;
+    }
+    confirmAction({
+      title: "Có thay đổi chưa lưu",
+      message: "Bạn đang có thay đổi chưa được lưu trong biểu mẫu hiện tại. Nếu rời đi, các thay đổi này sẽ bị mất.",
+      confirmLabel: "Rời đi không lưu",
+      cancelLabel: "Ở lại",
+      onConfirm: () => {
+        clearFormBaseline();
+        proceed();
+      }
+    });
+  }
+
+  function requestCloseModal() {
+    const modal = $("#actionModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    if (!isFormDirty()) {
+      closeModal();
+      return;
+    }
+    const body = $("#modalBody");
+    if (!body || body.querySelector(".dirty-guard-bar")) return;
+    const bar = document.createElement("div");
+    bar.className = "dirty-guard-bar";
+    bar.setAttribute("role", "alert");
+    bar.innerHTML = `<span>Bạn còn thay đổi chưa lưu trong biểu mẫu này.</span><span class="row-actions"><button class="btn btn-sm btn-outline" id="btnDirtyStay" type="button">Ở lại</button><button class="btn btn-sm btn-soft-danger" id="btnDirtyLeave" type="button">Rời đi không lưu</button></span>`;
+    body.appendChild(bar);
+    const stay = bar.querySelector("#btnDirtyStay");
+    if (stay) {
+      stay.addEventListener("click", () => bar.remove());
+      stay.focus();
+    }
+    const leave = bar.querySelector("#btnDirtyLeave");
+    if (leave) leave.addEventListener("click", () => { clearFormBaseline(); closeModal(); });
+  }
+
+  function getFocusable(root) {
+    if (!root) return [];
+    const sel = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(root.querySelectorAll(sel)).filter((el) => {
+      if (el.hidden) return false;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+      return !(r.width === 0 && r.height === 0);
+    });
+  }
+
+  function handleFocusTrap(root, e) {
+    if (!root || e.key !== "Tab") return;
+    const items = getFocusable(root);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !root.contains(active)) { e.preventDefault(); last.focus(); }
+    } else if (active === last || !root.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function ddMmYyyyToTime(value) {
+    const str = String(value || "").trim();
+    if (!isValidDdMmYyyy(str)) return null;
+    const [d, m, y] = str.split("/").map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0).getTime();
+  }
+
+  function shipDocNumberOf(ship, kind) {
+    if (!ship) return "";
+    if (kind === "booking") return (ship.booking && ship.booking.bookingNo) || "";
+    if (kind === "quote") return (ship.quote && ship.quote.quoteNo) || "";
+    if (kind === "customs") return (ship.customs && ship.customs.declarationNo) || "";
+    if (kind === "invoice") return (ship.invoice && ship.invoice.invoiceNo) || "";
+    return "";
+  }
+
+  function findDuplicateShipDocNo(ship, kind, value) {
+    const v = String(value || "").trim().toLowerCase();
+    if (!v) return null;
+    return (state.coreShipments || []).find(
+      (s) => s !== ship && (!ship || s.id !== ship.id) && String(shipDocNumberOf(s, kind)).trim().toLowerCase() === v
+    ) || null;
+  }
+
   function formatMoneyM(val) {
     if (val >= 1000) {
       return (val / 1000).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Tỷ";
@@ -1847,6 +2480,198 @@
   }
 
   // ==========================================================================
+  // Phase 1.18 — Global search palette (Ctrl/Cmd+K)
+  // ==========================================================================
+  const GS_TYPE_META = {
+    shipment: { label: "Lô hàng", cls: "badge-info" },
+    contact: { label: "Liên hệ", cls: "badge-neutral" },
+    debit: { label: "Debit Note", cls: "badge-warning" },
+    vessel: { label: "Tàu / Chuyến", cls: "badge-success" },
+    workflow: { label: "Quy trình", cls: "badge-info" }
+  };
+
+  function getGlobalSearchResults(query) {
+    const tokens = normalizeSearch(String(query || "").trim()).split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    const match = (parts) => {
+      const hay = normalizeSearch(parts.filter((x) => x !== undefined && x !== null && x !== "").join(" "));
+      return tokens.every((t) => hay.includes(t));
+    };
+    const out = [];
+    (state.coreShipments || []).forEach((s) => {
+      const bk = s.booking || {};
+      const q = s.quote || {};
+      const cs = s.customs || {};
+      const inv = s.invoice || {};
+      if (match([s.id, s.customer, s.route, s.cargo, s.owner, s.mode, s.hsCode, bk.bookingNo, bk.carrier, bk.vessel, bk.voyage, q.quoteNo, cs.declarationNo, inv.invoiceNo, shipStageLabel(s.stage)])) {
+        out.push({ type: "shipment", title: `${s.id} — ${s.customer}`, sub: `${s.route || ""} • ${shipStageLabel(s.stage)}${s.owner ? " • " + s.owner : ""}`, id: s.id });
+      }
+    });
+    (state.contacts || []).forEach((c) => {
+      const meta = CONTACT_GROUP_META[c.group] || {};
+      if (match([c.name, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, c.notes, (c.tags || []).join(" "), meta.label])) {
+        out.push({ type: "contact", title: `${c.name}${c.contactName ? " — " + c.contactName : ""}`, sub: [meta.label || c.group, c.phone, c.email].filter(Boolean).join(" • "), id: c.id });
+      }
+    });
+    (DATA.debitNotes || []).forEach((d) => {
+      if (match([d.id, d.code, d.vendor, d.shipment, d.submittedDate, d.status])) {
+        out.push({ type: "debit", title: `${d.code || d.id} — ${d.vendor}`, sub: `Debit Note • lô ${d.shipment || "—"} • ${d.submittedDate || ""}`, id: d.id });
+      }
+    });
+    (DATA.vesselTracking || []).forEach((v) => {
+      const ves = v.vessel || {};
+      if (match([ves.name, ves.imo, ves.mmsi, ves.carrier, v.voyage, v.service, v.shipmentId, (v.blNumbers || []).join(" ")])) {
+        out.push({ type: "vessel", title: `${ves.name || "Tàu"} • chuyến ${v.voyage || "—"}`, sub: `${ves.carrier || ""} • ${v.service || "Hành trình tàu"}`, id: `${ves.name || ""} ${v.voyage || ""}`.trim() });
+      }
+    });
+    (DATA.workflows || []).forEach((w) => {
+      if (match([w.name, w.id, w.description, w.desc, w.goal, w.note])) {
+        out.push({ type: "workflow", title: w.name || w.id, sub: "Quy trình tự động hóa", id: w.id });
+      }
+    });
+    return out.slice(0, 30);
+  }
+
+  function renderGlobalSearchResults() {
+    const box = $("#globalSearchResults");
+    const input = $("#globalSearchInput");
+    if (!box) return;
+    const q = String(state.globalSearchQuery || "").trim();
+    if (!q) {
+      box.innerHTML = `<div class="gsearch-empty">Gõ tên lô hàng, khách hàng, liên hệ, debit note, tàu/chuyến hoặc quy trình để tìm.<br/><span class="cell-sub">Ctrl+K (hoặc ⌘K) mở nhanh từ bất kỳ màn nào — dữ liệu RAM hiện tại.</span></div>`;
+      if (input) input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    const results = getGlobalSearchResults(q);
+    if (!results.length) {
+      box.innerHTML = `<div class="gsearch-empty">Không tìm thấy kết quả cho “${escapeHtml(q)}”.</div>`;
+      if (input) input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    if (state.globalSearchIndex >= results.length) state.globalSearchIndex = 0;
+    if (state.globalSearchIndex < 0) state.globalSearchIndex = results.length - 1;
+    box.innerHTML = results.map((r, i) => {
+      const meta = GS_TYPE_META[r.type] || { label: r.type, cls: "badge-neutral" };
+      const active = i === state.globalSearchIndex;
+      return `<button type="button" class="gsearch-item${active ? " is-active" : ""}" id="gsearch-item-${i}" role="option" aria-selected="${active ? "true" : "false"}" data-gsearch-index="${i}"><span class="badge ${meta.cls}">${escapeHtml(meta.label)}</span><span class="gsearch-main"><span class="gsearch-title">${escapeHtml(r.title)}</span><span class="cell-sub">${escapeHtml(r.sub || "")}</span></span></button>`;
+    }).join("");
+    if (input) input.setAttribute("aria-activedescendant", `gsearch-item-${state.globalSearchIndex}`);
+    const activeEl = box.querySelector(".gsearch-item.is-active");
+    if (activeEl && activeEl.scrollIntoView) activeEl.scrollIntoView({ block: "nearest" });
+  }
+
+  function openGlobalSearch() {
+    const overlay = $("#globalSearchOverlay");
+    if (!overlay) return;
+    globalSearchReturnFocus = document.activeElement;
+    overlay.hidden = false;
+    state.globalSearchQuery = "";
+    state.globalSearchIndex = 0;
+    const input = $("#globalSearchInput");
+    const btn = $("#btnGlobalSearch");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    renderGlobalSearchResults();
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+  }
+
+  function closeGlobalSearch(restoreFocus) {
+    const overlay = $("#globalSearchOverlay");
+    if (!overlay || overlay.hidden) return;
+    overlay.hidden = true;
+    const btn = $("#btnGlobalSearch");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (restoreFocus !== false && globalSearchReturnFocus && document.body.contains(globalSearchReturnFocus)) {
+      try { globalSearchReturnFocus.focus(); } catch (err) {}
+    }
+    globalSearchReturnFocus = null;
+  }
+
+  function openGlobalResult(index) {
+    const results = getGlobalSearchResults(state.globalSearchQuery);
+    const r = results[index];
+    if (!r) return;
+    closeGlobalSearch(false);
+    if (r.type === "contact") {
+      openContactDetail(r.id);
+      return;
+    }
+    guardUnsavedChanges(() => {
+      if (r.type === "shipment") {
+        openCoreShipmentTab(r.id, "overview");
+      } else if (r.type === "debit") {
+        state.selectedDnId = r.id;
+        state.currentView = "audit";
+        $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "audit"));
+        setSidebarOpen(false);
+        historyIntent = "push";
+        renderView();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (r.type === "vessel") {
+        state.currentView = "docs";
+        $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "docs"));
+        setSidebarOpen(false);
+        historyIntent = "push";
+        searchVesselTracking(r.id);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (r.type === "workflow") {
+        switchView("workflows");
+      }
+    });
+  }
+
+  function initGlobalSearchUI() {
+    const gsBtn = $("#btnGlobalSearch");
+    if (gsBtn) gsBtn.addEventListener("click", openGlobalSearch);
+    const gsOverlay = $("#globalSearchOverlay");
+    const gsInput = $("#globalSearchInput");
+    const gsClose = $("#btnCloseGlobalSearch");
+    if (gsInput) {
+      gsInput.addEventListener("input", () => {
+        state.globalSearchQuery = gsInput.value;
+        state.globalSearchIndex = 0;
+        renderGlobalSearchResults();
+      });
+      gsInput.addEventListener("keydown", (e) => {
+        const results = getGlobalSearchResults(state.globalSearchQuery);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (results.length) { state.globalSearchIndex = (state.globalSearchIndex + 1) % results.length; renderGlobalSearchResults(); }
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (results.length) { state.globalSearchIndex = (state.globalSearchIndex - 1 + results.length) % results.length; renderGlobalSearchResults(); }
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (results.length) openGlobalResult(state.globalSearchIndex);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeGlobalSearch();
+        }
+      });
+    }
+    if (gsClose) gsClose.addEventListener("click", () => closeGlobalSearch());
+    if (gsOverlay) {
+      gsOverlay.addEventListener("keydown", (e) => {
+        if (e.key === "Tab") handleFocusTrap(gsOverlay.querySelector(".gsearch-box"), e);
+      });
+      gsOverlay.addEventListener("click", (e) => {
+        if (e.target === gsOverlay) { closeGlobalSearch(); return; }
+        const item = e.target && e.target.closest ? e.target.closest(".gsearch-item") : null;
+        if (item) openGlobalResult(Number(item.dataset.gsearchIndex));
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || "").toLowerCase() === "k") {
+        e.preventDefault();
+        const ov = $("#globalSearchOverlay");
+        if (ov && !ov.hidden) closeGlobalSearch(); else openGlobalSearch();
+      }
+    });
+  }
+
+  // ==========================================================================
   // Init & Navigation
   // ==========================================================================
   function init() {
@@ -1860,6 +2685,7 @@
       state.currentOpsId = e.target.value;
       state.allocationShipmentId = null;
       updateTopbarBadge();
+      historyIntent = "push";
       renderView();
       showToast(`Đã chuyển sang mảng: <strong>${getOps().shortName}</strong>`, "info");
     });
@@ -1882,8 +2708,9 @@
       if (e.key !== "Escape") return;
       setSidebarOpen(false);
       closeDrawer();
-      closeModal();
+      requestCloseModal();
       toggleCopilot(false);
+      closeGlobalSearch();
     });
 
     $("#btnRunLiveSim").addEventListener("click", runLiveSimulation);
@@ -1894,10 +2721,16 @@
       if (e.target.id === "carrierDrawer") closeDrawer();
     });
 
-    $("#closeModalBtn").addEventListener("click", closeModal);
+    $("#closeModalBtn").addEventListener("click", requestCloseModal);
     $("#actionModal").addEventListener("click", (e) => {
-      if (e.target.id === "actionModal") closeModal();
+      if (e.target.id === "actionModal") requestCloseModal();
     });
+    const actionModalEl = $("#actionModal");
+    if (actionModalEl) {
+      actionModalEl.addEventListener("keydown", (e) => {
+        if (e.key === "Tab") handleFocusTrap(actionModalEl.querySelector(".modal-box") || actionModalEl, e);
+      });
+    }
 
     $("#copilotFab").addEventListener("click", () => toggleCopilot());
     $("#closeCopilotBtn").addEventListener("click", () => toggleCopilot(false));
@@ -1925,28 +2758,38 @@
     initAuthUI();
     initNotificationUI();
     initLoginUI();
+    initGlobalSearchUI();
     renderCopilotMessages();
     renderView();
     if (window && typeof window.addEventListener === "function") {
-      window.addEventListener("hashchange", () => {
-        if (!applyHashStateFromLocation()) return;
-        renderView();
+      window.addEventListener("hashchange", handleHistoryNavigation);
+      window.addEventListener("popstate", handleHistoryNavigation);
+      window.addEventListener("beforeunload", (e) => {
+        if (!isFormDirty()) return;
+        e.preventDefault();
+        e.returnValue = "";
       });
     }
     if (state.restoredFromStorage) {
       state.restoredFromStorage = false;
       showToast("Đã khôi phục dữ liệu demo đã lưu trên máy này (localStorage).", "info");
     }
+    if (state.prefs && state.prefs.persistState) {
+      restoreFilesFromIdb();
+    }
   }
 
   function switchView(view) {
-    state.currentView = view;
-    setSidebarOpen(false);
-    $$("#sidebarNav .nav-item").forEach((b) => {
-      b.classList.toggle("active", b.dataset.view === view);
+    guardUnsavedChanges(() => {
+      state.currentView = view;
+      setSidebarOpen(false);
+      $$("#sidebarNav .nav-item").forEach((b) => {
+        b.classList.toggle("active", b.dataset.view === view);
+      });
+      historyIntent = "push";
+      renderView();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
-    renderView();
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function updateTopbarBadge() {
@@ -2010,6 +2853,58 @@
   // ==========================================================================
   // VIEW 1: LOGISTICS OVERVIEW
   // ==========================================================================
+  // Phase 1.20 — Theme B + timeline C: cut-off 06:00–24:00 board on dashboard
+  function renderOpsCutoffTimeline() {
+    const ops = getOps();
+    const entries = (DATA.cutOffDeadlines || []).filter((c) => c.opsId === ops.id);
+    if (!entries.length) {
+      return `<div class="card ops-timeline" id="cutoffTimelineCard"><div class="card-header"><div class="card-title">Cut-off 06:00 – 24:00</div></div><div class="card-body"><div class="ot-empty">Chưa có mốc cut-off cho mảng này.</div></div></div>`;
+    }
+    const START = 6 * 60, END = 24 * 60;
+    const toMinutes = (str) => {
+      const m = String(str || "").match(/\s(\d{1,2}):(\d{2})$/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const pct = (mins) => Math.max(0, Math.min(100, ((mins - START) / (END - START)) * 100));
+    let ticks = "";
+    let guides = "";
+    for (let h = 6; h <= 24; h += 3) {
+      ticks += `<span class="ot-tick${h === 24 ? " end" : ""}" style="left:${pct(h * 60)}%"><span>${String(h).padStart(2, "0")}:00</span></span>`;
+      guides += `<span class="ot-g" style="left:${pct(h * 60)}%"></span>`;
+    }
+    const rows = entries.map((c) => {
+      const cfs = toMinutes(c.cfsCutoff), si = toMinutes(c.siCutoff);
+      let marks = "";
+      if (cfs != null) marks += `<span class="mark cfs" style="left:${pct(cfs)}%" title="CFS cut-off ${escapeHtml(c.cfsCutoff)}"></span>`;
+      if (si != null) marks += `<span class="mark si${c.docsUpdated ? "" : " red"}" style="left:${pct(si)}%" title="SI cut-off ${escapeHtml(c.siCutoff)}${c.docsUpdated ? "" : " — chứng từ chưa cập nhật"}"></span>`;
+      const docText = c.docsUpdated ? "Đã cập nhật" : "Chưa cập nhật" + (c.docsNote ? ": " + c.docsNote : "");
+      const q = (DATA.shipments || []).find((x) => x.id === c.shipmentId) || {};
+      return `<div class="ot-row" data-cut-id="${escapeHtml(c.id)}" data-cut-ship="${escapeHtml(c.shipmentId)}">
+        <div class="ot-label"><span class="id">${escapeHtml(c.shipmentId)}</span><span class="cust">${escapeHtml(c.customer || q.customer || "")}</span></div>
+        <div class="ot-track">${guides}<span class="base"></span>${marks}</div>
+        <div class="${c.docsUpdated ? "ot-doc" : "ot-doc missing"}" title="${escapeHtml(docText)}">${escapeHtml(docText)}</div>
+      </div>`;
+    }).join("");
+    return `
+      <div class="card ops-timeline" id="cutoffTimelineCard">
+        <div class="card-header">
+          <div class="card-title">Cut-off 06:00 – 24:00 <span class="badge badge-neutral">${entries.length} mốc</span></div>
+          <div class="ot-legend" aria-label="Chú thích">
+            <span class="lg"><i class="ot-mark cfs"></i>CFS cut-off</span>
+            <span class="lg"><i class="ot-mark si"></i>SI cut-off</span>
+            <span class="lg"><i class="ot-mark si red"></i>SI chưa cập nhật</span>
+          </div>
+        </div>
+        <div class="ot-scroll" id="cutoffTimeline">
+          <div class="ot-inner">
+            <div class="ot-axis"><div></div><div class="ot-track">${ticks}</div><div></div></div>
+            ${rows}
+          </div>
+        </div>
+        <div class="ot-foot-note upload-note">Mốc cut-off theo dữ liệu mẫu (ngày minh hoạ 10/12–15/12/2026). Trục giờ hiển thị 06:00–24:00; di chuột vào mốc để xem giờ chính xác.</div>
+      </div>`;
+  }
+
   function renderDashboard() {
     const o = getOps();
     const otifGap = (o.otifRate - o.otifTarget).toFixed(1);
@@ -2028,6 +2923,8 @@
         </button>
       </div>
 
+      ${renderOpsCutoffTimeline()}
+
       <!-- Operational queue: what the ops team should check first -->
       <div class="card ops-queue">
         <div class="card-header">
@@ -2035,7 +2932,7 @@
             Lô hàng cần xử lý hôm nay
             <span class="badge badge-neutral">${(DATA.shipments || []).filter((s) => s.opsId === o.id).length}</span>
           </div>
-          <button class="btn btn-sm btn-outline" id="btnGoDocs">Mở danh sách lô hàng &rarr;</button>
+          <button class="btn btn-sm btn-outline" id="btnGoDocs">Mở danh sách lô hàng</button>
         </div>
         <div class="table-wrap">
           <table class="shipment-table">
@@ -2194,7 +3091,7 @@
         <div class="card">
           <div class="card-header">
             <div class="card-title">Nhật ký tự động hóa</div>
-            <button class="btn btn-sm btn-outline" id="btnGoWorkflows">Mở quy trình tự động hóa &rarr;</button>
+            <button class="btn btn-sm btn-outline" id="btnGoWorkflows">Mở quy trình tự động hóa</button>
           </div>
           <div class="card-body">
             <div class="feed-list">
@@ -2206,7 +3103,7 @@
         <div class="card">
           <div class="card-header">
             <div class="card-title">Hiệu suất Hãng tàu &amp; Nhà vận chuyển trọng yếu</div>
-            <button class="btn btn-sm btn-outline" id="btnGoCarriers">Xem tất cả (7) &rarr;</button>
+            <button class="btn btn-sm btn-outline" id="btnGoCarriers">Xem tất cả (7)</button>
           </div>
           <div class="table-wrap">
             <table>
@@ -2523,7 +3420,10 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       });
       added++;
     });
-    if (added) renderView();
+    if (added) {
+      renderView();
+      syncGlobalFilesToIdb();
+    }
     const notes = [];
     if (added) notes.push(`Đã thêm ${added} tệp vào danh sách (lưu trong RAM, mô phỏng)`);
     if (badType) notes.push(`${badType} tệp bị bỏ qua: định dạng không hỗ trợ`);
@@ -2538,6 +3438,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     state.docRawOverride = null;
     state.docRawLabel = null;
     state.docRawDocId = null;
+    syncGlobalFilesToIdb();
     renderView();
     showToast("Đã xoá toàn bộ tệp khỏi danh sách (chỉ trong RAM).", "info");
   }
@@ -2552,6 +3453,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       state.docRawLabel = null;
       state.docRawDocId = null;
     }
+    syncGlobalFilesToIdb();
     renderView();
     showToast(`Đã xoá tệp <strong>${escapeHtml(doc.name)}</strong> khỏi danh sách.`, "info");
   }
@@ -2640,6 +3542,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       used: false,
       mailRef: ref
     });
+    syncGlobalFilesToIdb();
     return 1;
   }
 
@@ -3289,8 +4192,9 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       body,
       footer
     );
+    setFormBaseline($("#containerForm"));
     const cancelBtn = $("#btnCancelContainer");
-    if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", requestCloseModal);
     const saveBtn = $("#btnSaveContainer");
     if (saveBtn) saveBtn.addEventListener("click", () => saveContainer(shipmentId, alloc ? alloc.id : allocId, containerId));
     const form = $("#containerForm");
@@ -3396,9 +4300,22 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (!alloc) return;
     const idx = (alloc.containers || []).findIndex((c) => c.id === containerId);
     if (idx < 0) return;
-    const [removed] = alloc.containers.splice(idx, 1);
-    renderView();
-    showToast(`Đã xoá container <strong>${escapeHtml(removed.no)}</strong> khỏi phân bổ (chỉ trong RAM).`, "info");
+    const ct = alloc.containers[idx];
+    confirmAction({
+      title: "Xoá container",
+      message: `Xoá container <strong>${escapeHtml(ct.no)}</strong> (seal ${escapeHtml(ct.sealNo || "—")}) khỏi phân bổ của lô <strong>${escapeHtml(alloc.shipmentId)}</strong>? Có thể hoàn tác ngay.`,
+      confirmLabel: "Xoá container",
+      danger: true,
+      onConfirm: () => {
+        const i = (alloc.containers || []).findIndex((c) => c.id === containerId);
+        if (i < 0) return;
+        const [removed] = alloc.containers.splice(i, 1);
+        logCoreAction(alloc.shipmentId, "Xoá container", `${removed.no} • seal ${removed.sealNo || "—"}`);
+        const binId = pushRecycleBin({ type: "container", allocId: alloc.id, index: i, data: removed, label: `container ${removed.no}` });
+        renderView();
+        showUndoToast(`Đã xoá container <strong>${escapeHtml(removed.no)}</strong> khỏi phân bổ (chỉ trong RAM).`, binId, "info");
+      }
+    });
   }
 
   // ==========================================================================
@@ -3730,10 +4647,13 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     const parsedNow = parseVnDateTime(DATA.cutOffDemoNow);
     const clock = parsedNow == null ? Date.now() : parsedNow;
     const opsId = getOps().id;
-    const DAY = 24 * 3600 * 1000;
     return (DATA.cutOffDeadlines || [])
       .filter((e) => e.opsId === opsId)
-      .map((entry) => {
+      .map((entry) => computeCutOffRow(entry, clock));
+  }
+
+  function computeCutOffRow(entry, clock) {
+        const DAY = 24 * 3600 * 1000;
         const alloc = (state.containerAllocations || []).find(
           (a) => a.shipmentId === entry.shipmentId && (a.containers || []).length > 0
         );
@@ -3765,7 +4685,6 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
           cfsLabel: cutoffRelativeLabel(cfsAt, clock),
           rowStatus: alerts.length ? (danger ? "danger" : "warning") : "ok"
         };
-      });
   }
 
   function renderCutOffBody() {
@@ -4480,6 +5399,8 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
               ${(DATA.shipmentStages || []).map((st) => `<option value="${st.id}" ${state.shipStageFilter === st.id ? "selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
             </select>
             <button class="btn btn-outline" id="btnExportShipments" type="button">Xuất CSV</button>
+            <button class="btn btn-outline" id="btnExportShipmentsExcel" type="button">Xuất Excel</button>
+            <button class="btn btn-outline" id="btnPrintShipReport" type="button">In báo cáo</button>
             <button class="btn btn-outline" id="btnTemplateShipments" type="button">Tải mẫu CSV</button>
             <button class="btn btn-outline" id="btnImportShipments" type="button">Nhập CSV</button>
             <input type="file" id="shipCsvInput" accept=".csv,text/csv" hidden />
@@ -4493,25 +5414,89 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     `;
   }
 
+  // Phase 1.18 — sortable / paginated / bulk-action table helpers
+  const SHIP_SORT_DEFS = {
+    id: { label: "Lô hàng / Khách", get: (s) => String(s.id || "") },
+    route: { label: "Tuyến / Phương thức", get: (s) => String(s.route || "") },
+    stage: { label: "Chặng hiện tại", get: (s) => shipStageIndex(s) },
+    booking: { label: "Booking · Báo giá", get: (s) => String((s.booking && s.booking.bookingNo) || "") },
+    amount: { label: "Hải quan · Hóa đơn", get: (s) => Number((s.invoice && s.invoice.amount) || 0) },
+    tasks: { label: "Công việc", get: (s) => (s.tasks || []).filter((t) => !t.done).length + (s.approvals || []).filter((a) => a.status === "pending").length }
+  };
+
+  function compareSortValues(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return String(a).localeCompare(String(b), "vi", { sensitivity: "base", numeric: true });
+  }
+
+  function getFilteredSortedShipments() {
+    const filtered = (state.coreShipments || []).filter(shipMatchesFilter);
+    if (!state.shipSortKey || state.shipSortKey === "default") return filtered;
+    const def = SHIP_SORT_DEFS[state.shipSortKey] || SHIP_SORT_DEFS.id;
+    const dir = state.shipSortDir === "desc" ? -1 : 1;
+    return filtered.slice().sort((a, b) => {
+      const cmp = compareSortValues(def.get(a), def.get(b));
+      if (cmp !== 0) return dir * cmp;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+
   function renderShipmentTable() {
-    const rows = (state.coreShipments || []).filter(shipMatchesFilter);
-    if (!rows.length) {
-      return `<div class="upload-empty">Không tìm thấy lô hàng phù hợp. Xoá từ khoá tìm kiếm hoặc đổi bộ lọc chặng.</div>`;
+    const rows = getFilteredSortedShipments();
+    const total = rows.length;
+    const pageSize = [5, 10, 20, 50].includes(Number(state.shipPageSize)) ? Number(state.shipPageSize) : 10;
+    state.shipPageSize = pageSize;
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    state.shipPage = Math.min(Math.max(1, Number(state.shipPage) || 1), pages);
+    if (!(state.shipSelected instanceof Set)) state.shipSelected = new Set();
+    const activeIds = new Set((state.coreShipments || []).map((s) => s.id));
+    Array.from(state.shipSelected).forEach((id) => { if (!activeIds.has(id)) state.shipSelected.delete(id); });
+    const pageRows = rows.slice((state.shipPage - 1) * pageSize, state.shipPage * pageSize);
+    const selCount = state.shipSelected.size;
+    const allOnPage = pageRows.length > 0 && pageRows.every((s) => state.shipSelected.has(s.id));
+    const sortTh = (key, label) => {
+      const active = state.shipSortKey === key;
+      const dirLabel = state.shipSortDir === "asc" ? "tăng dần" : "giảm dần";
+      const ariaSort = active ? (state.shipSortDir === "asc" ? "ascending" : "descending") : "none";
+      return `<th aria-sort="${ariaSort}" scope="col"><button type="button" class="sort-btn${active ? " is-active" : ""}" data-ship-sort="${key}" aria-label="Sắp xếp theo ${escapeHtml(label)}${active ? " (" + dirLabel + "); bấm để đảo chiều" : ""}">${escapeHtml(label)} <span class="sort-ind" aria-hidden="true">${active ? (state.shipSortDir === "asc" ? "▲" : "▼") : "↕"}</span></button></th>`;
+    };
+    const tools = `
+      <div class="table-tools">
+        <div class="table-tools-left">
+          <label class="cell-sub" for="shipPageSize">Hiển thị</label>
+          <select id="shipPageSize" class="search-input table-page-size" aria-label="Số lô hàng mỗi trang">
+            ${[5, 10, 20, 50].map((n) => `<option value="${n}" ${n === pageSize ? "selected" : ""}>${n}/trang</option>`).join("")}
+          </select>
+          <span class="cell-sub" id="shipPageInfo" aria-live="polite">Trang ${state.shipPage}/${pages} • ${total} lô</span>
+        </div>
+        <div class="table-tools-right">
+          ${selCount ? `<div class="bulk-bar" id="shipBulkBar" role="region" aria-label="Thao tác lô hàng hàng loạt"><span class="cell-sub">Đã chọn <strong class="tabular" id="shipBulkCount">${selCount}</strong> lô</span><button class="btn btn-sm btn-outline" id="btnBulkExportShips" type="button">Xuất Excel đã chọn</button>${can("shipment.delete") ? `<button class="btn btn-sm btn-soft-danger" id="btnBulkDeleteShips" type="button">Xoá đã chọn</button>` : `<button class="btn btn-sm btn-soft-danger" id="btnBulkDeleteShips" type="button" disabled title="Chỉ Quản trị được xoá lô hàng">Xoá đã chọn</button>`}<button class="btn btn-sm btn-outline" id="btnBulkClearShips" type="button">Bỏ chọn</button></div>` : ""}
+          <nav class="table-pager" aria-label="Phân trang lô hàng">
+            <button class="btn btn-sm btn-outline" id="shipPrevPage" type="button" aria-label="Trang trước" ${state.shipPage <= 1 ? "disabled" : ""}>‹ Trước</button>
+            <span class="cell-sub" aria-hidden="true">${state.shipPage}/${pages}</span>
+            <button class="btn btn-sm btn-outline" id="shipNextPage" type="button" aria-label="Trang sau" ${state.shipPage >= pages ? "disabled" : ""}>Sau ›</button>
+          </nav>
+        </div>
+      </div>`;
+    if (!total) {
+      return `${tools}<div class="upload-empty">Không tìm thấy lô hàng phù hợp. Xoá từ khoá tìm kiếm hoặc đổi bộ lọc chặng.</div>`;
     }
     return `
+      ${tools}
       <table class="ship-core-table">
         <thead>
           <tr>
-            <th>Lô hàng / Khách</th>
-            <th>Tuyến / Phương thức</th>
-            <th>Chặng hiện tại</th>
-            <th>Booking · Báo giá</th>
-            <th>Hải quan · Hóa đơn</th>
-            <th>Công việc</th>
-            <th>Thao tác</th>
+            <th class="row-select-cell" scope="col"><input type="checkbox" id="shipSelectAll" aria-label="Chọn tất cả lô hàng trên trang này" ${allOnPage ? "checked" : ""} /></th>
+            ${sortTh("id", "Lô hàng / Khách")}
+            ${sortTh("route", "Tuyến / Phương thức")}
+            ${sortTh("stage", "Chặng hiện tại")}
+            ${sortTh("booking", "Booking · Báo giá")}
+            ${sortTh("amount", "Hải quan · Hóa đơn")}
+            ${sortTh("tasks", "Công việc")}
+            <th scope="col">Thao tác</th>
           </tr>
         </thead>
-        <tbody>${rows.map(renderShipmentRow).join("")}</tbody>
+        <tbody>${pageRows.map(renderShipmentRow).join("")}</tbody>
       </table>
     `;
   }
@@ -4527,6 +5512,9 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     const selected = s.id === state.selectedShipId;
     return `
       <tr class="${selected ? "ship-row-selected" : ""}">
+        <td class="row-select-cell">
+          <input type="checkbox" class="ship-select" data-ship-id="${escapeHtml(s.id)}" aria-label="Chọn lô ${escapeHtml(s.id)}" ${state.shipSelected && state.shipSelected.has(s.id) ? "checked" : ""} />
+        </td>
         <td>
           <div class="cell-main mono">${escapeHtml(s.id)}</div>
           <div class="cell-sub">${escapeHtml(s.customer)}</div>
@@ -4574,6 +5562,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     const idx = shipStageIndex(s);
     const tabs = [
       ["overview", "Tổng quan"],
+      ["docs", "Tài liệu"],
       ["booking", "Booking"],
       ["quote", "Báo giá"],
       ["customs", "Tờ khai hải quan"],
@@ -4609,6 +5598,8 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
 
   function renderShipTab(s) {
     switch (state.shipTab) {
+      case "docs":
+        return renderShipDocumentsTab(s);
       case "booking":
         return renderShipBookingTab(s);
       case "quote":
@@ -4624,6 +5615,372 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       default:
         return renderShipOverviewTab(s);
     }
+  }
+
+  // --------------------------------------------------------------------------
+  // Phase 1.16 — Shipment documents tab, checklist, links & integrity helpers
+  // --------------------------------------------------------------------------
+  function shipDocHaystack(s) {
+    const parts = [s.cargo, s.hsCode, s.note, s.mode, s.service, s.route];
+    (s.documents || []).forEach((d) => parts.push(d.name));
+    return parts.filter(Boolean).join(" ");
+  }
+
+  function resolveShipCargoProfile(s) {
+    const profiles = DATA.cargoProfiles || [];
+    const manualId = s.docProfileId && s.docProfileId !== "auto" ? s.docProfileId : null;
+    if (manualId) {
+      const manual = profiles.find((p) => p.id === manualId);
+      if (manual) return manual;
+    }
+    const lower = String(shipDocHaystack(s)).toLowerCase();
+    const match = profiles.find((p) => p.id !== "general" && (p.keywords || []).some((k) => lower.includes(String(k).toLowerCase())));
+    return match || profiles.find((p) => p.id === "general") || profiles[0] || { id: "general", label: "Chung", required: [], note: "" };
+  }
+
+  function computeShipDocChecklist(s) {
+    const profile = resolveShipCargoProfile(s);
+    const autoDetected = detectComplianceDocs(shipDocHaystack(s));
+    const stored = s.docChecklist && Array.isArray(s.docChecklist.manual) ? s.docChecklist.manual : [];
+    const manual = new Set(stored);
+    const items = (profile.required || [])
+      .map((key) => findDocType(key))
+      .filter(Boolean)
+      .map((dt) => {
+        const auto = autoDetected.has(dt.key);
+        return Object.assign({}, dt, { auto, manual: manual.has(dt.key), present: auto || manual.has(dt.key) });
+      });
+    const missing = items.filter((i) => !i.present);
+    return { profile, items, missing, autoDetected, manual };
+  }
+
+  function detectShipDocKey(doc) {
+    const keys = detectComplianceDocs((doc && (doc.name + " " + (doc.textSnippet || ""))) || "");
+    return keys.size ? Array.from(keys)[0] : "";
+  }
+
+  function renderShipDocRow(s, doc, chk) {
+    const key = detectShipDocKey(doc);
+    const dt = key ? findDocType(key) : null;
+    const inChecklist = dt && (chk.items || []).some((i) => i.key === key);
+    const badge = dt
+      ? inChecklist
+        ? `<span class="badge badge-success">Khớp checklist: ${escapeHtml(dt.label)}</span>`
+        : `<span class="badge badge-info">${escapeHtml(dt.label)}</span>`
+      : `<span class="badge badge-neutral">Chưa phân loại</span>`;
+    return `
+      <div class="uploaded-item" data-ship-doc-id="${escapeHtml(doc.id)}">
+        <span class="doc-kind doc-kind-${doc.kind}" aria-hidden="true">${(doc.ext || "file").toUpperCase()}</span>
+        <div class="uploaded-info">
+          <div class="uploaded-name">${escapeHtml(doc.name)}</div>
+          <div class="cell-sub-11">${escapeHtml(doc.sizeLabel || "—")} &bull; ${escapeHtml(doc.addedAt || "")} &bull; ${escapeHtml(doc.addedBy || "")}${(doc.version || 1) > 1 ? ` &bull; v${doc.version}${doc.replacedFrom ? " (thay cho " + escapeHtml(doc.replacedFrom) + ")" : ""}` : ""}</div>
+        </div>
+        ${badge}
+        <div class="uploaded-actions">
+          <button class="btn btn-sm btn-outline ship-doc-preview-btn" type="button" data-doc-id="${escapeHtml(doc.id)}">Xem trước</button>
+          <button class="btn btn-sm btn-outline ship-doc-replace-btn" type="button" data-doc-id="${escapeHtml(doc.id)}">Thay thế</button>
+          <button class="btn btn-sm btn-soft-danger ship-doc-remove-btn" type="button" data-doc-id="${escapeHtml(doc.id)}" aria-label="Xoá tài liệu ${escapeHtml(doc.name)}">Xoá</button>
+        </div>
+      </div>`;
+  }
+
+  function renderShipDocumentsTab(s) {
+    const docs = s.documents || [];
+    const chk = computeShipDocChecklist(s);
+    const profiles = DATA.cargoProfiles || [];
+    const selectedProfile = s.docProfileId || "auto";
+    const missingText = chk.missing.length ? ` Ưu tiên bổ sung: ${chk.missing.map((m) => escapeHtml(m.label)).join("; ")}.` : "";
+    return `
+      <div class="ship-section-title">Tài liệu của lô <span class="badge badge-neutral" id="shipDocCount">${docs.length}</span></div>
+      <div class="upload-dropzone" id="shipDocDropzone" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả tài liệu cho lô ${escapeHtml(s.id)}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <div class="upload-drop-title"><strong>Kéo thả tệp vào đây</strong> hoặc <span class="upload-link">chọn tệp từ máy</span></div>
+        <div class="cell-sub">Gắn tài liệu vào lô ${escapeHtml(s.id)} &bull; PDF, ảnh, XML, Excel, Word, CSV &bull; tối đa 10 MB/tệp</div>
+        <input type="file" id="shipDocFileInput" class="sr-only" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.xml,.csv,.txt,.xls,.xlsx,.doc,.docx" aria-label="Chọn tài liệu cho lô" />
+      </div>
+      <input type="file" id="shipDocReplaceInput" class="sr-only" accept=".pdf,.jpg,.jpeg,.png,.webp,.xml,.csv,.txt,.xls,.xlsx,.doc,.docx" aria-label="Chọn tệp thay thế" tabindex="-1" />
+      <div class="upload-note">Tệp được đọc trên trình duyệt và lưu trong RAM theo hồ sơ lô (không upload lên máy chủ, chưa có OCR thật). Xoá tài liệu có xác nhận và có thể hoàn tác; tệp không được lưu vào bản sao JSON/localStorage.</div>
+      <div class="uploaded-list" id="shipDocList">
+        ${docs.length ? docs.map((doc) => renderShipDocRow(s, doc, chk)).join("") : `<div class="upload-empty">Chưa có tài liệu cho lô này. Kéo thả hoặc chọn tệp để bắt đầu.</div>`}
+      </div>
+      <div class="ship-section-title">Checklist tài liệu theo loại lô <span class="badge ${chk.missing.length ? "badge-warning" : "badge-success"}" id="shipDocCheckBadge">${chk.missing.length ? `Thiếu ${chk.missing.length}/${chk.items.length}` : `Đủ ${chk.items.length}/${chk.items.length}`}</span></div>
+      <div class="form-row">
+        <label for="shipDocProfileSelect">Nhóm hàng để soát giấy tờ</label>
+        <select id="shipDocProfileSelect" class="form-input">
+          <option value="auto" ${selectedProfile === "auto" ? "selected" : ""}>Tự nhận diện từ hàng hoá / tài liệu${selectedProfile === "auto" ? " — " + escapeHtml(chk.profile.label) : ""}</option>
+          ${profiles.map((p) => `<option value="${escapeHtml(p.id)}" ${selectedProfile === p.id ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("")}
+        </select>
+      </div>
+      <div id="shipDocCheckResult">
+        <div class="compliance-result">
+          <div class="compliance-banner ${chk.missing.length ? "is-warning" : "is-ok"}">
+            <div class="fw-600">${chk.missing.length ? `Còn thiếu ${chk.missing.length}/${chk.items.length} giấy tờ cho nhóm “${escapeHtml(chk.profile.label)}”` : `Đã đủ ${chk.items.length} giấy tờ theo nhóm “${escapeHtml(chk.profile.label)}”`}</div>
+            <div class="fs-12">${escapeHtml(chk.profile.note || "")}</div>
+          </div>
+          <div class="calc-basis-note"><strong>Loại lô:</strong> ${escapeHtml(s.mode || "—")} • ${escapeHtml(s.service || "—")} • danh mục bắt buộc gồm ${chk.items.length} giấy tờ (mô phỏng).</div>
+          <div class="compliance-docs" id="shipDocChecklist">
+            ${chk.items.length ? chk.items.map((i) => `<label class="compliance-item ${i.present ? "is-present" : "is-missing"}"><input type="checkbox" class="ship-doc-check" data-doc-key="${escapeHtml(i.key)}" ${i.present ? "checked" : ""} ${i.auto ? "disabled" : ""} /><span class="compliance-item-label">${escapeHtml(i.label)}</span><span class="badge ${i.auto ? "badge-success" : i.manual ? "badge-info" : "badge-danger"}">${i.auto ? "Có trong tài liệu" : i.manual ? "Đã đánh dấu" : "Còn thiếu"}</span></label>`).join("") : `<div class="upload-empty">Nhóm hàng chưa có danh mục giấy tờ bắt buộc.</div>`}
+          </div>
+          <div class="upload-note">Nguồn đối chiếu: ${docs.length} tài liệu đã tải lên + mô tả hàng hoá của lô.${missingText}${s.lastDocCheckAt ? ` Đối chiếu lần cuối: ${escapeHtml(s.lastDocCheckAt)}.` : ""}</div>
+        </div>
+      </div>
+      <div class="row-actions ship-inline-add">
+        <button class="btn btn-primary" id="btnShipDocCheck" type="button">Đối chiếu tài liệu</button>
+        <button class="btn btn-outline" id="btnShipDocResetManual" type="button">Bỏ đánh dấu thủ công</button>
+      </div>
+      <div class="ship-section-title">Liên kết hồ sơ: booking ↔ phân bổ ↔ cut-off ↔ compliance ↔ tracking</div>
+      <div id="shipLinksPanel">${renderShipLinksPanel(s, chk)}</div>
+    `;
+  }
+
+  function shipTrackingQuery(s) {
+    const bk = s.booking || {};
+    if (bk.vessel) return `${bk.vessel} ${bk.voyage || ""}`.trim();
+    const allocs = (state.containerAllocations || []).filter((a) => a.shipmentId === s.id);
+    for (const a of allocs) {
+      for (const ct of a.containers || []) {
+        if (ct.vessel && ct.voyage) return `${ct.vessel} ${ct.voyage}`;
+      }
+      if (a.blNumbers && a.blNumbers.length) return a.blNumbers[0];
+    }
+    if (bk.bookingNo) return bk.bookingNo;
+    return s.id;
+  }
+
+  function renderShipLinksPanel(s, chk) {
+    const alloc = (state.containerAllocations || []).find((a) => a.shipmentId === s.id) || null;
+    const allocContainers = alloc ? alloc.containers || [] : [];
+    const bkContainers = (s.booking && s.booking.containers) || [];
+    const expected = {};
+    bkContainers.forEach((c) => {
+      const t = c.type || "?";
+      expected[t] = (expected[t] || 0) + (Number(c.qty) || 0);
+    });
+    const actual = {};
+    allocContainers.forEach((c) => {
+      const t = c.isoType || c.type || "?";
+      actual[t] = (actual[t] || 0) + 1;
+    });
+    const types = Array.from(new Set(Object.keys(expected).concat(Object.keys(actual))));
+    const mismatches = types.filter((t) => (expected[t] || 0) !== (actual[t] || 0));
+    let allocBadge;
+    if (!bkContainers.length && !allocContainers.length) allocBadge = `<span class="badge badge-neutral">Chưa có dữ liệu</span>`;
+    else if (!allocContainers.length) allocBadge = `<span class="badge badge-warning">Chưa phân bổ container</span>`;
+    else if (mismatches.length) allocBadge = `<span class="badge badge-warning">Lệch ${mismatches.length} loại container</span>`;
+    else allocBadge = `<span class="badge badge-success">Khớp booking ↔ phân bổ</span>`;
+    const allocSummary = types.length
+      ? types.map((t) => `${t}: booking ${expected[t] || 0} / phân bổ ${actual[t] || 0}`).join(" • ")
+      : "Booking chưa khai báo container dự kiến; chưa có phân bổ.";
+    const cutEntry = (DATA.cutOffDeadlines || []).find((e) => e.shipmentId === s.id) || null;
+    let cutBadge = `<span class="badge badge-neutral">Không có mốc mẫu</span>`;
+    let cutSummary = "Màn Cảnh báo cut-off chưa có mốc cho lô này; vẫn theo dõi SI/CFS trong tab Booking.";
+    if (cutEntry) {
+      const parsedNow = parseVnDateTime(DATA.cutOffDemoNow);
+      const clock = parsedNow == null ? Date.now() : parsedNow;
+      const row = computeCutOffRow(cutEntry, clock);
+      cutBadge = row.alerts.length
+        ? `<span class="badge ${row.rowStatus === "danger" ? "badge-danger" : "badge-warning"}">${row.rowStatus === "danger" ? "Có cảnh báo quá hạn" : `${row.alerts.length} cảnh báo`}</span>`
+        : `<span class="badge badge-success">Đã cập nhật trước cut-off</span>`;
+      cutSummary = `CFS ${escapeHtml(cutEntry.cfsCutoff || "—")} (${escapeHtml(row.cfsLabel)}) • SI ${escapeHtml(cutEntry.siCutoff || "—")} (${escapeHtml(row.siLabel)})`;
+    } else if (s.booking && (s.booking.siCutoff || s.booking.cfsCutoff)) {
+      cutSummary = `Theo booking: CFS ${escapeHtml(s.booking.cfsCutoff || "—")} • SI ${escapeHtml(s.booking.siCutoff || "—")}`;
+    }
+    const compBadge = chk.missing.length
+      ? `<span class="badge badge-warning">Thiếu ${chk.missing.length}/${chk.items.length} giấy tờ</span>`
+      : `<span class="badge badge-success">Đủ ${chk.items.length} giấy tờ</span>`;
+    const tq = shipTrackingQuery(s);
+    const sample = findSampleVessel(tq);
+    const trackBadge = sample ? `<span class="badge badge-success">Có dữ liệu mẫu</span>` : `<span class="badge badge-neutral">Chưa có dữ liệu mẫu</span>`;
+    const trackSummary = sample
+      ? `${escapeHtml(sample.vessel.name)} • chuyến ${escapeHtml(sample.voyage || "—")} (${escapeHtml(sample.vessel.carrier || "")})`
+      : `Truy vấn: ${escapeHtml(tq)}`;
+    return `
+      <div class="vessel-meta-grid ship-meta-grid">
+        <div><span class="vessel-meta-label">Booking container</span><span>${bkContainers.length ? bkContainers.map((c) => `${Number(c.qty) || 0}× ${escapeHtml(c.type || "?")}`).join(", ") : "—"}</span></div>
+        <div><span class="vessel-meta-label">Phân bổ container</span><span>${allocContainers.length ? `${allocContainers.length} container${alloc && alloc.bookingNo ? " • " + escapeHtml(alloc.bookingNo) : ""}` : "Chưa phân bổ"}</span></div>
+        <div><span class="vessel-meta-label">Cut-off SI / CFS</span><span>${cutEntry ? `${escapeHtml(cutEntry.siCutoff || "—")} / ${escapeHtml(cutEntry.cfsCutoff || "—")}` : escapeHtml((s.booking && (s.booking.siCutoff || s.booking.cfsCutoff)) || "—")}</span></div>
+        <div><span class="vessel-meta-label">Tàu / chuyến</span><span>${escapeHtml(tq || "—")}</span></div>
+      </div>
+      <div class="ship-summary-list">
+        <div class="ship-summary-row"><span>Booking ↔ Phân bổ</span><span>${allocBadge} <span class="cell-sub">${escapeHtml(allocSummary)}</span></span></div>
+        <div class="ship-summary-row"><span>Cut-off</span><span>${cutBadge} <span class="cell-sub">${cutSummary}</span></span></div>
+        <div class="ship-summary-row"><span>Compliance</span><span>${compBadge} <span class="cell-sub">${chk.missing.length ? "Thiếu: " + chk.missing.map((m) => escapeHtml(m.label)).join("; ") : "Đủ giấy tờ theo nhóm " + escapeHtml(chk.profile.label)}</span></span></div>
+        <div class="ship-summary-row"><span>Tracking</span><span>${trackBadge} <span class="cell-sub">${trackSummary}</span></span></div>
+      </div>
+      <div class="row-actions ship-inline-add">
+        <button class="btn btn-sm btn-outline" type="button" data-ship-link-action="booking">Mở tab Booking</button>
+        <button class="btn btn-sm btn-outline" type="button" data-ship-link-action="allocation">Mở phân bổ container</button>
+        <button class="btn btn-sm btn-outline" type="button" data-ship-link-action="cutoff">Mở cảnh báo cut-off</button>
+        <button class="btn btn-sm btn-outline" type="button" data-ship-link-action="compliance">Mở soát giấy tờ</button>
+        <button class="btn btn-sm btn-primary" type="button" data-ship-link-action="track">Tra cứu hành trình</button>
+      </div>
+      <div class="upload-note">Liên kết chỉ đọc giữa dữ liệu lô, booking, phân bổ container, cut-off mẫu, checklist compliance và tracking mẫu — không tự đồng bộ ngược sang màn Chứng từ.</div>`;
+  }
+
+  function handleShipDocsIncoming(shipmentId, files) {
+    const ship = findCoreShipment(shipmentId);
+    if (!ship) return;
+    ship.documents = ship.documents || [];
+    let added = 0;
+    let badType = 0;
+    let tooBig = 0;
+    const addedNames = [];
+    Array.from(files || []).forEach((file) => {
+      const ext = fileExt(file.name);
+      if (!ALLOWED_UPLOAD_EXT.includes(ext)) { badType++; return; }
+      if (file.size > MAX_UPLOAD_BYTES) { tooBig++; return; }
+      const kind = fileKind(ext);
+      const needsUrl = kind === "img" || ext === "pdf";
+      const doc = {
+        id: "sdoc-" + state.nextShipDocId++,
+        name: file.name,
+        ext,
+        kind,
+        sizeLabel: formatFileSize(file.size),
+        bytes: file.size,
+        addedAt: nowTimeLabel(),
+        addedBy: currentAuthUser().name,
+        version: 1,
+        textSnippet: ""
+      };
+      let url = null;
+      if (needsUrl && typeof URL !== "undefined" && URL.createObjectURL) url = URL.createObjectURL(file);
+      shipDocRuntime.set(doc.id, { file, url });
+      ship.documents.unshift(doc);
+      addedNames.push(file.name);
+      added++;
+    });
+    if (added) {
+      ship.updatedAt = coreDemoToday();
+      logCoreAction(ship.id, "Tải tài liệu lô", `${added} tệp: ${addedNames.join(", ")}`);
+      syncShipFilesToIdb(ship);
+      renderView();
+    }
+    const notes = [];
+    if (added) notes.push(`Đã thêm ${added} tài liệu vào lô <strong>${escapeHtml(ship.id)}</strong> (lưu RAM, mô phỏng)`);
+    if (badType) notes.push(`${badType} tệp bị bỏ qua: định dạng không hỗ trợ`);
+    if (tooBig) notes.push(`${tooBig} tệp bị bỏ qua: vượt quá 10 MB`);
+    if (notes.length) showToast(notes.join("; "), added ? "success" : "info");
+  }
+
+  function replaceShipDocFile(shipmentId, docId, file) {
+    const ship = findCoreShipment(shipmentId);
+    const doc = ship && (ship.documents || []).find((d) => d.id === docId);
+    if (!doc || !file) return;
+    const ext = fileExt(file.name);
+    if (!ALLOWED_UPLOAD_EXT.includes(ext)) {
+      showToast("Tệp thay thế bị bỏ qua: định dạng không hỗ trợ.", "info");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast("Tệp thay thế bị bỏ qua: vượt quá 10 MB.", "info");
+      return;
+    }
+    const oldName = doc.name;
+    const prev = shipDocRuntime.get(doc.id);
+    if (prev && prev.url && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(prev.url);
+    const kind = fileKind(ext);
+    const needsUrl = kind === "img" || ext === "pdf";
+    let url = null;
+    if (needsUrl && typeof URL !== "undefined" && URL.createObjectURL) url = URL.createObjectURL(file);
+    shipDocRuntime.set(doc.id, { file, url });
+    Object.assign(doc, {
+      name: file.name,
+      ext,
+      kind,
+      sizeLabel: formatFileSize(file.size),
+      bytes: file.size,
+      addedAt: nowTimeLabel(),
+      addedBy: currentAuthUser().name,
+      version: (doc.version || 1) + 1,
+      replacedFrom: oldName
+    });
+    ship.updatedAt = coreDemoToday();
+    logCoreAction(ship.id, "Thay thế tài liệu", `${oldName} → ${file.name}`);
+    syncShipFilesToIdb(ship);
+    renderView();
+    showToast(`Đã thay thế <strong>${escapeHtml(oldName)}</strong> bằng <strong>${escapeHtml(file.name)}</strong> trong lô <strong>${escapeHtml(ship.id)}</strong>.`, "success");
+  }
+
+  function removeShipDoc(shipmentId, docId) {
+    const ship = findCoreShipment(shipmentId);
+    if (!ship) return;
+    const docs = ship.documents || [];
+    const idx = docs.findIndex((d) => d.id === docId);
+    if (idx < 0) return;
+    const doc = docs[idx];
+    confirmAction({
+      title: "Xoá tài liệu",
+      message: `Xoá tài liệu <strong>${escapeHtml(doc.name)}</strong> khỏi lô <strong>${escapeHtml(ship.id)}</strong>? Có thể hoàn tác ngay sau khi xoá.`,
+      confirmLabel: "Xoá tài liệu",
+      danger: true,
+      onConfirm: () => {
+        docs.splice(idx, 1);
+        ship.updatedAt = coreDemoToday();
+        logCoreAction(ship.id, "Xoá tài liệu", doc.name);
+        const binId = pushRecycleBin({ type: "shipDoc", shipmentId: ship.id, index: idx, data: doc, label: `tài liệu ${doc.name}` });
+        syncShipFilesToIdb(ship);
+        renderView();
+        showUndoToast(`Đã xoá tài liệu <strong>${escapeHtml(doc.name)}</strong> khỏi lô <strong>${escapeHtml(ship.id)}</strong>.`, binId, "info");
+      }
+    });
+  }
+
+  function previewShipDoc(shipmentId, docId) {
+    const ship = findCoreShipment(shipmentId);
+    const doc = ship && (ship.documents || []).find((d) => d.id === docId);
+    if (!doc) return;
+    const rt = shipDocRuntime.get(doc.id) || {};
+    const sub = `${ship.id} • ${doc.sizeLabel || "—"} • ${doc.addedAt || ""}`;
+    let body;
+    if (doc.kind === "img" && rt.url) {
+      body = `<div class="doc-preview-box"><img src="${rt.url}" alt="Xem trước ${escapeHtml(doc.name)}" class="doc-preview-img" /></div>`;
+    } else if (doc.ext === "pdf" && rt.url) {
+      body = `<div class="doc-preview-box"><iframe src="${rt.url}" class="doc-preview-frame" title="Xem trước ${escapeHtml(doc.name)}"></iframe></div>`;
+    } else if (TEXT_PREVIEW_EXT.includes(doc.ext) && rt.file && rt.file.text) {
+      body = `<div class="letter-paper" id="docTextPreview">Đang đọc tệp...</div>`;
+    } else {
+      body = `<div class="doc-preview-meta">
+        <p><strong>Tên tệp:</strong> ${escapeHtml(doc.name)}</p>
+        <p><strong>Lô hàng:</strong> ${escapeHtml(ship.id)}</p>
+        <p><strong>Người tải / thời điểm:</strong> ${escapeHtml(doc.addedBy || "—")} • ${escapeHtml(doc.addedAt || "—")}</p>
+        <p><strong>Dung lượng:</strong> ${escapeHtml(doc.sizeLabel || "—")}${(doc.version || 1) > 1 ? ` • Phiên bản ${doc.version}` : ""}</p>
+        ${doc.replacedFrom ? `<p><strong>Thay thế cho:</strong> ${escapeHtml(doc.replacedFrom)}</p>` : ""}
+        <p class="upload-note">Tệp được lưu trong RAM cho phiên làm việc hiện tại và không được lưu vào bản sao JSON/localStorage — chưa có OCR thật.</p>
+      </div>`;
+    }
+    openModal(`Xem trước: ${doc.name}`, sub, body, `<button class="btn btn-outline" type="button" onclick="window.__closeDocPreview()">Đóng</button>`);
+    if (TEXT_PREVIEW_EXT.includes(doc.ext) && rt.file && rt.file.text) {
+      rt.file.text()
+        .then((t) => {
+          const el = document.getElementById("docTextPreview");
+          if (el) el.textContent = t.slice(0, 4000) || "(Tệp rỗng)";
+        })
+        .catch(() => {
+          const el = document.getElementById("docTextPreview");
+          if (el) el.textContent = "Không đọc được nội dung tệp.";
+        });
+    }
+  }
+
+  function openDocsCardForShip(ship, cardId, opts = {}) {
+    clearFormBaseline();
+    state.currentView = "docs";
+    if (ship && ship.opsId && (DATA.operations || []).some((o) => o.id === ship.opsId)) {
+      state.currentOpsId = ship.opsId;
+      state.allocationShipmentId = null;
+      const opsSel = $("#opsSelect");
+      if (opsSel) opsSel.value = ship.opsId;
+      updateTopbarBadge();
+    }
+    if (opts.allocation && ship) state.allocationShipmentId = ship.id;
+    $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "docs"));
+    setSidebarOpen(false);
+    renderView();
+    setTimeout(() => {
+      const el = document.getElementById(cardId);
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
   }
 
   function renderShipOverviewTab(s) {
@@ -5216,8 +6573,9 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
       <button class="btn btn-primary" type="button" id="btnSaveShipForm">${editing ? "Lưu thay đổi" : "Tạo lô hàng"}</button>
     `;
     openModal(editing ? `Sửa lô hàng: ${ship.id}` : "Thêm lô hàng mới", editing ? `Cập nhật thông tin cơ bản lô ${ship.id}` : "Hồ sơ nghiệp vụ lõi • dữ liệu mẫu, lưu RAM", body, footer);
+    setFormBaseline($("#shipmentForm"));
     const cancelBtn = $("#btnCancelShipForm");
-    if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", requestCloseModal);
     const saveBtn = $("#btnSaveShipForm");
     if (saveBtn) saveBtn.addEventListener("click", () => saveCoreShipmentForm(shipId));
     const form = $("#shipmentForm");
@@ -5264,6 +6622,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (!route) return fail("Vui lòng nhập tuyến.");
     if (!isValidDdMmYyyy(etd)) return fail("ETD phải theo định dạng dd/mm/yyyy.");
     if (!isValidDdMmYyyy(eta)) return fail("ETA phải theo định dạng dd/mm/yyyy.");
+    if (ddMmYyyyToTime(eta) < ddMmYyyyToTime(etd)) return fail("ETA không được sớm hơn ETD.");
     if (cartons < 0 || grossKg < 0 || cbm < 0) return fail("Số kiện, khối lượng, thể tích phải lớn hơn hoặc bằng 0.");
     const editing = shipId ? findCoreShipment(shipId) : null;
     let targetId;
@@ -5333,17 +6692,34 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (!requirePermission("shipment.delete", "xoá lô hàng")) return;
     const idx = (state.coreShipments || []).findIndex((s) => s.id === id);
     if (idx < 0) return;
+    const ship = state.coreShipments[idx];
+    confirmAction({
+      title: "Xoá lô hàng",
+      message: `Bạn có chắc muốn xoá lô <strong>${escapeHtml(ship.id)}</strong> — ${escapeHtml(ship.customer)} khỏi hồ sơ nghiệp vụ? Có thể hoàn tác ngay sau khi xoá.`,
+      confirmLabel: "Xoá lô",
+      cancelLabel: "Huỷ",
+      danger: true,
+      onConfirm: () => performDeleteCoreShipment(id)
+    });
+  }
+
+  function performDeleteCoreShipment(id) {
+    const idx = (state.coreShipments || []).findIndex((s) => s.id === id);
+    if (idx < 0) return;
     const [removed] = state.coreShipments.splice(idx, 1);
     const qIdx = (DATA.shipments || []).findIndex((row) => row.id === id);
-    if (qIdx >= 0) DATA.shipments.splice(qIdx, 1);
+    let queueRow = null;
+    if (qIdx >= 0) queueRow = DATA.shipments.splice(qIdx, 1)[0];
     logCoreAction(id, "Xoá lô hàng", `${removed.id} — ${removed.customer}`);
+    const binId = pushRecycleBin({ type: "shipment", index: idx, queueIndex: qIdx, queueRow, data: removed, label: `lô ${removed.id}` });
     if (state.selectedShipId === id) {
       state.selectedShipId = state.coreShipments[0] ? state.coreShipments[0].id : null;
       state.shipTab = "overview";
     }
     renderView();
     updateShipmentCount();
-    showToast(`Đã xoá lô <strong>${escapeHtml(removed.id)}</strong> khỏi hồ sơ nghiệp vụ (lưu RAM, mô phỏng).`, "info");
+    updateTopbarBadge();
+    showUndoToast(`Đã xoá lô <strong>${escapeHtml(removed.id)}</strong> khỏi hồ sơ nghiệp vụ (lưu RAM, mô phỏng).`, binId, "info");
   }
 
   function tryAdvanceCoreShipment(ship) {
@@ -5380,6 +6756,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (searchInput) {
       searchInput.addEventListener("input", (e) => {
         state.shipSearch = e.target.value;
+        state.shipPage = 1;
         renderView();
         const inp = $("#shipSearchInput");
         if (inp) {
@@ -5392,6 +6769,7 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (stageFilter) {
       stageFilter.addEventListener("change", (e) => {
         state.shipStageFilter = e.target.value;
+        state.shipPage = 1;
         renderView();
       });
     }
@@ -5399,6 +6777,63 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
     if (addShipBtn) addShipBtn.addEventListener("click", () => openShipmentForm(null));
     const exportShipBtn = $("#btnExportShipments");
     if (exportShipBtn) exportShipBtn.addEventListener("click", exportCoreShipmentsCsv);
+    const exportShipExcelBtn = $("#btnExportShipmentsExcel");
+    if (exportShipExcelBtn) exportShipExcelBtn.addEventListener("click", exportCoreShipmentsExcel);
+    const printShipReportBtn = $("#btnPrintShipReport");
+    if (printShipReportBtn) printShipReportBtn.addEventListener("click", openShipReportPrint);
+    $$("[data-ship-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.shipSort;
+        if (!SHIP_SORT_DEFS[key]) return;
+        if (state.shipSortKey === key) {
+          if (state.shipSortDir === "asc") state.shipSortDir = "desc";
+          else { state.shipSortKey = "default"; state.shipSortDir = "asc"; }
+        } else {
+          state.shipSortKey = key;
+          state.shipSortDir = "asc";
+        }
+        state.shipPage = 1;
+        renderView();
+        const again = document.querySelector(`[data-ship-sort="${key}"]`);
+        if (again && again.focus) again.focus();
+      });
+    });
+    const shipPageSizeSel = $("#shipPageSize");
+    if (shipPageSizeSel) shipPageSizeSel.addEventListener("change", () => {
+      state.shipPageSize = Number(shipPageSizeSel.value) || 10;
+      state.shipPage = 1;
+      renderView();
+    });
+    const shipPrevPage = $("#shipPrevPage");
+    if (shipPrevPage) shipPrevPage.addEventListener("click", () => { if (state.shipPage > 1) { state.shipPage -= 1; renderView(); } });
+    const shipNextPage = $("#shipNextPage");
+    if (shipNextPage) shipNextPage.addEventListener("click", () => { state.shipPage += 1; renderView(); });
+    const shipSelectAll = $("#shipSelectAll");
+    if (shipSelectAll) {
+      if (!(state.shipSelected instanceof Set)) state.shipSelected = new Set();
+      const pageRows = getFilteredSortedShipments().slice((state.shipPage - 1) * state.shipPageSize, state.shipPage * state.shipPageSize);
+      if (pageRows.some((s) => state.shipSelected.has(s.id)) && !pageRows.every((s) => state.shipSelected.has(s.id))) shipSelectAll.indeterminate = true;
+      shipSelectAll.addEventListener("change", () => {
+        if (shipSelectAll.checked) pageRows.forEach((s) => state.shipSelected.add(s.id));
+        else pageRows.forEach((s) => state.shipSelected.delete(s.id));
+        renderView();
+      });
+    }
+    $$(".ship-select").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const id = cb.dataset.shipId;
+        if (!id) return;
+        if (!(state.shipSelected instanceof Set)) state.shipSelected = new Set();
+        if (cb.checked) state.shipSelected.add(id); else state.shipSelected.delete(id);
+        renderView();
+      });
+    });
+    const bulkExportShipsBtn = $("#btnBulkExportShips");
+    if (bulkExportShipsBtn) bulkExportShipsBtn.addEventListener("click", exportSelectedShipmentsExcel);
+    const bulkDeleteShipsBtn = $("#btnBulkDeleteShips");
+    if (bulkDeleteShipsBtn) bulkDeleteShipsBtn.addEventListener("click", bulkDeleteSelectedShipments);
+    const bulkClearShipsBtn = $("#btnBulkClearShips");
+    if (bulkClearShipsBtn) bulkClearShipsBtn.addEventListener("click", () => { state.shipSelected = new Set(); renderView(); });
     const printQuoteBtn = $("#btnPrintQuote");
     if (printQuoteBtn) printQuoteBtn.addEventListener("click", () => openPrintDoc(state.selectedShipId, "quote"));
     const printInvoiceBtn = $("#btnPrintInvoice");
@@ -5427,34 +6862,52 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         if (!requirePermission("quote.edit", "điền báo giá từ rate card")) return;
         const built = buildRateCardQuote(ship);
         if (built.error) { showToast(escapeHtml(built.error), "info"); return; }
-        ship.quote = ship.quote || {};
-        ship.quote.items = built.items;
-        ship.quote.note = `Sinh từ rate card ${built.tpl.effective} — ${built.tpl.note}`;
-        ship.updatedAt = coreDemoToday();
-        logCoreAction(ship.id, "Điền báo giá từ rate card", `${built.tpl.mode} • ${built.tpl.effective} • ${built.items.length} dòng • ${fmtVnd(built.total)}`);
-        renderView();
-        showToast(`Đã điền ${built.items.length} dòng phí từ rate card <strong>${escapeHtml(built.tpl.mode)}</strong> — tổng ${fmtVnd(built.total)}.`, "success");
+        const currentCount = ((ship.quote && ship.quote.items) || []).length;
+        confirmAction({
+          title: "Điền từ rate card",
+          message: `Thay ${currentCount} dòng phí hiện tại bằng ${built.items.length} dòng phí mẫu của rate card <strong>${escapeHtml(built.tpl.effective)}</strong> (tổng ${fmtVnd(built.total)})? Bạn có chắc muốn tiếp tục?`,
+          confirmLabel: "Điền từ rate card",
+          onConfirm: () => {
+            const fresh = buildRateCardQuote(ship);
+            if (fresh.error) { showToast(escapeHtml(fresh.error), "info"); return; }
+            ship.quote = ship.quote || {};
+            ship.quote.items = fresh.items;
+            ship.quote.note = `Sinh từ rate card ${fresh.tpl.effective} — ${fresh.tpl.note}`;
+            ship.updatedAt = coreDemoToday();
+            logCoreAction(ship.id, "Điền báo giá từ rate card", `${fresh.tpl.mode} • ${fresh.tpl.effective} • ${fresh.items.length} dòng • ${fmtVnd(fresh.total)}`);
+            clearFormBaseline();
+            renderView();
+            showToast(`Đã điền ${fresh.items.length} dòng phí từ rate card <strong>${escapeHtml(fresh.tpl.mode)}</strong> — tổng ${fmtVnd(fresh.total)}.`, "success");
+          }
+        });
       });
     }
     const exportHistBtn = $("#btnExportShipHistory");
     if (exportHistBtn) exportHistBtn.addEventListener("click", () => exportShipHistoryCsv(state.selectedShipId));
     $$(".ship-open-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.selectedShipId = btn.dataset.shipId;
-        state.shipTab = "overview";
-        renderView();
-        const detail = $("#shipDetailCard");
-        if (detail && detail.scrollIntoView) detail.scrollIntoView({ behavior: "smooth", block: "start" });
+        guardUnsavedChanges(() => {
+          state.selectedShipId = btn.dataset.shipId;
+          state.shipTab = "overview";
+          historyIntent = "push";
+          renderView();
+          const detail = $("#shipDetailCard");
+          if (detail && detail.scrollIntoView) detail.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
       });
     });
     $$(".ship-edit-btn").forEach((btn) => btn.addEventListener("click", () => openShipmentForm(btn.dataset.shipId)));
     $$(".ship-delete-btn").forEach((btn) => btn.addEventListener("click", () => deleteCoreShipment(btn.dataset.shipId)));
     const editDetail = $("#btnShipEditDetail");
-    if (editDetail) editDetail.addEventListener("click", () => openShipmentForm(state.selectedShipId));
+    if (editDetail) editDetail.addEventListener("click", () => guardUnsavedChanges(() => openShipmentForm(state.selectedShipId)));
     $$(".ship-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.shipTab = btn.dataset.shipTab;
-        renderView();
+        const nextTab = btn.dataset.shipTab;
+        guardUnsavedChanges(() => {
+          state.shipTab = nextTab;
+          historyIntent = "push";
+          renderView();
+        });
       });
     });
     const moveNext = $("#btnShipMoveNext");
@@ -5487,26 +6940,46 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         const ship = getSelectedCoreShipment();
         if (!ship) return;
         if (!requirePermission("booking.edit", "sửa booking")) return;
+        const reject = (msg) => { showToast(msg, "info"); return; };
+        const next = {
+          status: $("#bkStatus").value,
+          carrier: $("#bkCarrier").value.trim(),
+          bookingNo: $("#bkNo").value.trim(),
+          vessel: $("#bkVessel").value.trim(),
+          voyage: $("#bkVoyage").value.trim(),
+          etd: $("#bkEtd").value.trim(),
+          eta: $("#bkEta").value.trim(),
+          siCutoff: $("#bkSiCutoff").value.trim(),
+          cfsCutoff: $("#bkCfsCutoff").value.trim(),
+          note: $("#bkNote").value.trim(),
+          containers: $$("#shipTabBody .bk-container-row")
+            .map((row) => ({
+              type: (row.querySelector('[data-bk-field="type"]') || {}).value ? row.querySelector('[data-bk-field="type"]').value.trim() : "",
+              qty: Number((row.querySelector('[data-bk-field="qty"]') || {}).value) || 0
+            }))
+            .filter((c) => c.type || c.qty > 0)
+        };
+        if (next.containers.some((c) => !c.type || !(c.qty > 0) || Math.floor(c.qty) !== c.qty)) {
+          return reject("Container dự kiến cần đủ loại và số lượng nguyên dương.");
+        }
+        if (next.etd && !isValidDdMmYyyy(next.etd)) return reject("ETD booking phải theo định dạng dd/mm/yyyy.");
+        if (next.eta && !isValidDdMmYyyy(next.eta)) return reject("ETA booking phải theo định dạng dd/mm/yyyy.");
+        if (next.etd && next.eta && ddMmYyyyToTime(next.eta) < ddMmYyyyToTime(next.etd)) return reject("ETA booking không được sớm hơn ETD booking.");
+        if (next.siCutoff && parseVnDateTime(next.siCutoff) == null) return reject("SI cut-off phải theo định dạng dd/mm/yyyy hh:mm.");
+        if (next.cfsCutoff && parseVnDateTime(next.cfsCutoff) == null) return reject("CFS cut-off phải theo định dạng dd/mm/yyyy hh:mm.");
+        if (next.siCutoff && next.cfsCutoff && parseVnDateTime(next.cfsCutoff) > parseVnDateTime(next.siCutoff)) {
+          return reject("CFS cut-off phải trước hoặc bằng SI cut-off.");
+        }
+        if (next.bookingNo) {
+          const dup = findDuplicateShipDocNo(ship, "booking", next.bookingNo);
+          if (dup) return reject(`Số booking <strong>${escapeHtml(next.bookingNo)}</strong> đã dùng ở lô <strong>${escapeHtml(dup.id)}</strong> — không được trùng số chứng từ.`);
+        }
         const bk = ship.booking || (ship.booking = {});
-        bk.status = $("#bkStatus").value;
-        bk.carrier = $("#bkCarrier").value.trim();
-        bk.bookingNo = $("#bkNo").value.trim();
-        bk.vessel = $("#bkVessel").value.trim();
-        bk.voyage = $("#bkVoyage").value.trim();
-        bk.etd = $("#bkEtd").value.trim();
-        bk.eta = $("#bkEta").value.trim();
-        bk.siCutoff = $("#bkSiCutoff").value.trim();
-        bk.cfsCutoff = $("#bkCfsCutoff").value.trim();
-        bk.note = $("#bkNote").value.trim();
-        bk.containers = $$("#shipTabBody .bk-container-row")
-          .map((row) => ({
-            type: (row.querySelector('[data-bk-field="type"]') || {}).value ? row.querySelector('[data-bk-field="type"]').value.trim() : "",
-            qty: Number((row.querySelector('[data-bk-field="qty"]') || {}).value) || 0
-          }))
-          .filter((c) => c.type && c.qty > 0);
+        Object.assign(bk, next);
         if (!bk.bookingNo) bk.bookingNo = autoCoreDocNumber("booking");
         ship.updatedAt = coreDemoToday();
         logCoreAction(ship.id, "Lưu booking", `${bk.bookingNo || "—"} • ${coreLabel(SHIP_BOOKING_STATUS, bk.status)}${bk.carrier ? " • " + bk.carrier : ""}`);
+        clearFormBaseline();
         renderView();
         showToast(`Đã lưu booking cho lô <strong>${escapeHtml(ship.id)}</strong> (lưu RAM).`, "success");
       });
@@ -5554,23 +7027,34 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         const ship = getSelectedCoreShipment();
         if (!ship) return;
         if (!requirePermission("quote.edit", "sửa báo giá")) return;
+        const reject = (msg) => { showToast(msg, "info"); return; };
+        const next = {
+          quoteNo: $("#qtNo").value.trim(),
+          status: $("#qtStatus").value,
+          validUntil: $("#qtValidUntil").value.trim(),
+          note: $("#qtNote").value.trim(),
+          items: $$("#shipTabBody .quote-item-row")
+            .map((row) => {
+              const f = (name) => {
+                const el = row.querySelector(`[data-qi-field="${name}"]`);
+                return el ? el.value : "";
+              };
+              return { desc: f("desc").trim(), qty: Number(f("qty")) || 0, unit: f("unit").trim(), unitPrice: Number(f("unitPrice")) || 0 };
+            })
+            .filter((it) => it.desc || it.unitPrice || it.qty)
+        };
+        if (next.validUntil && !isValidDdMmYyyy(next.validUntil)) return reject("Hiệu lực báo giá phải theo định dạng dd/mm/yyyy.");
+        if (next.items.some((it) => it.qty < 0 || it.unitPrice < 0)) return reject("Số lượng và đơn giá trong báo giá phải lớn hơn hoặc bằng 0.");
+        if (next.quoteNo) {
+          const dup = findDuplicateShipDocNo(ship, "quote", next.quoteNo);
+          if (dup) return reject(`Số báo giá <strong>${escapeHtml(next.quoteNo)}</strong> đã dùng ở lô <strong>${escapeHtml(dup.id)}</strong> — không được trùng số chứng từ.`);
+        }
         const q = ship.quote || (ship.quote = {});
-        q.quoteNo = $("#qtNo").value.trim();
-        q.status = $("#qtStatus").value;
-        q.validUntil = $("#qtValidUntil").value.trim();
-        q.note = $("#qtNote").value.trim();
-        q.items = $$("#shipTabBody .quote-item-row")
-          .map((row) => {
-            const f = (name) => {
-              const el = row.querySelector(`[data-qi-field="${name}"]`);
-              return el ? el.value : "";
-            };
-            return { desc: f("desc").trim(), qty: Number(f("qty")) || 0, unit: f("unit").trim(), unitPrice: Number(f("unitPrice")) || 0 };
-          })
-          .filter((it) => it.desc || it.unitPrice || it.qty);
+        Object.assign(q, next);
         if (!q.quoteNo) q.quoteNo = autoCoreDocNumber("quote");
         ship.updatedAt = coreDemoToday();
         logCoreAction(ship.id, "Lưu báo giá", `${q.quoteNo || "—"} • ${fmtVnd(quoteTotal(q))}`);
+        clearFormBaseline();
         renderView();
         showToast(`Đã lưu báo giá ${escapeHtml(q.quoteNo || "")} — tổng ${fmtVnd(quoteTotal(q))}.`, "success");
       });
@@ -5580,8 +7064,26 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         const ship = getSelectedCoreShipment();
         if (!ship || !ship.quote) return;
         if (!requirePermission("quote.edit", "sửa báo giá")) return;
-        ship.quote.items = (ship.quote.items || []).filter((_, i) => i !== Number(btn.dataset.quoteIndex));
-        renderView();
+        const idx = Number(btn.dataset.quoteIndex);
+        const item = (ship.quote.items || [])[idx];
+        if (!item) return;
+        confirmAction({
+          title: "Xoá dòng phí báo giá",
+          message: `Xoá dòng phí <strong>${escapeHtml(item.desc || "(chưa đặt tên)")}</strong> (${fmtVnd((Number(item.qty) || 0) * (Number(item.unitPrice) || 0))}) khỏi báo giá? Có thể hoàn tác ngay.`,
+          confirmLabel: "Xoá dòng phí",
+          danger: true,
+          onConfirm: () => {
+            const list = (ship.quote && ship.quote.items) || [];
+            const at = list.indexOf(item);
+            if (at < 0) return;
+            const [removed] = list.splice(at, 1);
+            logCoreAction(ship.id, "Xoá dòng phí báo giá", `${removed.desc || "(chưa đặt tên)"} • ${fmtVnd((Number(removed.qty) || 0) * (Number(removed.unitPrice) || 0))}`);
+            const binId = pushRecycleBin({ type: "quoteItem", shipmentId: ship.id, index: at, data: removed, label: `dòng phí ${removed.desc || ""}` });
+            clearFormBaseline();
+            renderView();
+            showUndoToast(`Đã xoá dòng phí <strong>${escapeHtml(removed.desc || "(chưa đặt tên)")}</strong> khỏi báo giá.`, binId, "info");
+          }
+        });
       });
     });
 
@@ -5592,17 +7094,31 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         const ship = getSelectedCoreShipment();
         if (!ship) return;
         if (!requirePermission("customs.edit", "sửa tờ khai hải quan")) return;
+        const reject = (msg) => { showToast(msg, "info"); return; };
+        const next = {
+          declarationNo: $("#csDeclNo").value.trim(),
+          type: $("#csType").value,
+          office: $("#csOffice").value.trim(),
+          status: $("#csStatus").value,
+          submittedAt: $("#csSubmittedAt").value.trim(),
+          clearedAt: $("#csClearedAt").value.trim(),
+          note: $("#csNote").value.trim()
+        };
+        if (next.submittedAt && !isValidDdMmYyyy(next.submittedAt)) return reject("Ngày nộp tờ khai phải theo định dạng dd/mm/yyyy.");
+        if (next.clearedAt && !isValidDdMmYyyy(next.clearedAt)) return reject("Ngày thông quan phải theo định dạng dd/mm/yyyy.");
+        if (next.submittedAt && next.clearedAt && ddMmYyyyToTime(next.clearedAt) < ddMmYyyyToTime(next.submittedAt)) {
+          return reject("Ngày thông quan không được sớm hơn ngày nộp tờ khai.");
+        }
+        if (next.declarationNo) {
+          const dup = findDuplicateShipDocNo(ship, "customs", next.declarationNo);
+          if (dup) return reject(`Số tờ khai <strong>${escapeHtml(next.declarationNo)}</strong> đã dùng ở lô <strong>${escapeHtml(dup.id)}</strong> — không được trùng số chứng từ.`);
+        }
         const c = ship.customs || (ship.customs = {});
-        c.declarationNo = $("#csDeclNo").value.trim();
-        c.type = $("#csType").value;
-        c.office = $("#csOffice").value.trim();
-        c.status = $("#csStatus").value;
-        c.submittedAt = $("#csSubmittedAt").value.trim();
-        c.clearedAt = $("#csClearedAt").value.trim();
-        c.note = $("#csNote").value.trim();
+        Object.assign(c, next);
         if (!c.declarationNo) c.declarationNo = autoCoreDocNumber("customs");
         ship.updatedAt = coreDemoToday();
         logCoreAction(ship.id, "Lưu tờ khai hải quan", `${c.declarationNo || "—"} • ${coreLabel(SHIP_CUSTOMS_STATUS, c.status)}`);
+        clearFormBaseline();
         renderView();
         showToast(`Đã lưu tờ khai hải quan cho lô <strong>${escapeHtml(ship.id)}</strong> (lưu RAM).`, "success");
       });
@@ -5616,15 +7132,31 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         if (!ship) return;
         if (!requirePermission("invoice.edit", "sửa hóa đơn")) return;
         const inv = ship.invoice || (ship.invoice = {});
-        inv.invoiceNo = $("#ivNo").value.trim();
-        inv.issuedAt = $("#ivIssuedAt").value.trim();
-        inv.dueDate = $("#ivDueDate").value.trim();
-        inv.amount = Math.max(0, Number($("#ivAmount").value) || 0);
-        inv.paidAmount = (inv.payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        inv.note = $("#ivNote").value.trim();
+        const reject = (msg) => { showToast(msg, "info"); return; };
+        const next = {
+          invoiceNo: $("#ivNo").value.trim(),
+          issuedAt: $("#ivIssuedAt").value.trim(),
+          dueDate: $("#ivDueDate").value.trim(),
+          amount: Math.max(0, Number($("#ivAmount").value) || 0),
+          note: $("#ivNote").value.trim()
+        };
+        const paidSum = (inv.payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+        if (next.issuedAt && !isValidDdMmYyyy(next.issuedAt)) return reject("Ngày phát hành hóa đơn phải theo định dạng dd/mm/yyyy.");
+        if (next.dueDate && !isValidDdMmYyyy(next.dueDate)) return reject("Hạn thanh toán phải theo định dạng dd/mm/yyyy.");
+        if (next.issuedAt && next.dueDate && ddMmYyyyToTime(next.dueDate) < ddMmYyyyToTime(next.issuedAt)) {
+          return reject("Hạn thanh toán không được sớm hơn ngày phát hành hóa đơn.");
+        }
+        if (next.amount < paidSum) return reject(`Giá trị hóa đơn (${fmtVnd(next.amount)}) không được nhỏ hơn số đã thu (${fmtVnd(paidSum)}).`);
+        if (next.invoiceNo) {
+          const dup = findDuplicateShipDocNo(ship, "invoice", next.invoiceNo);
+          if (dup) return reject(`Số hóa đơn <strong>${escapeHtml(next.invoiceNo)}</strong> đã dùng ở lô <strong>${escapeHtml(dup.id)}</strong> — không được trùng số chứng từ.`);
+        }
+        Object.assign(inv, next);
+        inv.paidAmount = paidSum;
         if (!inv.invoiceNo && inv.amount > 0) inv.invoiceNo = autoCoreDocNumber("invoice");
         ship.updatedAt = coreDemoToday();
         logCoreAction(ship.id, "Lưu hóa đơn", `${inv.invoiceNo || "—"} • ${fmtVnd(inv.amount)}`);
+        clearFormBaseline();
         renderView();
         showToast(`Đã lưu hóa đơn cho lô <strong>${escapeHtml(ship.id)}</strong> (lưu RAM).`, "success");
       });
@@ -5641,6 +7173,16 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         return;
       }
       const date = ($("#payDate") && $("#payDate").value.trim()) || coreDemoToday();
+      if (!isValidDdMmYyyy(date)) {
+        showToast("Ngày thanh toán phải theo định dạng dd/mm/yyyy.", "info");
+        return;
+      }
+      const paidNow = (inv.payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const remaining = Math.max(0, (Number(inv.amount) || 0) - paidNow);
+      if (amount > remaining + 1e-6) {
+        showToast(`Số tiền thanh toán (${fmtVnd(amount)}) vượt quá số còn phải thu (${fmtVnd(remaining)}).`, "info");
+        return;
+      }
       const method = ($("#payMethod") && $("#payMethod").value) || "Chuyển khoản";
       const ref = ($("#payRef") && $("#payRef").value.trim()) || (amountOverride != null ? "Thanh toán đủ" : "");
       inv.payments.push({ id: "pay-new-" + state.nextPaymentId++, date, amount, method, ref });
@@ -5670,10 +7212,24 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         if (!requirePermission("payment.add", "xoá thanh toán")) return;
         const payIndex = Number(btn.dataset.payIndex);
         const removedPay = (ship.invoice.payments || [])[payIndex];
-        ship.invoice.payments = (ship.invoice.payments || []).filter((_, i) => i !== payIndex);
-        ship.invoice.paidAmount = ship.invoice.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        if (removedPay) logCoreAction(ship.id, "Xoá thanh toán", fmtVnd(removedPay.amount));
-        renderView();
+        if (!removedPay) return;
+        confirmAction({
+          title: "Xoá giao dịch thanh toán",
+          message: `Xoá giao dịch <strong>${fmtVnd(removedPay.amount)}</strong> ngày ${escapeHtml(removedPay.date || "—")} khỏi hóa đơn lô <strong>${escapeHtml(ship.id)}</strong>? Có thể hoàn tác ngay.`,
+          confirmLabel: "Xoá thanh toán",
+          danger: true,
+          onConfirm: () => {
+            const list = (ship.invoice && ship.invoice.payments) || [];
+            const at = list.indexOf(removedPay);
+            if (at < 0) return;
+            const [removed] = list.splice(at, 1);
+            ship.invoice.paidAmount = list.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+            logCoreAction(ship.id, "Xoá thanh toán", fmtVnd(removed.amount));
+            const binId = pushRecycleBin({ type: "payment", shipmentId: ship.id, index: at, data: removed, label: `thanh toán ${fmtVnd(removed.amount)}` });
+            renderView();
+            showUndoToast(`Đã xoá thanh toán <strong>${fmtVnd(removed.amount)}</strong> khỏi hóa đơn lô <strong>${escapeHtml(ship.id)}</strong>.`, binId, "info");
+          }
+        });
       });
     });
 
@@ -5698,9 +7254,23 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         if (!ship) return;
         if (!requirePermission("task.manage", "xoá công việc")) return;
         const removedTask = (ship.tasks || []).find((t) => t.id === btn.dataset.taskId);
-        ship.tasks = (ship.tasks || []).filter((t) => t.id !== btn.dataset.taskId);
-        if (removedTask) logCoreAction(ship.id, "Xoá công việc", removedTask.title);
-        renderView();
+        if (!removedTask) return;
+        confirmAction({
+          title: "Xoá công việc",
+          message: `Xoá công việc <strong>${escapeHtml(removedTask.title)}</strong> khỏi lô <strong>${escapeHtml(ship.id)}</strong>? Có thể hoàn tác ngay.`,
+          confirmLabel: "Xoá công việc",
+          danger: true,
+          onConfirm: () => {
+            const list = ship.tasks || [];
+            const at = list.indexOf(removedTask);
+            if (at < 0) return;
+            const [removed] = list.splice(at, 1);
+            logCoreAction(ship.id, "Xoá công việc", removed.title);
+            const binId = pushRecycleBin({ type: "task", shipmentId: ship.id, index: at, data: removed, label: `công việc ${removed.title}` });
+            renderView();
+            showUndoToast(`Đã xoá công việc <strong>${escapeHtml(removed.title)}</strong> khỏi lô <strong>${escapeHtml(ship.id)}</strong>.`, binId, "info");
+          }
+        });
       });
     });
     const addTaskBtn = $("#btnAddTask");
@@ -5847,6 +7417,189 @@ ${o.risks.map((r, i) => `(${i + 1}) [${r.category}] ${r.title}\n    → Tác đ�
         if (btn) btn.click();
       });
     });
+
+    // Phase 1.16 — Documents tab: upload / replace / remove / checklist / links
+    const shipDocDropzone = $("#shipDocDropzone");
+    const shipDocInput = $("#shipDocFileInput");
+    if (shipDocDropzone && shipDocInput) {
+      const openPicker = () => shipDocInput.click();
+      shipDocDropzone.addEventListener("click", openPicker);
+      shipDocDropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openPicker();
+        }
+      });
+      shipDocInput.addEventListener("click", (e) => e.stopPropagation());
+      shipDocInput.addEventListener("change", () => {
+        const ship = getSelectedCoreShipment();
+        const files = Array.from(shipDocInput.files || []);
+        shipDocInput.value = "";
+        if (ship && files.length) handleShipDocsIncoming(ship.id, files);
+      });
+      ["dragenter", "dragover"].forEach((ev) => {
+        shipDocDropzone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          shipDocDropzone.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "dragend"].forEach((ev) => {
+        shipDocDropzone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          shipDocDropzone.classList.remove("is-dragover");
+        });
+      });
+      shipDocDropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        shipDocDropzone.classList.remove("is-dragover");
+        const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        if (!files.length) {
+          showToast("Không tìm thấy tệp trong thao tác kéo thả.", "info");
+          return;
+        }
+        handleShipDocsIncoming(ship.id, files);
+      });
+    }
+    const shipDocReplaceInput = $("#shipDocReplaceInput");
+    if (shipDocReplaceInput) {
+      shipDocReplaceInput.addEventListener("click", (e) => e.stopPropagation());
+      shipDocReplaceInput.addEventListener("change", () => {
+        const ship = getSelectedCoreShipment();
+        const file = shipDocReplaceInput.files && shipDocReplaceInput.files[0];
+        const targetId = state.pendingReplaceShipDocId;
+        state.pendingReplaceShipDocId = null;
+        shipDocReplaceInput.value = "";
+        if (ship && file && targetId) replaceShipDocFile(ship.id, targetId, file);
+      });
+    }
+    $$(".ship-doc-preview-btn").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (ship) previewShipDoc(ship.id, btn.dataset.docId);
+      })
+    );
+    $$(".ship-doc-replace-btn").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.pendingReplaceShipDocId = btn.dataset.docId;
+        const input = $("#shipDocReplaceInput");
+        if (input) {
+          input.value = "";
+          input.click();
+        }
+      })
+    );
+    $$(".ship-doc-remove-btn").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (ship) removeShipDoc(ship.id, btn.dataset.docId);
+      })
+    );
+    const shipDocChecklistEl = $("#shipDocChecklist");
+    if (shipDocChecklistEl) {
+      shipDocChecklistEl.addEventListener("change", (e) => {
+        const cb = e.target && e.target.closest ? e.target.closest(".ship-doc-check") : null;
+        if (!cb || cb.disabled) return;
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        const key = cb.dataset.docKey;
+        if (!key) return;
+        ship.docChecklist = ship.docChecklist || {};
+        const manual = Array.isArray(ship.docChecklist.manual) ? ship.docChecklist.manual.slice() : [];
+        ship.docChecklist.manual = cb.checked ? Array.from(new Set(manual.concat(key))) : manual.filter((k) => k !== key);
+        clearFormBaseline();
+        renderView();
+      });
+    }
+    const shipDocProfileSelect = $("#shipDocProfileSelect");
+    if (shipDocProfileSelect) {
+      shipDocProfileSelect.addEventListener("change", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        ship.docProfileId = shipDocProfileSelect.value;
+        clearFormBaseline();
+        renderView();
+      });
+    }
+    const shipDocCheckBtn = $("#btnShipDocCheck");
+    if (shipDocCheckBtn) {
+      shipDocCheckBtn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        const chk = computeShipDocChecklist(ship);
+        ship.lastDocCheckAt = coreNowStamp();
+        logCoreAction(
+          ship.id,
+          "Đối chiếu tài liệu lô",
+          chk.missing.length
+            ? `Thiếu ${chk.missing.length}/${chk.items.length}: ${chk.missing.map((m) => m.label).join("; ")}`
+            : `Đủ ${chk.items.length} giấy tờ theo nhóm “${chk.profile.label}”`
+        );
+        clearFormBaseline();
+        renderView();
+        showToast(
+          chk.missing.length
+            ? `Đối chiếu lô <strong>${escapeHtml(ship.id)}</strong>: còn thiếu ${chk.missing.length}/${chk.items.length} giấy tờ — ${escapeHtml(chk.missing.map((m) => m.label).join("; "))}.`
+            : `Đối chiếu lô <strong>${escapeHtml(ship.id)}</strong>: đã đủ ${chk.items.length} giấy tờ theo nhóm “${escapeHtml(chk.profile.label)}”.`,
+          chk.missing.length ? "info" : "success"
+        );
+      });
+    }
+    const shipDocResetBtn = $("#btnShipDocResetManual");
+    if (shipDocResetBtn) {
+      shipDocResetBtn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        ship.docChecklist = { manual: [] };
+        clearFormBaseline();
+        renderView();
+        showToast("Đã bỏ toàn bộ đánh dấu thủ công của checklist tài liệu lô này.", "info");
+      });
+    }
+    $$("[data-ship-link-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ship = getSelectedCoreShipment();
+        if (!ship) return;
+        const action = btn.dataset.shipLinkAction;
+        if (action === "booking") {
+          guardUnsavedChanges(() => {
+            state.shipTab = "booking";
+            renderView();
+          });
+          return;
+        }
+        if (action === "track") {
+          const query = shipTrackingQuery(ship);
+          clearFormBaseline();
+          state.currentView = "docs";
+          if (ship.opsId && (DATA.operations || []).some((o) => o.id === ship.opsId)) {
+            state.currentOpsId = ship.opsId;
+            state.allocationShipmentId = null;
+            const opsSel = $("#opsSelect");
+            if (opsSel) opsSel.value = ship.opsId;
+            updateTopbarBadge();
+          }
+          $$("#sidebarNav .nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "docs"));
+          setSidebarOpen(false);
+          searchVesselTracking(query).then(() => {
+            setTimeout(() => {
+              const card = document.getElementById("vesselTrackCard");
+              if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 80);
+          });
+          return;
+        }
+        if (action === "allocation") openDocsCardForShip(ship, "allocCard", { allocation: true });
+        else if (action === "cutoff") openDocsCardForShip(ship, "cutOffCard");
+        else if (action === "compliance") openDocsCardForShip(ship, "complianceCard");
+      });
+    });
+
+    // Phase 1.16 — capture baseline for dirty-guard on the current tab
+    setFormBaseline($("#shipTabBody"));
   }
 
   // ==========================================================================
@@ -6355,12 +8108,44 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     return true;
   }
 
+  // Phase 1.18 — contact table sort/pagination helpers
+  const CONTACT_SORT_DEFS = {
+    name: { label: "Đối tác / Người liên hệ", get: (c) => String(c.name || "") },
+    group: { label: "Nhóm", get: (c) => String((CONTACT_GROUP_META[c.group] || {}).label || c.group || "") },
+    contact: { label: "Liên hệ", get: (c) => String(c.contactName || c.phone || c.email || "") },
+    address: { label: "Khu vực / Địa chỉ", get: (c) => String(c.address || "") },
+    notes: { label: "Ghi chú", get: (c) => String(c.notes || "") }
+  };
+
+  function getFilteredSortedContacts() {
+    const q = String(state.contactSearch || "").trim().toLowerCase();
+    const filtered = (state.contacts || []).filter((c) => {
+      if (!contactMatchesGroup(c, state.contactFilter)) return false;
+      if (!q) return true;
+      const meta = CONTACT_GROUP_META[c.group] || {};
+      const hay = [c.name, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, meta.label, (c.tags || []).join(" "), c.notes]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+    const def = CONTACT_SORT_DEFS[state.contactSortKey] || CONTACT_SORT_DEFS.name;
+    const dir = state.contactSortDir === "desc" ? -1 : 1;
+    return filtered.slice().sort((a, b) => {
+      const cmp = compareSortValues(def.get(a), def.get(b));
+      if (cmp !== 0) return dir * cmp;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+
   function renderContactRow(c) {
     const meta = CONTACT_GROUP_META[c.group] || { label: c.group || "Khác", cls: "badge-neutral" };
     const tags = (c.tags || []).map((t) => `<span class="contact-tag">${escapeHtml(t)}</span>`).join("");
     const telDigits = String(c.phone || "").replace(/[^\d+]/g, "");
     return `
       <tr>
+        <td class="row-select-cell">
+          <input type="checkbox" class="contact-select" data-contact-id="${escapeHtml(c.id)}" aria-label="Chọn liên hệ ${escapeHtml(c.name)}" ${state.contactSelected && state.contactSelected.has(c.id) ? "checked" : ""} />
+        </td>
         <td>
           <div class="cell-main">${escapeHtml(c.name)}</div>
           <div class="cell-sub">${escapeHtml(c.contactName || "—")}${c.title ? " &bull; " + escapeHtml(c.title) : ""}</div>
@@ -6393,16 +8178,24 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
 
   function renderContacts() {
     const all = state.contacts || [];
-    const q = String(state.contactSearch || "").trim().toLowerCase();
-    const filtered = all.filter((c) => {
-      if (!contactMatchesGroup(c, state.contactFilter)) return false;
-      if (!q) return true;
-      const meta = CONTACT_GROUP_META[c.group] || {};
-      const hay = [c.name, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, meta.label, (c.tags || []).join(" "), c.notes]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
+    const filtered = getFilteredSortedContacts();
+    const total = filtered.length;
+    const contactPageSize = [10, 20, 50].includes(Number(state.contactPageSize)) ? Number(state.contactPageSize) : 20;
+    state.contactPageSize = contactPageSize;
+    const contactPages = Math.max(1, Math.ceil(total / contactPageSize));
+    state.contactPage = Math.min(Math.max(1, Number(state.contactPage) || 1), contactPages);
+    if (!(state.contactSelected instanceof Set)) state.contactSelected = new Set();
+    const activeContactIds = new Set(all.map((c) => c.id));
+    Array.from(state.contactSelected).forEach((id) => { if (!activeContactIds.has(id)) state.contactSelected.delete(id); });
+    const contactPageRows = filtered.slice((state.contactPage - 1) * contactPageSize, state.contactPage * contactPageSize);
+    const contactSelCount = state.contactSelected.size;
+    const contactAllOnPage = contactPageRows.length > 0 && contactPageRows.every((c) => state.contactSelected.has(c.id));
+    const contactSortTh = (key, label) => {
+      const active = state.contactSortKey === key;
+      const dirLabel = state.contactSortDir === "asc" ? "tăng dần" : "giảm dần";
+      const ariaSort = active ? (state.contactSortDir === "asc" ? "ascending" : "descending") : "none";
+      return `<th aria-sort="${ariaSort}" scope="col"><button type="button" class="sort-btn${active ? " is-active" : ""}" data-contact-sort="${key}" aria-label="Sắp xếp theo ${escapeHtml(label)}${active ? " (" + dirLabel + "); bấm để đảo chiều" : ""}">${escapeHtml(label)} <span class="sort-ind" aria-hidden="true">${active ? (state.contactSortDir === "asc" ? "▲" : "▼") : "↕"}</span></button></th>`;
+    };
     updateContactCount();
     const countFor = (filter) => all.filter((c) => contactMatchesGroup(c, filter)).length;
     const pills = [
@@ -6414,6 +8207,24 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     ];
     const customerCount = countFor("customer");
     const partnerCount = countFor("transport") + countFor("service");
+    const contactTools = `
+      <div class="table-tools">
+        <div class="table-tools-left">
+          <label class="cell-sub" for="contactPageSize">Hiển thị</label>
+          <select id="contactPageSize" class="search-input table-page-size" aria-label="Số liên hệ mỗi trang">
+            ${[10, 20, 50].map((n) => `<option value="${n}" ${n === contactPageSize ? "selected" : ""}>${n}/trang</option>`).join("")}
+          </select>
+          <span class="cell-sub" id="contactPageInfo" aria-live="polite">Trang ${state.contactPage}/${contactPages} • ${total} liên hệ</span>
+        </div>
+        <div class="table-tools-right">
+          ${contactSelCount ? `<div class="bulk-bar" id="contactBulkBar" role="region" aria-label="Thao tác liên hệ hàng loạt"><span class="cell-sub">Đã chọn <strong class="tabular" id="contactBulkCount">${contactSelCount}</strong> liên hệ</span><button class="btn btn-sm btn-outline" id="btnContactBulkExport" type="button">Xuất Excel đã chọn</button>${can("contacts.delete") ? `<button class="btn btn-sm btn-soft-danger" id="btnContactBulkDelete" type="button">Xoá đã chọn</button>` : `<button class="btn btn-sm btn-soft-danger" id="btnContactBulkDelete" type="button" disabled title="Chỉ Quản trị được xoá liên hệ">Xoá đã chọn</button>`}<button class="btn btn-sm btn-outline" id="btnContactBulkClear" type="button">Bỏ chọn</button></div>` : ""}
+          <nav class="table-pager" aria-label="Phân trang liên hệ">
+            <button class="btn btn-sm btn-outline" id="contactPrevPage" type="button" aria-label="Trang trước" ${state.contactPage <= 1 ? "disabled" : ""}>‹ Trước</button>
+            <span class="cell-sub" aria-hidden="true">${state.contactPage}/${contactPages}</span>
+            <button class="btn btn-sm btn-outline" id="contactNextPage" type="button" aria-label="Trang sau" ${state.contactPage >= contactPages ? "disabled" : ""}>Sau ›</button>
+          </nav>
+        </div>
+      </div>`;
     return `
       <div class="page-header">
         <div>
@@ -6421,6 +8232,7 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
           <p class="page-subtitle">Khách hàng, hãng tàu, nhà xe, đại lý hải quan/kho bãi và đầu mối nội bộ — dữ liệu mẫu, thêm/sửa/xoá lưu trong RAM</p>
         </div>
         <div class="page-header-actions">
+          <button class="btn btn-outline" id="btnExportContactsExcel" type="button">Xuất Excel</button>
           <button class="btn btn-outline" id="btnExportContacts" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span>Xuất CSV</span>
@@ -6466,23 +8278,25 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
             </div>
           </div>
         </div>
+        ${contactTools}
         <div class="table-wrap">
           <table class="contact-table">
             <thead>
               <tr>
-                <th>Đối tác / Người liên hệ</th>
-                <th>Nhóm</th>
-                <th>Liên hệ</th>
-                <th>Khu vực / Địa chỉ</th>
-                <th>Ghi chú</th>
-                <th>Thao tác</th>
+                <th class="row-select-cell" scope="col"><input type="checkbox" id="contactSelectAll" aria-label="Chọn tất cả liên hệ trên trang này" ${contactAllOnPage ? "checked" : ""} /></th>
+                ${contactSortTh("name", "Đối tác / Người liên hệ")}
+                ${contactSortTh("group", "Nhóm")}
+                ${contactSortTh("contact", "Liên hệ")}
+                ${contactSortTh("address", "Khu vực / Địa chỉ")}
+                ${contactSortTh("notes", "Ghi chú")}
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               ${
-                filtered.length
-                  ? filtered.map(renderContactRow).join("")
-                  : `<tr><td colspan="6" class="contact-empty">Không tìm thấy liên hệ phù hợp. <button class="link-btn" id="btnClearContactFilter" type="button">Xoá bộ lọc</button></td></tr>`
+                contactPageRows.length
+                  ? contactPageRows.map(renderContactRow).join("")
+                  : `<tr><td colspan="7" class="contact-empty">Không tìm thấy liên hệ phù hợp. <button class="link-btn" id="btnClearContactFilter" type="button">Xoá bộ lọc</button></td></tr>`
               }
             </tbody>
           </table>
@@ -6496,6 +8310,7 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     if (searchInput) {
       searchInput.addEventListener("input", (e) => {
         state.contactSearch = e.target.value;
+        state.contactPage = 1;
         renderView();
         const inp = $("#contactSearchInput");
         if (inp) {
@@ -6507,6 +8322,7 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     $$(".contact-filter-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.contactFilter = btn.dataset.filter;
+        state.contactPage = 1;
         renderView();
       });
     });
@@ -6517,11 +8333,63 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     if (addBtn) addBtn.addEventListener("click", () => openContactForm(null));
     const exportBtn = $("#btnExportContacts");
     if (exportBtn) exportBtn.addEventListener("click", exportContactsCsv);
+    const exportExcelBtn = $("#btnExportContactsExcel");
+    if (exportExcelBtn) exportExcelBtn.addEventListener("click", exportContactsExcel);
+    $$("[data-contact-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.contactSort;
+        if (!CONTACT_SORT_DEFS[key]) return;
+        if (state.contactSortKey === key) state.contactSortDir = state.contactSortDir === "asc" ? "desc" : "asc";
+        else { state.contactSortKey = key; state.contactSortDir = "asc"; }
+        state.contactPage = 1;
+        renderView();
+        const again = document.querySelector(`[data-contact-sort="${key}"]`);
+        if (again && again.focus) again.focus();
+      });
+    });
+    const contactPageSizeSel = $("#contactPageSize");
+    if (contactPageSizeSel) contactPageSizeSel.addEventListener("change", () => {
+      state.contactPageSize = Number(contactPageSizeSel.value) || 20;
+      state.contactPage = 1;
+      renderView();
+    });
+    const contactPrevPage = $("#contactPrevPage");
+    if (contactPrevPage) contactPrevPage.addEventListener("click", () => { if (state.contactPage > 1) { state.contactPage -= 1; renderView(); } });
+    const contactNextPage = $("#contactNextPage");
+    if (contactNextPage) contactNextPage.addEventListener("click", () => { state.contactPage += 1; renderView(); });
+    const contactSelectAll = $("#contactSelectAll");
+    if (contactSelectAll) {
+      if (!(state.contactSelected instanceof Set)) state.contactSelected = new Set();
+      const cps = [10, 20, 50].includes(Number(state.contactPageSize)) ? Number(state.contactPageSize) : 20;
+      const pageRows = getFilteredSortedContacts().slice((state.contactPage - 1) * cps, state.contactPage * cps);
+      if (pageRows.some((c) => state.contactSelected.has(c.id)) && !pageRows.every((c) => state.contactSelected.has(c.id))) contactSelectAll.indeterminate = true;
+      contactSelectAll.addEventListener("change", () => {
+        if (contactSelectAll.checked) pageRows.forEach((c) => state.contactSelected.add(c.id));
+        else pageRows.forEach((c) => state.contactSelected.delete(c.id));
+        renderView();
+      });
+    }
+    $$(".contact-select").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const id = cb.dataset.contactId;
+        if (!id) return;
+        if (!(state.contactSelected instanceof Set)) state.contactSelected = new Set();
+        if (cb.checked) state.contactSelected.add(id); else state.contactSelected.delete(id);
+        renderView();
+      });
+    });
+    const contactBulkExport = $("#btnContactBulkExport");
+    if (contactBulkExport) contactBulkExport.addEventListener("click", exportSelectedContactsExcel);
+    const contactBulkDelete = $("#btnContactBulkDelete");
+    if (contactBulkDelete) contactBulkDelete.addEventListener("click", bulkDeleteSelectedContacts);
+    const contactBulkClear = $("#btnContactBulkClear");
+    if (contactBulkClear) contactBulkClear.addEventListener("click", () => { state.contactSelected = new Set(); renderView(); });
     const clearBtn = $("#btnClearContactFilter");
     if (clearBtn) {
       clearBtn.addEventListener("click", () => {
         state.contactSearch = "";
         state.contactFilter = "all";
+        state.contactPage = 1;
         renderView();
       });
     }
@@ -6591,8 +8459,9 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
       <button class="btn btn-primary" type="button" id="btnSaveContact">${editing ? "Lưu thay đổi" : "Thêm liên hệ"}</button>
     `;
     openModal(editing ? `Sửa liên hệ: ${c.name}` : "Thêm liên hệ mới", editing ? `Mã ${c.id}` : "Liên hệ mới • dữ liệu mẫu, lưu RAM", body, footer);
+    setFormBaseline($("#contactForm"));
     const cancelBtn = $("#btnCancelContact");
-    if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", requestCloseModal);
     const saveBtn = $("#btnSaveContact");
     if (saveBtn) saveBtn.addEventListener("click", () => saveContact(contactId));
     const form = $("#contactForm");
@@ -6667,10 +8536,22 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     if (!requirePermission("contacts.delete", "xoá liên hệ")) return;
     const idx = state.contacts.findIndex((c) => c.id === id);
     if (idx < 0) return;
-    const [removed] = state.contacts.splice(idx, 1);
-    renderView();
-    updateContactCount();
-    showToast(`Đã xoá liên hệ <strong>${escapeHtml(removed.name)}</strong> khỏi danh bạ (chỉ trong RAM).`, "info");
+    const contact = state.contacts[idx];
+    confirmAction({
+      title: "Xoá liên hệ",
+      message: `Xoá liên hệ <strong>${escapeHtml(contact.name)}</strong> khỏi danh bạ? Có thể hoàn tác ngay sau khi xoá.`,
+      confirmLabel: "Xoá liên hệ",
+      danger: true,
+      onConfirm: () => {
+        const at = state.contacts.findIndex((c) => c.id === id);
+        if (at < 0) return;
+        const [removed] = state.contacts.splice(at, 1);
+        const binId = pushRecycleBin({ type: "contact", index: at, data: removed, label: `liên hệ ${removed.name}` });
+        renderView();
+        updateContactCount();
+        showUndoToast(`Đã xoá liên hệ <strong>${escapeHtml(removed.name)}</strong> khỏi danh bạ (chỉ trong RAM).`, binId, "info");
+      }
+    });
   }
 
   function openContactDetail(id) {
@@ -6696,6 +8577,15 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     openModal(`Chi tiết liên hệ: ${c.name}`, `Mã ${c.id}`, body, `<button class="btn btn-outline" type="button" onclick="window.__closeModal()">Đóng</button>`);
   }
 
+  function buildContactExportRows(rows) {
+    const header = ["Mã", "Tên", "Nhóm", "Người liên hệ", "Chức danh", "Điện thoại", "Email", "Zalo", "Địa chỉ", "Thẻ", "Ghi chú", "Cập nhật"];
+    const data = rows.map((c) => {
+      const meta = CONTACT_GROUP_META[c.group] || { label: c.group || "" };
+      return [c.id, c.name, meta.label, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, (c.tags || []).join("; "), c.notes, c.updatedAt];
+    });
+    return { header, rows: data };
+  }
+
   function exportContactsCsv() {
     const rows = state.contacts || [];
     if (!rows.length) {
@@ -6703,16 +8593,8 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
       return;
     }
     const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-    const header = ["Mã", "Tên", "Nhóm", "Người liên hệ", "Chức danh", "Điện thoại", "Email", "Zalo", "Địa chỉ", "Thẻ", "Ghi chú", "Cập nhật"];
-    const lines = [header.map(esc).join(",")];
-    rows.forEach((c) => {
-      const meta = CONTACT_GROUP_META[c.group] || { label: c.group || "" };
-      lines.push(
-        [c.id, c.name, meta.label, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, (c.tags || []).join("; "), c.notes, c.updatedAt]
-          .map(esc)
-          .join(",")
-      );
-    });
+    const table = buildContactExportRows(rows);
+    const lines = [table.header.map(esc).join(",")].concat(table.rows.map((r) => r.map(esc).join(",")));
     const csv = "\uFEFF" + lines.join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -6724,6 +8606,58 @@ Phòng Pricing &amp; Kế toán Cước — LogiAI Logistics</div>
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(`Đã xuất ${rows.length} liên hệ ra tệp CSV (tải về máy).`, "success");
+  }
+
+  function exportContactsExcel() {
+    const rows = getFilteredSortedContacts();
+    if (!rows.length) {
+      showToast("Không có liên hệ phù hợp để xuất Excel.", "info");
+      return;
+    }
+    downloadExcelWorkbook("danh-ba-lien-he.xls", "Danh bạ", buildContactExportRows(rows));
+    showToast(`Đã xuất ${rows.length} liên hệ ra tệp Excel (.xls, dữ liệu RAM).`, "success");
+  }
+
+  function exportSelectedContactsExcel() {
+    const ids = state.contactSelected instanceof Set ? state.contactSelected : new Set();
+    const rows = (state.contacts || []).filter((c) => ids.has(c.id));
+    if (!rows.length) {
+      showToast("Chưa chọn liên hệ nào để xuất Excel.", "info");
+      return;
+    }
+    downloadExcelWorkbook("danh-ba-da-chon.xls", "Liên hệ đã chọn", buildContactExportRows(rows));
+    showToast(`Đã xuất ${rows.length} liên hệ đã chọn ra tệp Excel (.xls).`, "success");
+  }
+
+  function bulkDeleteSelectedContacts() {
+    if (!requirePermission("contacts.delete", "xoá liên hệ")) return;
+    if (!(state.contactSelected instanceof Set)) state.contactSelected = new Set();
+    const ids = Array.from(state.contactSelected).filter((id) => (state.contacts || []).some((c) => c.id === id));
+    if (!ids.length) {
+      showToast("Chưa chọn liên hệ nào.", "info");
+      return;
+    }
+    confirmAction({
+      title: "Xoá các liên hệ đã chọn",
+      message: `Bạn có chắc muốn xoá <strong>${ids.length}</strong> liên hệ đã chọn khỏi danh bạ? Có thể hoàn tác ngay sau khi xoá.`,
+      confirmLabel: "Xoá đã chọn",
+      danger: true,
+      onConfirm: () => {
+        const picked = (state.contacts || []).map((c, i) => ({ c, i })).filter((x) => ids.includes(x.c.id)).sort((a, b) => b.i - a.i);
+        const items = [];
+        picked.forEach(({ c }) => {
+          const idx = state.contacts.findIndex((x) => x.id === c.id);
+          if (idx < 0) return;
+          const [removed] = state.contacts.splice(idx, 1);
+          items.push({ index: idx, data: removed });
+        });
+        state.contactSelected = new Set();
+        const binId = pushRecycleBin({ type: "contactBatch", items, label: `${items.length} liên hệ đã chọn` });
+        renderView();
+        updateContactCount();
+        showUndoToast(`Đã xoá <strong>${items.length}</strong> liên hệ đã chọn khỏi danh bạ (chỉ trong RAM).`, binId, "info");
+      }
+    });
   }
 
   // ==========================================================================
@@ -7130,6 +9064,8 @@ Ban Quản lý Chuỗi cung ứng — LogiAI Logistics</div>
   }
 
   function openModal(title, sub, bodyHtml, footerHtml) {
+    const currentModal = $("#actionModal");
+    if (currentModal && !currentModal.classList.contains("open")) modalReturnFocus = document.activeElement;
     $("#modalTitle").textContent = title;
     $("#modalSub").textContent = sub;
     $("#modalBody").innerHTML = bodyHtml;
@@ -7145,8 +9081,15 @@ Ban Quản lý Chuỗi cung ứng — LogiAI Logistics</div>
   function closeModal() {
     const modal = $("#actionModal");
     if (!modal) return;
+    const wasOpen = modal.classList.contains("open");
+    const body = $("#modalBody");
+    if (formBaseline && formBaseline.node && body && body.contains(formBaseline.node)) clearFormBaseline();
     modal.classList.remove("open");
     modal.setAttribute("aria-hidden", "true");
+    if (wasOpen && modalReturnFocus && document.body && document.body.contains(modalReturnFocus)) {
+      try { modalReturnFocus.focus(); } catch (err) {}
+    }
+    modalReturnFocus = null;
   }
 
   window.__copyModalLetter = function () {

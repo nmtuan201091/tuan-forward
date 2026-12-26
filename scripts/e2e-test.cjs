@@ -47,6 +47,10 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
   const text = (selector) => evaluate(cdp, `(document.querySelector(${JSON.stringify(selector)}) || {}).innerText || ""`);
   const count = (selector) => evaluate(cdp, `document.querySelectorAll(${JSON.stringify(selector)}).length`);
   const go = async (view) => { await click(`.nav-item[data-view="${view}"]`); await sleep(150); };
+  const confirmOk = async () => {
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#btnConfirmOk")`, { label: "confirm dialog" });
+    await click("#btnConfirmOk");
+  };
   const noHorizontalDocOverflow = async () => {
     const m = await evaluate(cdp, `({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })`);
     assert.ok(m.sw <= m.iw + 1, `document overflows horizontally: ${m.sw} > ${m.iw}`);
@@ -246,7 +250,9 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await sleep(120);
     assert.ok((await evaluate(cdp, `document.querySelector("#ctError").innerText`)).includes("đã được phân bổ"), "duplicate container should be rejected");
     await click("#btnCancelContainer");
-    await sleep(120);
+    await waitFor(cdp, `!!document.querySelector(".dirty-guard-bar")`, { label: "dirty guard bar in container modal" });
+    await click("#btnDirtyLeave");
+    await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open")`, { label: "container modal closed after leaving" });
     // edit the new container: change seal + status
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll(".alloc-container-table tbody tr")).find((tr) => tr.innerText.includes("MSKU9042208")); if (!row) throw new Error("new container row missing"); row.querySelector(".alloc-edit-btn").click(); return true; })()`);
     await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#ctNo") && document.querySelector("#ctNo").value === "MSKU9042208"`, { label: "container edit form" });
@@ -254,6 +260,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open") && document.querySelector(".alloc-container-table tbody").innerText.includes("TEST-SEAL-02")`, { label: "container edited" });
     // delete the test container -> back to 2 FCL containers
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll(".alloc-container-table tbody tr")).find((tr) => tr.innerText.includes("MSKU9042208")); row.querySelector(".alloc-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll(".alloc-container-table tbody tr").length === 2`, { label: "container deleted" });
     // switch ops to import -> default selection LCL IMP-261198
     await evaluate(cdp, `(() => { const s = document.querySelector("#opsSelect"); s.value = "ops-import"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
@@ -446,6 +453,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#shipDetailCard").innerText.includes("Công ty Test Lõi (đã sửa)")`, { label: "shipment edited" });
     // delete the created row -> back to 5
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("SHP-261231")); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5`, { label: "shipment deleted" });
     assert.strictEqual((await text("#navShipmentCount")).trim(), "5", "nav shipment count should return to 5");
   });
@@ -472,6 +480,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await evaluate(cdp, `(() => { const rows = Array.from(document.querySelectorAll("#shipTabBody .quote-item-row")); const last = rows[rows.length - 1]; const set = (f, v) => { last.querySelector('[data-qi-field="' + f + '"]').value = v; }; set("desc", "Phí test"); set("qty", "1"); set("unit", "lô"); set("unitPrice", "1000000"); document.querySelector("#btnSaveQuote").click(); return true; })()`);
     await waitFor(cdp, `document.querySelector("#shipTabBody .quote-total-row").innerText.includes("226.500.000 VNĐ")`, { label: "quote total updated" });
     await evaluate(cdp, `(() => { const btns = document.querySelectorAll("#shipTabBody .quote-del-btn"); btns[btns.length - 1].click(); return true; })()`);
+    await confirmOk();
     await sleep(120);
     assert.strictEqual(await count("#shipTabBody .quote-item-row"), 4, "expected 4 quote rows after delete");
     // customs: save declaration number, keep draft status for the approval test
@@ -505,6 +514,281 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await click("#btnPayFull");
     await waitFor(cdp, `document.querySelector("#shipTabBody").innerText.includes("Đã thanh toán")`, { label: "invoice fully paid" });
     assert.ok((await text("#shipTabBody .doc-input-actions")).includes("Còn lại 0 VNĐ"), "remaining amount should be 0 after full payment");
+  });
+
+  await check("phase 1.16: shipment documents tab — upload, checklist, replace, delete & undo, links", async () => {
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261201"]');
+    await waitFor(cdp, `document.querySelector("#shipDetailCard").innerText.includes("SHP-261201")`, { label: "SHP-261201 detail for docs" });
+    await click('.ship-tab[data-ship-tab="docs"]');
+    await waitFor(cdp, `!!document.querySelector("#shipDocDropzone") && !!document.querySelector("#shipDocChecklist")`, { label: "documents tab" });
+    assert.strictEqual(await count("#shipDocList .uploaded-item"), 0, "seeded shipment should start without documents");
+    const chkText = await text("#shipDocCheckResult");
+    assert.ok(chkText.includes("Còn thiếu") && chkText.includes("Điện tử"), "auto cargo checklist missing: " + chkText.slice(0, 160));
+    await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(["COMMERCIAL INVOICE TEST"], "commercial-invoice-test.txt", { type: "text/plain" })); dt.items.add(new File(["PACKING LIST TEST"], "packing-list-test.txt", { type: "text/plain" })); const inp = document.querySelector("#shipDocFileInput"); inp.files = dt.files; inp.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 2`, { label: "ship docs uploaded" });
+    const docList = await text("#shipDocList");
+    assert.ok(docList.includes("commercial-invoice-test.txt") && docList.includes("packing-list-test.txt"), "uploaded ship doc names missing");
+    assert.ok(docList.includes("Khớp checklist"), "uploaded docs should match checklist");
+    assert.strictEqual(await evaluate(cdp, `(() => { const el = document.querySelector('.ship-doc-check[data-doc-key="invoice"]'); return !!(el && el.checked && el.disabled); })()`), true, "invoice should be auto-detected from docs");
+    await evaluate(cdp, `(() => { const el = document.querySelector('.ship-doc-check[data-doc-key="co"]'); if (!el || el.disabled) throw new Error("CO checkbox not tickable"); el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelector(".ship-doc-check[data-doc-key='co']").checked === true && document.querySelector("#shipDocCheckResult").innerText.includes("Đã đánh dấu")`, { label: "manual checklist tick" });
+    await click("#btnShipDocCheck");
+    await sleep(200);
+    assert.ok((await text("#toastContainer")).includes("Đối chiếu lô"), "doc check toast missing");
+    assert.ok((await text("#shipDocCheckResult")).includes("Đối chiếu lần cuối"), "last check timestamp missing");
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#shipDocList .uploaded-item")).find((el) => el.innerText.includes("commercial-invoice-test.txt")); row.querySelector(".ship-doc-preview-btn").click(); return true; })()`);
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("commercial-invoice-test.txt")`, { label: "ship doc preview" });
+    await click("#closeModalBtn");
+    await sleep(120);
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#shipDocList .uploaded-item")).find((el) => el.innerText.includes("commercial-invoice-test.txt")); row.querySelector(".ship-doc-replace-btn").click(); return true; })()`);
+    await sleep(80);
+    await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(["COMMERCIAL INVOICE V2"], "commercial-invoice-v2.txt", { type: "text/plain" })); const inp = document.querySelector("#shipDocReplaceInput"); inp.files = dt.files; inp.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelector("#shipDocList").innerText.includes("commercial-invoice-v2.txt") && document.querySelector("#shipDocList").innerText.includes("v2")`, { label: "ship doc replaced" });
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#shipDocList .uploaded-item")).find((el) => el.innerText.includes("commercial-invoice-v2.txt")); row.querySelector(".ship-doc-remove-btn").click(); return true; })()`);
+    await confirmOk();
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 1`, { label: "ship doc deleted" });
+    await waitFor(cdp, `!!document.querySelector("#toastContainer .toast-undo-btn")`, { label: "undo toast button" });
+    await evaluate(cdp, `(() => { const btns = document.querySelectorAll("#toastContainer .toast-undo-btn"); btns[btns.length - 1].click(); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 2 && document.querySelector("#shipDocList").innerText.includes("commercial-invoice-v2.txt")`, { label: "ship doc restored by undo" });
+    const links = await text("#shipLinksPanel");
+    assert.ok(links.includes("Khớp booking ↔ phân bổ"), "booking-allocation link status missing: " + links.slice(0, 200));
+    assert.ok(links.includes("Maersk Stralsund") && links.includes("461S"), "tracking link missing vessel/voyage");
+    assert.ok(links.includes("CFS") && links.includes("SI"), "cut-off link missing");
+    assert.ok(links.includes("Thiếu"), "compliance link status missing");
+    await click('[data-ship-link-action="allocation"]');
+    await waitFor(cdp, `!!document.querySelector("#allocCard") && document.querySelector("#allocShipmentSelect").value === "SHP-261201"`, { label: "allocation card link" });
+    await click('.nav-item[data-view="shipments"]');
+    await sleep(150);
+    await waitFor(cdp, `!!document.querySelector("#shipDocDropzone")`, { label: "docs tab restored after link" });
+    await click('[data-ship-link-action="track"]');
+    await waitFor(cdp, `!!document.querySelector("#vesselTrackResult .vessel-result") && document.querySelector("#vesselTrackInput").value.includes("Maersk Stralsund")`, { label: "tracking link result" });
+    await click('.nav-item[data-view="shipments"]');
+    await sleep(150);
+    await click('[data-ship-link-action="cutoff"]');
+    await waitFor(cdp, `!!document.querySelector("#cutOffCard") && document.querySelector("#opsSelect").value === "ops-export"`, { label: "cut-off link" });
+    await click('.nav-item[data-view="shipments"]');
+    await sleep(150);
+    await click('[data-ship-link-action="compliance"]');
+    await waitFor(cdp, `!!document.querySelector("#complianceCard")`, { label: "compliance link" });
+    await click('.nav-item[data-view="shipments"]');
+    await sleep(150);
+    const remaining = await count("#shipDocList .uploaded-item");
+    for (let i = 0; i < remaining; i++) {
+      await evaluate(cdp, `document.querySelector("#shipDocList .ship-doc-remove-btn").click(); true`);
+      await confirmOk();
+      await sleep(100);
+    }
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 0`, { label: "ship docs cleaned" });
+  });
+
+  await check("phase 1.16: dirty-guard, cross-field validation & soft-delete undo", async () => {
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261204"]');
+    await waitFor(cdp, `document.querySelector("#shipDetailCard").innerText.includes("SHP-261204")`, { label: "SHP-261204 detail" });
+    await click('.ship-tab[data-ship-tab="quote"]');
+    await sleep(150);
+    await evaluate(cdp, `(() => { const n = document.querySelector("#qtNote"); n.value = (n.value || "") + " [dirty]"; return true; })()`);
+    await click('.ship-tab[data-ship-tab="booking"]');
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("thay đổi chưa lưu")`, { label: "dirty guard confirm" });
+    await click("#btnConfirmCancel");
+    await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#qtNote")`, { label: "dirty guard canceled stays on tab" });
+    await click('.ship-tab[data-ship-tab="booking"]');
+    await waitFor(cdp, `!!document.querySelector("#btnConfirmOk") && document.querySelector("#actionModal").classList.contains("open")`, { label: "dirty guard confirm again" });
+    await click("#btnConfirmOk");
+    await waitFor(cdp, `!!document.querySelector("#bkNo") && !document.querySelector("#actionModal").classList.contains("open")`, { label: "left quote tab after confirm" });
+    await click("#btnAddShipment");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#shipmentForm")`, { label: "add shipment modal" });
+    await evaluate(cdp, `(() => { document.querySelector("#sfCustomer").value = "Dirty test"; document.querySelector("#btnCancelShipForm").click(); return true; })()`);
+    await waitFor(cdp, `!!document.querySelector(".dirty-guard-bar")`, { label: "inline dirty guard bar" });
+    await click("#btnDirtyStay");
+    await sleep(80);
+    assert.strictEqual(await evaluate(cdp, `!!document.querySelector(".dirty-guard-bar") && document.querySelector("#actionModal").classList.contains("open")`), false, "dirty guard stay should keep modal open and remove bar");
+    await click("#btnCancelShipForm");
+    await waitFor(cdp, `!!document.querySelector("#btnDirtyLeave")`, { label: "dirty guard leave button" });
+    await click("#btnDirtyLeave");
+    await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open")`, { label: "modal closed after leaving" });
+    await click("#btnAddShipment");
+    await waitFor(cdp, `!!document.querySelector("#shipmentForm")`, { label: "shipment form for date validation" });
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("sfCustomer", "Validate Co"); set("sfRoute", "A → B"); set("sfEtd", "20/12/2026"); set("sfEta", "19/12/2026"); document.querySelector("#btnSaveShipForm").click(); return true; })()`);
+    await sleep(120);
+    assert.ok((await evaluate(cdp, `document.querySelector("#sfError").innerText`)).includes("ETA"), "cross-date ETA<ETD error missing");
+    await click("#btnCancelShipForm");
+    await waitFor(cdp, `!!document.querySelector("#btnDirtyLeave")`, { label: "leave dirty new shipment form" });
+    await click("#btnDirtyLeave");
+    await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open")`, { label: "date form closed" });
+    await click('.ship-tab[data-ship-tab="booking"]');
+    await sleep(150);
+    const origBkNo = await evaluate(cdp, `document.querySelector("#bkNo").value`);
+    await evaluate(cdp, `(() => { document.querySelector("#bkNo").value = "MAEU-BKG-8821401"; document.querySelector("#btnSaveBooking").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("không được trùng số chứng từ"), "duplicate booking number should be rejected");
+    await evaluate(cdp, `(() => { document.querySelector("#bkNo").value = ${JSON.stringify(origBkNo)}; return true; })()`);
+    await click('.ship-tab[data-ship-tab="customs"]');
+    await sleep(150);
+    const origCs = await evaluate(cdp, `({ no: document.querySelector("#csDeclNo").value, sub: document.querySelector("#csSubmittedAt").value, clr: document.querySelector("#csClearedAt").value })`);
+    await evaluate(cdp, `(() => { document.querySelector("#csDeclNo").value = "306123456789"; document.querySelector("#btnSaveCustoms").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("không được trùng số chứng từ"), "duplicate customs number should be rejected");
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("csDeclNo", ${JSON.stringify(origCs.no)}); set("csSubmittedAt", "10/12/2026"); set("csClearedAt", "09/12/2026"); document.querySelector("#btnSaveCustoms").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("Ngày thông quan không được sớm hơn"), "cross-date customs error missing");
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("csDeclNo", ${JSON.stringify(origCs.no)}); set("csSubmittedAt", ${JSON.stringify(origCs.sub)}); set("csClearedAt", ${JSON.stringify(origCs.clr)}); return true; })()`);
+    await click('.ship-tab[data-ship-tab="invoice"]');
+    await sleep(150);
+    const origInv = await evaluate(cdp, `({ no: document.querySelector("#ivNo").value, issued: document.querySelector("#ivIssuedAt").value, due: document.querySelector("#ivDueDate").value })`);
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("ivNo", "INV-2612-001"); document.querySelector("#btnSaveInvoice").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("không được trùng số chứng từ"), "duplicate invoice number should be rejected");
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("ivNo", ${JSON.stringify(origInv.no)}); set("ivIssuedAt", "10/12/2026"); set("ivDueDate", "09/12/2026"); document.querySelector("#btnSaveInvoice").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("Hạn thanh toán không được sớm hơn"), "invoice due<issued error missing");
+    await evaluate(cdp, `(() => { const set = (id, v) => { document.querySelector("#" + id).value = v; }; set("ivIssuedAt", ${JSON.stringify(origInv.issued)}); set("ivDueDate", ${JSON.stringify(origInv.due)}); set("payAmount", "1000"); document.querySelector("#btnAddPayment").click(); return true; })()`);
+    await sleep(150);
+    assert.ok((await text("#toastContainer")).includes("vượt quá số còn phải thu"), "overpayment validation missing");
+    await evaluate(cdp, `(() => { document.querySelector("#payAmount").value = ""; return true; })()`);
+    await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("SHP-261204")); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await confirmOk();
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 4`, { label: "shipment soft-deleted" });
+    await waitFor(cdp, `!!document.querySelector("#toastContainer .toast-undo-btn")`, { label: "shipment undo button" });
+    await evaluate(cdp, `(() => { const btns = document.querySelectorAll("#toastContainer .toast-undo-btn"); btns[btns.length - 1].click(); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5 && document.querySelector("#pageContent .ship-core-table tbody").innerText.includes("SHP-261204")`, { label: "shipment restored by undo" });
+    assert.strictEqual((await text("#navShipmentCount")).trim(), "5", "nav shipment count should be 5 after undo");
+  });
+
+  await check("phase 1.18: table tools — sort, bulk export/delete + undo, select-all", async () => {
+    await go("shipments");
+    assert.ok((await count("[data-ship-sort]")) >= 6, "shipment sort buttons missing");
+    assert.strictEqual(await count("#pageContent .ship-core-table tbody tr"), 5, "default shipment page should show 5 rows");
+    const firstDefault = await evaluate(cdp, `document.querySelector("#pageContent .ship-core-table tbody tr .cell-main.mono").innerText.trim()`);
+    await click('[data-ship-sort="id"]');
+    await sleep(150);
+    const firstAsc = await evaluate(cdp, `document.querySelector("#pageContent .ship-core-table tbody tr .cell-main.mono").innerText.trim()`);
+    assert.notStrictEqual(firstDefault, firstAsc, "sorting by id should change row order");
+    assert.ok(await evaluate(cdp, `document.querySelector('th[aria-sort="ascending"]') !== null`), "aria-sort should update to ascending");
+    await click('[data-ship-sort="id"]');
+    await sleep(150);
+    const firstDesc = await evaluate(cdp, `document.querySelector("#pageContent .ship-core-table tbody tr .cell-main.mono").innerText.trim()`);
+    assert.notStrictEqual(firstDesc, firstAsc, "second click should toggle sort direction");
+    assert.ok(await evaluate(cdp, `document.querySelector('th[aria-sort="descending"]') !== null`), "aria-sort should update to descending");
+    await click('[data-ship-sort="id"]');
+    await sleep(150);
+    const firstBack = await evaluate(cdp, `document.querySelector("#pageContent .ship-core-table tbody tr .cell-main.mono").innerText.trim()`);
+    assert.strictEqual(firstBack, firstDefault, "third click should restore default order");
+    assert.ok(await evaluate(cdp, `document.querySelector('th[aria-sort="ascending"]') === null && document.querySelector('th[aria-sort="descending"]') === null`), "default order should have no active aria-sort");
+    await evaluate(cdp, `(() => { const cb = document.querySelector('.ship-select[data-ship-id="IMP-261198"]'); cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(120);
+    await evaluate(cdp, `(() => { const cb = document.querySelector('.ship-select[data-ship-id="IMP-261205"]'); cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `!!document.querySelector("#shipBulkBar") && document.querySelector("#shipBulkCount").innerText.trim() === "2"`, { label: "bulk bar with 2 selected" });
+    await evaluate(cdp, `document.querySelector("#toastContainer").innerHTML = ""; true`);
+    await click("#btnBulkExportShips");
+    await sleep(200);
+    assert.ok((await text("#toastContainer")).includes("Excel"), "bulk shipments Excel export toast missing");
+    await click("#btnBulkDeleteShips");
+    await confirmOk();
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 3`, { label: "2 shipments bulk deleted" });
+    assert.strictEqual((await text("#navShipmentCount")).trim(), "3", "nav shipment count should be 3 after bulk delete");
+    await waitFor(cdp, `!!document.querySelector("#toastContainer .toast-undo-btn")`, { label: "bulk undo button" });
+    await evaluate(cdp, `(() => { const btns = document.querySelectorAll("#toastContainer .toast-undo-btn"); btns[btns.length - 1].click(); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5 && document.querySelector("#pageContent .ship-core-table tbody").innerText.includes("IMP-261198") && document.querySelector("#pageContent .ship-core-table tbody").innerText.includes("IMP-261205")`, { label: "bulk deleted shipments restored by undo" });
+    assert.strictEqual((await text("#navShipmentCount")).trim(), "5", "nav shipment count should be 5 after bulk undo");
+    await click("#shipSelectAll");
+    await waitFor(cdp, `document.querySelector("#shipBulkCount").innerText.trim() === "5"`, { label: "select all page rows" });
+    await click("#btnBulkClearShips");
+    await sleep(120);
+    assert.strictEqual(await count("#shipBulkBar"), 0, "bulk bar should hide after clear");
+  });
+
+  await check("phase 1.18: contacts table — pagination, sort, bulk + Excel export", async () => {
+    await go("contacts");
+    assert.strictEqual(await count("#pageContent .contact-table tbody tr"), 17, "default contacts page should show all 17 rows");
+    await evaluate(cdp, `(() => { const s = document.querySelector("#contactPageSize"); s.value = "10"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .contact-table tbody tr").length === 10 && (document.querySelector("#contactPageInfo")||{}).innerText.includes("1/2")`, { label: "contacts page 1 of 2" });
+    await click("#contactNextPage");
+    await waitFor(cdp, `document.querySelectorAll("#pageContent .contact-table tbody tr").length === 7 && (document.querySelector("#contactPageInfo")||{}).innerText.includes("2/2")`, { label: "contacts page 2 of 2" });
+    await click("#contactPrevPage");
+    await sleep(120);
+    assert.strictEqual(await count("#pageContent .contact-table tbody tr"), 10, "back to page 1 with 10 rows");
+    const firstBefore = await evaluate(cdp, `document.querySelector("#pageContent .contact-table tbody tr .cell-main").innerText.trim()`);
+    await click('[data-contact-sort="name"]');
+    await sleep(150);
+    const firstAfter = await evaluate(cdp, `document.querySelector("#pageContent .contact-table tbody tr .cell-main").innerText.trim()`);
+    assert.notStrictEqual(firstBefore, firstAfter, "contact sort by name should reorder rows");
+    await click('[data-contact-sort="name"]');
+    await sleep(150);
+    await evaluate(cdp, `document.querySelector("#toastContainer").innerHTML = ""; true`);
+    await click("#btnExportContactsExcel");
+    await sleep(200);
+    assert.ok((await text("#toastContainer")).includes("Excel"), "contacts Excel export toast missing");
+    await evaluate(cdp, `(() => { const cb = document.querySelector(".contact-select"); cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(120);
+    await evaluate(cdp, `(() => { const cb = document.querySelector(".contact-select:not(:checked)"); cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `!!document.querySelector("#contactBulkBar") && document.querySelector("#contactBulkCount").innerText.trim() === "2"`, { label: "contact bulk bar with 2 selected" });
+    await click("#btnContactBulkExport");
+    await sleep(200);
+    assert.ok((await text("#toastContainer")).includes("Excel"), "bulk contacts Excel toast missing");
+    await click("#btnContactBulkDelete");
+    await confirmOk();
+    await waitFor(cdp, `(document.querySelector("#contactResultCount")||{}).innerText.trim().startsWith("15/")`, { label: "2 contacts bulk deleted" });
+    await waitFor(cdp, `!!document.querySelector("#toastContainer .toast-undo-btn")`, { label: "contact bulk undo button" });
+    await evaluate(cdp, `(() => { const btns = document.querySelectorAll("#toastContainer .toast-undo-btn"); btns[btns.length - 1].click(); return true; })()`);
+    await waitFor(cdp, `(document.querySelector("#contactResultCount")||{}).innerText.trim().startsWith("17/")`, { label: "bulk deleted contacts restored" });
+    await evaluate(cdp, `(() => { const s = document.querySelector("#contactPageSize"); s.value = "20"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(120);
+    assert.strictEqual(await count("#pageContent .contact-table tbody tr"), 17, "contacts page size restored to 20");
+  });
+
+  await check("phase 1.18: global search palette (Ctrl+K), keyboard nav & result routing", async () => {
+    await go("dashboard");
+    await evaluate(cdp, `document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })); true`);
+    await waitFor(cdp, `!document.querySelector("#globalSearchOverlay").hidden && document.activeElement && document.activeElement.id === "globalSearchInput"`, { label: "global search opened by Ctrl+K" });
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.value = "maersk"; i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#globalSearchResults .gsearch-item").length >= 2`, { label: "global search results for maersk" });
+    const activeBefore = await evaluate(cdp, `(document.querySelector("#globalSearchResults .gsearch-item.is-active") || {}).id`);
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); return true; })()`);
+    await sleep(120);
+    const activeAfter = await evaluate(cdp, `(document.querySelector("#globalSearchResults .gsearch-item.is-active") || {}).id`);
+    assert.notStrictEqual(activeBefore, activeAfter, "ArrowDown should move active search result");
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; })()`);
+    await sleep(120);
+    assert.strictEqual(await evaluate(cdp, `document.querySelector("#globalSearchOverlay").hidden`), true, "Escape should close global search");
+    await click("#btnGlobalSearch");
+    await waitFor(cdp, `document.activeElement && document.activeElement.id === "globalSearchInput"`, { label: "global search reopened by topbar button" });
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.value = "SHP-261204"; i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `Array.from(document.querySelectorAll("#globalSearchResults .gsearch-item")).some((el) => el.innerText.includes("SHP-261204"))`, { label: "shipment result in global search" });
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelector("#globalSearchOverlay").hidden && document.querySelector("#shipDetailCard").innerText.includes("SHP-261204") && !!document.querySelector(".nav-item[data-view='shipments'].active")`, { label: "global search opened shipment" });
+    await click("#btnGlobalSearch");
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.value = "Minh Thư"; i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `Array.from(document.querySelectorAll("#globalSearchResults .gsearch-item")).some((el) => el.innerText.includes("Liên hệ"))`, { label: "contact result in global search" });
+    await evaluate(cdp, `(() => { const el = Array.from(document.querySelectorAll("#globalSearchResults .gsearch-item")).find((x) => x.innerText.includes("Liên hệ")); el.click(); return true; })()`);
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("Chi tiết liên hệ")`, { label: "global search opened contact detail" });
+    await click("#closeModalBtn");
+    await sleep(120);
+    await click("#btnGlobalSearch");
+    await evaluate(cdp, `(() => { const i = document.querySelector("#globalSearchInput"); i.value = "zzz-khong-ton-tai-118"; i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelector("#globalSearchResults .gsearch-empty") !== null`, { label: "global search empty state" });
+    await click("#btnCloseGlobalSearch");
+    await waitFor(cdp, `document.querySelector("#globalSearchOverlay").hidden`, { label: "global search closed by button" });
+  });
+
+  await check("phase 1.18: shipment report print + modal focus trap/ARIA", async () => {
+    await go("shipments");
+    await click("#btnPrintShipReport");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#printArea") && document.querySelector("#modalTitle").innerText.includes("In báo cáo")`, { label: "ship report print preview" });
+    const reportText = await text("#modalBody");
+    const reportLower = reportText.toLowerCase();
+    assert.ok(reportLower.includes("báo cáo tổng hợp lô hàng") && reportLower.includes("tổng lô (theo bộ lọc)"), "report content missing");
+    await click("#btnClosePrint");
+    await sleep(120);
+    await click("#btnAddShipment");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#shipmentForm")`, { label: "modal for focus trap" });
+    const trapForward = await evaluate(cdp, `(() => { const modal = document.querySelector("#actionModal"); const box = modal.querySelector(".modal-box"); const items = Array.from(box.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href]')).filter((el) => !el.closest(".sr-only") && el.getBoundingClientRect().width > 0); items[items.length - 1].focus(); modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); return document.activeElement === items[0]; })()`);
+    assert.strictEqual(trapForward, true, "Tab from last focusable should wrap to first inside modal");
+    const trapBackward = await evaluate(cdp, `(() => { const modal = document.querySelector("#actionModal"); const box = modal.querySelector(".modal-box"); const items = Array.from(box.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href]')).filter((el) => !el.closest(".sr-only") && el.getBoundingClientRect().width > 0); items[0].focus(); modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true })); return document.activeElement === items[items.length - 1]; })()`);
+    assert.strictEqual(trapBackward, true, "Shift+Tab from first focusable should wrap to last inside modal");
+    await click("#btnCancelShipForm");
+    await waitFor(cdp, `!document.querySelector("#actionModal").classList.contains("open")`, { label: "focus trap modal closed" });
   });
 
   await check("core shipment workflow: stage guards and order-to-cash progression (RAM)", async () => {
@@ -586,6 +870,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     // cleanup: delete the happy path shipment
     const happyId = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty Happy Path")); if (!row) return null; const id = row.innerText.match(/(IMP-\\d+)/); row.querySelector(".ship-delete-btn").click(); return id ? id[1] : "deleted"; })()`);
     assert.ok(happyId && happyId !== null, "cleanup delete button missing");
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5`, { label: "happy path shipment cleaned up" });
   });
 
@@ -647,6 +932,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.ok(hist.includes(bkNo) || hist.includes(qtNo), "auto numbers should appear in history");
     // cleanup
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty Tự Động")); if (!row) throw new Error("automation row missing"); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5`, { label: "automation shipment cleaned up" });
   });
 
@@ -724,8 +1010,10 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.ok((await text("#shipDetailCard")).includes("Công ty CSV A"), "first imported shipment should be selected");
     // cleanup imported rows
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty CSV A")); if (!row) throw new Error("CSV A row missing"); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 6`, { label: "CSV A removed" });
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .ship-core-table tbody tr")).find((tr) => tr.innerText.includes("Công ty CSV B")); if (!row) throw new Error("CSV B row missing"); row.querySelector(".ship-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .ship-core-table tbody tr").length === 5`, { label: "CSV B removed" });
     assert.strictEqual((await text("#navShipmentCount")).trim(), "5", "nav shipment count should return to 5");
   });
@@ -739,6 +1027,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     const beforeQuote = await evaluate(cdp, `({ btn: document.querySelector("#btnQuoteFromRateCard") ? !document.querySelector("#btnQuoteFromRateCard").disabled : false, total: (document.querySelector(".quote-total-row") || {}).innerText || "", hasNote: document.querySelector("#shipTabBody").innerText.includes("rate card") })`);
     assert.ok(beforeQuote.btn && beforeQuote.hasNote && beforeQuote.total.includes("237.500.000"), "expected initial quote total 237.500.000 with rate card button: " + JSON.stringify(beforeQuote));
     await click("#btnQuoteFromRateCard");
+    await confirmOk();
     await sleep(180);
     const afterQuote = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#shipTabBody .quote-item-row"))[0]; return { total: (document.querySelector(".quote-total-row") || {}).innerText || "", note: (document.querySelector("#qtNote") || {}).value || "", firstDesc: row ? row.querySelector('[data-qi-field="desc"]').value : "", firstPrice: row ? row.querySelector('[data-qi-field="unitPrice"]').value : "" }; })()`);
     assert.ok(afterQuote.total.includes("225.500.000"), "rate card quote total should become 225.500.000: " + JSON.stringify(afterQuote));
@@ -914,6 +1203,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.ok((await text("#toastContainer")).includes("CSV"), "CSV export toast missing");
     // delete the test contact
     await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll("#pageContent .contact-table tbody tr")).find((tr) => tr.innerText.includes("Liên hệ Test Demo")); row.querySelector(".contact-delete-btn").click(); return true; })()`);
+    await confirmOk();
     await waitFor(cdp, `document.querySelectorAll("#pageContent .contact-table tbody tr").length === 17`, { label: "contact deleted" });
     assert.strictEqual((await text("#navContactCount")).trim(), "17");
   });
@@ -1019,15 +1309,15 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     assert.strictEqual(await count("#themeMenu .theme-option"), 3, "theme menu should have 3 options");
     await click('.theme-option[data-theme-mode="dark"]');
     await sleep(150);
-    const dark = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label"), expanded: document.querySelector("#btnThemeToggle").getAttribute("aria-expanded"), menuHidden: document.querySelector("#themeMenu").hidden, cardBg: getComputedStyle(document.querySelector(".card")).backgroundColor, bodyBg: getComputedStyle(document.body).backgroundImage })`);
+    const dark = await evaluate(cdp, `({ theme: document.documentElement.getAttribute("data-theme"), mode: document.documentElement.getAttribute("data-theme-mode"), stored: localStorage.getItem("logiai-theme"), label: document.querySelector("#btnThemeToggle").getAttribute("aria-label"), expanded: document.querySelector("#btnThemeToggle").getAttribute("aria-expanded"), menuHidden: document.querySelector("#themeMenu").hidden, cardBg: getComputedStyle(document.querySelector(".card")).backgroundColor, bodyBgColor: getComputedStyle(document.body).backgroundColor })`);
     assert.strictEqual(dark.theme, "dark");
     assert.strictEqual(dark.mode, "dark");
     assert.strictEqual(dark.stored, "dark", "dark should persist to localStorage");
     assert.ok(dark.label.includes("Tối"), "dark label should mention Tối: " + dark.label);
     assert.strictEqual(dark.expanded, "false");
     assert.strictEqual(dark.menuHidden, true);
-    assert.strictEqual(dark.cardBg, "rgba(255, 255, 255, 0.07)", "dark card glass bg: " + dark.cardBg);
-    assert.ok(dark.bodyBg.includes("linear-gradient"), "dark body should keep gradient background");
+    assert.strictEqual(dark.cardBg, "rgb(20, 26, 33)", "dark card bg (ops theme): " + dark.cardBg);
+    assert.strictEqual(dark.bodyBgColor, "rgb(15, 19, 24)", "dark body bg (ops theme): " + dark.bodyBgColor);
     // reload keeps dark
     await navigate(cdp, pageUrl);
     await sleep(300);
@@ -1043,7 +1333,7 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await click("#btnPrintQuote");
     await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#printArea")`, { label: "dark print preview" });
     const paper = await evaluate(cdp, `(() => { const p = document.querySelector("#printArea"); const cs = getComputedStyle(p); return { bg: cs.backgroundColor, color: cs.color }; })()`);
-    assert.strictEqual(paper.bg, "rgb(247, 251, 255)", "print paper should stay white in dark: " + JSON.stringify(paper));
+    assert.strictEqual(paper.bg, "rgb(255, 255, 255)", "print paper should stay white in dark: " + JSON.stringify(paper));
     await click("#btnClosePrint");
     await sleep(120);
     // system mode follows OS preference
@@ -1363,6 +1653,122 @@ const VIEWS = ["dashboard", "shipments", "docs", "audit", "carriers", "contacts"
     await sleep(350);
     const cleaned = await evaluate(cdp, `({ lang: document.documentElement.lang, theme: document.documentElement.getAttribute("data-theme") })`);
     assert.ok(cleaned.lang === "vi" && cleaned.theme === "light", "cleanup should restore defaults: " + JSON.stringify(cleaned));
+  });
+
+  await check("phase 1.19: browser Back/Forward (pushState/popstate) + dirty guard", async () => {
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+    await go("docs");
+    await go("contacts");
+    assert.ok((await evaluate(cdp, `location.hash`)).includes("/contacts"), "hash should reflect contacts after nav");
+    await evaluate(cdp, `history.back(); true`);
+    await waitFor(cdp, `location.hash.includes("/docs") && !!document.querySelector(".nav-item[data-view='docs'].active")`, { label: "history back to docs" });
+    await evaluate(cdp, `history.forward(); true`);
+    await waitFor(cdp, `location.hash.includes("/contacts") && !!document.querySelector(".nav-item[data-view='contacts'].active")`, { label: "history forward to contacts" });
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261204"]');
+    await sleep(200);
+    await click('.ship-tab[data-ship-tab="quote"]');
+    await waitFor(cdp, `location.hash.includes("/shipments/SHP-261204/quote") && !!document.querySelector(".ship-tab.active[data-ship-tab='quote']")`, { label: "quote tab hash pushed" });
+    await evaluate(cdp, `history.back(); true`);
+    await waitFor(cdp, `location.hash.includes("/shipments/SHP-261204") && !location.hash.includes("/quote") && !!document.querySelector(".ship-tab.active[data-ship-tab='overview']")`, { label: "history back to shipment overview" });
+    await evaluate(cdp, `history.forward(); true`);
+    await waitFor(cdp, `location.hash.includes("/quote") && !!document.querySelector(".ship-tab.active[data-ship-tab='quote']")`, { label: "history forward to quote tab" });
+    await evaluate(cdp, `(() => { const el = document.querySelector("#qtNote"); el.value += " [dirty-history]"; return true; })()`);
+    await evaluate(cdp, `history.back(); true`);
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("thay đổi chưa lưu")`, { label: "dirty guard on history back" });
+    await click("#btnConfirmCancel");
+    await sleep(200);
+    assert.strictEqual(await evaluate(cdp, `document.querySelector("#actionModal").classList.contains("open")`), false, "stay should close confirm");
+    assert.ok((await evaluate(cdp, `location.hash`)).includes("/quote"), "stay should keep quote hash");
+    assert.ok((await evaluate(cdp, `(document.querySelector("#qtNote")||{}).value || ""`)).includes("dirty-history"), "stay should keep unsaved edit");
+    await click('.ship-tab[data-ship-tab="history"]');
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#btnConfirmOk")`, { label: "dirty guard tab confirm" });
+    await click("#btnConfirmOk");
+    await waitFor(cdp, `!!document.querySelector(".ship-tab.active[data-ship-tab='history']") && location.hash.includes("/history")`, { label: "tab history pushed after leave" });
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+  });
+
+  await check("phase 1.19: IndexedDB file persistence (global + shipment docs) + settings file controls", async () => {
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+    await click("#btnSettings");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#prefPersistState")`, { label: "settings for idb" });
+    await evaluate(cdp, `(() => { const c = document.querySelector("#prefPersistState"); c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(350);
+    const countEl = await text("#idbFileCount");
+    assert.ok(countEl.includes("IndexedDB"), "settings IDB count label missing: " + countEl);
+    await click("#btnCloseSettings");
+    await sleep(150);
+    await go("docs");
+    await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(["COMMERCIAL INVOICE IDB TEST"], "idb-invoice-test.txt", { type: "text/plain" })); const inp = document.querySelector("#docFileInput"); inp.files = dt.files; inp.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#uploadedDocsList .uploaded-item").length === 1`, { label: "global doc uploaded for idb" });
+    await sleep(350);
+    const idbCount1 = await evaluate(cdp, `new Promise((res) => { const rq = indexedDB.open("logiai-files-v1"); rq.onsuccess = () => { const db = rq.result; const c = db.transaction("files", "readonly").objectStore("files").count(); c.onsuccess = () => { db.close(); res(c.result); }; c.onerror = () => res(-1); }; rq.onerror = () => res(-2); })`);
+    assert.ok(idbCount1 >= 1, "global doc should be saved to IndexedDB: " + idbCount1);
+    await go("shipments");
+    await click('.ship-open-btn[data-ship-id="SHP-261201"]');
+    await sleep(180);
+    await click('.ship-tab[data-ship-tab="docs"]');
+    await waitFor(cdp, `!!document.querySelector("#shipDocFileInput")`, { label: "ship docs tab for idb" });
+    await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(["PACKING LIST IDB"], "packing-list-idb.txt", { type: "text/plain" })); const inp = document.querySelector("#shipDocFileInput"); inp.files = dt.files; inp.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 1`, { label: "ship doc uploaded for idb" });
+    await sleep(350);
+    await navigate(cdp, pageUrl + "#/shipments/SHP-261201/docs");
+    await waitFor(cdp, `document.querySelectorAll("#shipDocList .uploaded-item").length === 1 && document.querySelector("#shipDocList").innerText.includes("packing-list-idb.txt")`, { label: "ship doc restored from IndexedDB after reload" });
+    await evaluate(cdp, `document.querySelector("#shipDocList .ship-doc-preview-btn").click(); true`);
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && document.querySelector("#modalTitle").innerText.includes("packing-list-idb.txt")`, { label: "restored ship doc preview" });
+    await waitFor(cdp, `document.querySelector("#docTextPreview") && document.querySelector("#docTextPreview").innerText.includes("PACKING LIST IDB")`, { label: "restored ship doc text content" });
+    await click("#closeModalBtn");
+    await sleep(150);
+    await go("docs");
+    await waitFor(cdp, `document.querySelectorAll("#uploadedDocsList .uploaded-item").length === 1 && document.querySelector("#uploadedDocsList").innerText.includes("idb-invoice-test.txt")`, { label: "global doc restored from IndexedDB after reload" });
+    await click("#btnSettings");
+    await waitFor(cdp, `document.querySelector("#actionModal").classList.contains("open") && !!document.querySelector("#idbFileCount")`, { label: "settings idb count" });
+    await waitFor(cdp, `/Tệp đã lưu trên máy \\(IndexedDB\\): [1-9]/.test(document.querySelector("#idbFileCount").innerText)`, { label: "settings idb count updated" });
+    await click("#btnClearIdbFiles");
+    await waitFor(cdp, `document.querySelector("#idbFileCount").innerText.includes(": 0")`, { label: "settings idb count zero after clear" });
+    const idbAfterClear = await evaluate(cdp, `new Promise((res) => { const rq = indexedDB.open("logiai-files-v1"); rq.onsuccess = () => { const db = rq.result; const c = db.transaction("files", "readonly").objectStore("files").count(); c.onsuccess = () => { db.close(); res(c.result); }; c.onerror = () => res(-1); }; rq.onerror = () => res(-2); })`);
+    assert.strictEqual(idbAfterClear, 0, "IDB should be empty after clear button");
+    await evaluate(cdp, `(() => { const c = document.querySelector("#prefPersistState"); c.checked = false; c.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(250);
+    await click("#btnCloseSettings");
+    await sleep(120);
+    await evaluate(cdp, `(() => { localStorage.removeItem("logiai-prefs-v1"); localStorage.removeItem("logiai-theme"); localStorage.removeItem("logiai-account-prefs-v1"); localStorage.removeItem("logiai-notif-store-v1"); localStorage.removeItem("logiai-state-v1"); return true; })()`);
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+  });
+
+  await check("phase 1.20: theme B (ops.css) + cut-off timeline C + new icons", async () => {
+    await navigate(cdp, pageUrl);
+    await sleep(300);
+    const info = await evaluate(cdp, `(() => {
+      const link = document.querySelector('link[href="ops.css"]');
+      const glass = document.querySelector('link[href="glass.css"]');
+      const side = getComputedStyle(document.querySelector('.sidebar')).backgroundColor;
+      const card = getComputedStyle(document.querySelector('.card')).backgroundColor;
+      const rad = getComputedStyle(document.querySelector('.card')).borderRadius;
+      const blur = getComputedStyle(document.querySelector('.card')).backdropFilter;
+      return { ops: !!link, glass: !!glass, side, card, rad, blur };
+    })()`);
+    assert.ok(info.ops && !info.glass, "ops.css should be loaded instead of glass.css");
+    assert.strictEqual(info.side, "rgb(30, 38, 50)", "dark sidebar background");
+    assert.strictEqual(info.card, "rgb(255, 255, 255)", "light card background");
+    assert.strictEqual(info.rad, "4px", "card radius should be 4px");
+    assert.ok(!info.blur || info.blur === "none" || info.blur === "none", "card should not use backdrop blur: " + info.blur);
+    assert.ok(await evaluate(cdp, `!!document.querySelector("#cutoffTimelineCard") && document.querySelectorAll("#cutoffTimeline .ot-row").length === 3`), "timeline C should render 3 cut-off rows for ops-export");
+    assert.strictEqual(await evaluate(cdp, `document.querySelectorAll("#cutoffTimeline .mark.cfs").length`), 3, "timeline should render 3 CFS markers");
+    assert.strictEqual(await evaluate(cdp, `document.querySelectorAll("#cutoffTimeline .mark.si").length`), 3, "timeline should render 3 SI markers");
+    assert.strictEqual(await evaluate(cdp, `document.querySelectorAll("#cutoffTimeline .ot-tick").length`), 7, "timeline axis should have 7 ticks (06..24)");
+    assert.ok(await evaluate(cdp, `document.querySelectorAll("#sidebarNav .nav-item svg").length === 8`), "8 lightweight nav icons should exist");
+    await evaluate(cdp, `(() => { const s = document.querySelector("#opsSelect"); s.value = "ops-import"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(220);
+    assert.strictEqual(await evaluate(cdp, `document.querySelectorAll("#cutoffTimeline .ot-row").length`), 2, "timeline should refresh for ops-import (2 cut-off rows)");
+    await evaluate(cdp, `(() => { const s = document.querySelector("#opsSelect"); s.value = "ops-export"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    await navigate(cdp, pageUrl);
+    await sleep(250);
   });
 
   console.log("== Desktop 1280x800 ==");

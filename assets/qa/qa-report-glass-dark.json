@@ -6,8 +6,8 @@
     "390": {
       "overflow": {
         "dashboard": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -56,13 +56,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-dashboard-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 3326
           }
         },
         "shipments": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -82,42 +82,42 @@
             },
             {
               "cls": "TH",
-              "right": 444,
-              "w": 123
+              "right": 458,
+              "w": 117
             },
             {
               "cls": "TH",
-              "right": 638,
-              "w": 194
+              "right": 645,
+              "w": 187
+            },
+            {
+              "cls": "sort-btn",
+              "right": 566,
+              "w": 98
+            },
+            {
+              "cls": "sort-ind",
+              "right": 566,
+              "w": 5
             },
             {
               "cls": "TH",
-              "right": 865,
-              "w": 227
-            },
-            {
-              "cls": "TH",
-              "right": 958,
-              "w": 92
-            },
-            {
-              "cls": "TH",
-              "right": 1094,
-              "w": 136
+              "right": 867,
+              "w": 222
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17145,
+          "htmlLength": 20660,
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-shipments-390.png",
           "size": {
-            "width": 391,
-            "height": 2416
+            "width": 435,
+            "height": 2513
           }
         },
         "docs": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -134,11 +134,6 @@
               "cls": "TR",
               "right": 1030,
               "w": 1000
-            },
-            {
-              "cls": "TH",
-              "right": 431,
-              "w": 87
             },
             {
               "cls": "TH",
@@ -159,6 +154,11 @@
               "cls": "TBODY",
               "right": 1030,
               "w": 1000
+            },
+            {
+              "cls": "row-warn",
+              "right": 1030,
+              "w": 1000
             }
           ],
           "heading": "Chứng từ XNK & Tracking lô hàng",
@@ -166,13 +166,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-docs-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 6002
           }
         },
         "audit": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -189,11 +189,6 @@
               "cls": "TR",
               "right": 756,
               "w": 726
-            },
-            {
-              "cls": "TH",
-              "right": 410,
-              "w": 88
             },
             {
               "cls": "TH",
@@ -214,6 +209,11 @@
               "cls": "TBODY",
               "right": 756,
               "w": 726
+            },
+            {
+              "cls": "TR",
+              "right": 756,
+              "w": 726
             }
           ],
           "heading": "Kiểm soát bảng giá cước & Đối soát Debit Note",
@@ -221,13 +221,13 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-audit-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 1430
           }
         },
         "carriers": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -276,68 +276,68 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-carriers-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 1438
           }
         },
         "contacts": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
               "cls": "contact-table",
-              "right": 852,
-              "w": 838
+              "right": 861,
+              "w": 847
             },
             {
               "cls": "THEAD",
-              "right": 852,
-              "w": 838
+              "right": 861,
+              "w": 847
             },
             {
               "cls": "TR",
-              "right": 852,
-              "w": 838
+              "right": 861,
+              "w": 847
             },
             {
               "cls": "TH",
-              "right": 447,
+              "right": 465,
               "w": 170
             },
             {
               "cls": "TH",
-              "right": 571,
-              "w": 124
+              "right": 579,
+              "w": 114
+            },
+            {
+              "cls": "sort-btn",
+              "right": 569,
+              "w": 94
+            },
+            {
+              "cls": "sort-ind",
+              "right": 569,
+              "w": 5
             },
             {
               "cls": "TH",
-              "right": 640,
+              "right": 649,
               "w": 69
-            },
-            {
-              "cls": "TH",
-              "right": 852,
-              "w": 212
-            },
-            {
-              "cls": "TBODY",
-              "right": 852,
-              "w": 838
             }
           ],
           "heading": "Danh bạ liên hệ",
-          "htmlLength": 25193,
+          "htmlLength": 30636,
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-contacts-390.png",
           "size": {
-            "width": 391,
-            "height": 3020
+            "width": 435,
+            "height": 3143
           }
         },
         "vision": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
             {
@@ -354,11 +354,6 @@
               "cls": "TR",
               "right": 919,
               "w": 905
-            },
-            {
-              "cls": "TH",
-              "right": 415,
-              "w": 178
             },
             {
               "cls": "TH",
@@ -379,6 +374,11 @@
               "cls": "TH",
               "right": 816,
               "w": 89
+            },
+            {
+              "cls": "TH",
+              "right": 919,
+              "w": 103
             }
           ],
           "heading": "POD, Container/Seal & Quản lý Claims",
@@ -386,20 +386,15 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-vision-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 2177
           }
         },
         "workflows": {
-          "docScrollWidth": 391,
-          "innerWidth": 391,
+          "docScrollWidth": 435,
+          "innerWidth": 435,
           "horizontalOverflow": false,
           "overflowing": [
-            {
-              "cls": "wf-arrow",
-              "right": 411,
-              "w": 16
-            },
             {
               "cls": "wf-node",
               "right": 581,
@@ -434,6 +429,11 @@
               "cls": "wf-node-step",
               "right": 763,
               "w": 132
+            },
+            {
+              "cls": "wf-node-title",
+              "right": 763,
+              "w": 132
             }
           ],
           "heading": "Quy trình tự động hóa Logistics & XNK",
@@ -441,7 +441,7 @@
           "sidebarVisible": false,
           "screenshot": "assets/qa/glass-dark-workflows-390.png",
           "size": {
-            "width": 391,
+            "width": 435,
             "height": 2407
           }
         }
@@ -487,7 +487,7 @@
             {
               "cls": "TH",
               "right": 1350,
-              "w": 136
+              "w": 137
             },
             {
               "cls": "TBODY",
@@ -502,21 +502,21 @@
             {
               "cls": "TD",
               "right": 1350,
-              "w": 136
+              "w": 137
             },
             {
               "cls": "row-actions",
               "right": 1340,
-              "w": 116
+              "w": 117
             }
           ],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17145,
+          "htmlLength": 20660,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dark-shipments-1280.png",
           "size": {
             "width": 1280,
-            "height": 1635
+            "height": 1700
           }
         },
         "docs": {
@@ -608,12 +608,12 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Danh bạ liên hệ",
-          "htmlLength": 25193,
+          "htmlLength": 30636,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dark-contacts-1280.png",
           "size": {
             "width": 1280,
-            "height": 2068
+            "height": 2315
           }
         },
         "vision": {
@@ -660,7 +660,7 @@
           "screenshot": "assets/qa/glass-dark-dashboard-1440.png",
           "size": {
             "width": 1440,
-            "height": 1732
+            "height": 1773
           }
         },
         "shipments": {
@@ -669,12 +669,12 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Lô hàng & Nghiệp vụ lõi",
-          "htmlLength": 17145,
+          "htmlLength": 20660,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dark-shipments-1440.png",
           "size": {
             "width": 1440,
-            "height": 1502
+            "height": 1637
           }
         },
         "docs": {
@@ -688,7 +688,7 @@
           "screenshot": "assets/qa/glass-dark-docs-1440.png",
           "size": {
             "width": 1440,
-            "height": 3462
+            "height": 3503
           }
         },
         "audit": {
@@ -725,12 +725,12 @@
           "horizontalOverflow": false,
           "overflowing": [],
           "heading": "Danh bạ liên hệ",
-          "htmlLength": 25193,
+          "htmlLength": 30636,
           "sidebarVisible": true,
           "screenshot": "assets/qa/glass-dark-contacts-1440.png",
           "size": {
             "width": 1440,
-            "height": 1823
+            "height": 1975
           }
         },
         "vision": {
@@ -744,7 +744,7 @@
           "screenshot": "assets/qa/glass-dark-vision-1440.png",
           "size": {
             "width": 1440,
-            "height": 1008
+            "height": 1049
           }
         },
         "workflows": {
@@ -758,7 +758,7 @@
           "screenshot": "assets/qa/glass-dark-workflows-1440.png",
           "size": {
             "width": 1440,
-            "height": 1603
+            "height": 1644
           }
         }
       },

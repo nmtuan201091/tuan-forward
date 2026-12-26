@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bàn điều phối — LogiAI OS (hướng B)</title>
+<style>
+  :root {
+    --side: #1e2632;
+    --side-2: #273140;
+    --side-text: #c7d0da;
+    --side-muted: #8b97a5;
+    --bg: #edf0f4;
+    --panel: #ffffff;
+    --line: #d4dae1;
+    --line-soft: #e5e9ee;
+    --text: #1a232e;
+    --muted: #5b6878;
+    --navy: #234a78;
+    --navy-soft: #e7eef6;
+    --ok: #1c6b45;
+    --ok-bg: #e3f0e8;
+    --warn: #7c5100;
+    --warn-bg: #fbf1dc;
+    --crit: #9f281d;
+    --crit-bg: #f9e5e2;
+    --done: #5a6675;
+    --done-bg: #eceff3;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.45; }
+  button, select, input { font: inherit; color: inherit; }
+
+  .layout { display: flex; min-height: 100vh; }
+  .side { width: 228px; flex: 0 0 228px; background: var(--side); color: var(--side-text); display: flex; flex-direction: column; }
+  .side-brand { display: flex; align-items: center; gap: 9px; padding: 14px 16px 12px; border-bottom: 1px solid #2c3746; }
+  .side-brand svg { width: 26px; height: 26px; flex: 0 0 auto; color: #e6edf4; }
+  .side-brand .name { font-size: 15px; font-weight: 700; color: #ffffff; line-height: 1.2; }
+  .side-brand .name small { display: block; font-size: 11px; font-weight: 500; color: var(--side-muted); letter-spacing: 0; }
+  .side nav { padding: 8px 8px; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; }
+  .nav-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border: 0; background: transparent; color: var(--side-text); text-align: left; cursor: pointer; border-radius: 4px; font-size: 13.5px; text-decoration: none; }
+  .nav-item svg { width: 16px; height: 16px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
+  .nav-item:hover { background: var(--side-2); color: #ffffff; }
+  .nav-item.is-active { background: #2f3c4e; color: #ffffff; font-weight: 600; }
+  .side-user { padding: 12px 14px; border-top: 1px solid #2c3746; display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 30px; height: 30px; border-radius: 4px; background: #37465b; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  .side-user .who { min-width: 0; }
+  .side-user .who b { display: block; font-size: 12.5px; color: #ffffff; font-weight: 600; }
+  .side-user .who span { display: block; font-size: 11.5px; color: var(--side-muted); }
+
+  .app { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .topbar { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .topbar .ops-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .topbar label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .topbar select { height: 34px; border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 0 8px; font-size: 13.5px; max-width: 300px; }
+  .topbar .grow { flex: 1 1 40px; }
+  .search { position: relative; flex: 0 1 230px; }
+  .search svg { position: absolute; left: 8px; top: 50%; width: 15px; height: 15px; transform: translateY(-50%); color: var(--muted); stroke: currentColor; fill: none; stroke-width: 1.6; }
+  .search input { width: 100%; height: 34px; padding: 0 8px 0 29px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font-size: 13px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #f4f6f9; }
+  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1c3d63; }
+  .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; }
+
+  .content { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+  .strip .cell { padding: 9px 14px; border-left: 1px solid var(--line-soft); min-width: 0; }
+  .strip .cell:first-child { border-left: 0; }
+  .strip .k { font-size: 12px; color: var(--muted); }
+  .strip .v { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; letter-spacing: -0.01em; }
+  .strip .v small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .strip .s { font-size: 12px; color: var(--muted); }
+  .strip .s.neg { color: var(--crit); }
+
+  .workspace { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.82fr); gap: 12px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .panel-head h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .panel-head .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { height: 30px; padding: 0 10px; border: 0; border-left: 1px solid var(--line); background: #fff; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .seg button:first-child { border-left: 0; }
+  .seg button.is-active { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+
+  .table-scroll { overflow-x: auto; }
+  table.grid { width: 100%; border-collapse: collapse; min-width: 700px; }
+  table.grid th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #fafbfc; }
+  table.grid td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  table.grid tbody tr { cursor: pointer; }
+  table.grid tbody tr:hover td { background: #f5f7fa; }
+  table.grid tbody tr.is-selected td { background: var(--navy-soft); }
+  table.grid tbody tr.is-selected td:first-child { font-weight: 700; }
+  .id { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .strong { font-weight: 600; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 3px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .tag i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .tag.critical { background: var(--crit-bg); color: var(--crit); }
+  .tag.warning { background: var(--warn-bg); color: var(--warn); }
+  .tag.on_track { background: var(--ok-bg); color: var(--ok); }
+  .tag.done { background: var(--done-bg); color: var(--done); }
+  .empty { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
+
+  .detail-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .detail-head .t { font-family: var(--mono); font-size: 16px; font-weight: 700; }
+  .detail-head .c { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tabs button { border: 0; background: none; padding: 8px 9px; min-height: 36px; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.is-active { color: var(--navy); font-weight: 600; border-bottom-color: var(--navy); }
+  .detail-body { padding: 12px 14px 14px; }
+  .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 16px; margin: 0; }
+  .field-grid .f { min-width: 0; }
+  .field-grid dt { font-size: 12px; color: var(--muted); margin: 0 0 1px; }
+  .field-grid dd { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .steps { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 0; }
+  .steps li { flex: 1 1 80px; min-width: 74px; font-size: 11.5px; color: var(--muted); position: relative; padding-top: 12px; line-height: 1.3; }
+  .steps li::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 3px; background: var(--line-soft); }
+  .steps li.done { color: var(--ok); }
+  .steps li.done::before { background: var(--ok); }
+  .steps li.current { color: var(--navy); font-weight: 700; }
+  .steps li.current::before { background: var(--navy); }
+  .note-box { margin-top: 12px; padding: 9px 10px; background: #f6f8fa; border: 1px solid var(--line-soft); border-radius: 3px; font-size: 12.5px; color: var(--muted); }
+  .note-box b { color: var(--text); }
+  .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 5px 10px; font-size: 13px; margin: 0; }
+  .kv dt { color: var(--muted); font-size: 12px; }
+  .kv dd { margin: 0; }
+  .detail-actions { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line-soft); flex-wrap: wrap; align-items: center; }
+  .detail-actions .msg { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .detail-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .list-mini { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  .list-mini li { padding: 6px 0; border-bottom: 1px dashed var(--line-soft); display: flex; justify-content: space-between; gap: 10px; }
+  .list-mini li:last-child { border-bottom: 0; }
+  .list-mini .r { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .subhead { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 4px; }
+  .subhead:first-child { margin-top: 0; }
+
+  @media (max-width: 1080px) {
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .strip .cell:nth-child(3) { border-left: 0; }
+  }
+  @media (max-width: 820px) {
+    .layout { flex-direction: column; }
+    .side { width: 100%; flex: 0 0 auto; }
+    .side nav { flex-direction: row; overflow-x: auto; padding: 6px 8px; }
+    .nav-item { white-space: nowrap; flex: 0 0 auto; min-height: 44px; }
+    .nav-item span { font-size: 13px; }
+    .side-user { display: none; }
+    .side-brand { padding: 10px 12px; }
+    .content { padding: 10px; }
+    .topbar { padding: 8px 10px; }
+    .topbar select { max-width: 100%; flex: 1 1 160px; }
+    .search { flex: 1 1 100%; order: 5; }
+    .btn { min-height: 44px; }
+    body { font-size: 15px; }
+    .field-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <div class="side-brand">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="14" width="22" height="4" fill="currentColor" stroke="none"/><rect x="5" y="6" width="6" height="8" fill="none"/><rect x="15" y="4" width="6" height="10" fill="none"/></svg>
+      <div class="name">LogiAI<small>Điều hành logistics</small></div>
+    </div>
+    <nav id="nav" aria-label="Màn hình chính"></nav>
+    <div class="side-user">
+      <span class="avatar" aria-hidden="true">TQ</span>
+      <div class="who"><b>Trần Minh Quân</b><span>Quản trị vận hành</span></div>
+    </div>
+  </aside>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="ops-wrap">
+        <label for="opsSelect">Mảng vận hành</label>
+        <select id="opsSelect"></select>
+      </div>
+      <div class="grow"></div>
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>
+        <input id="searchInput" type="search" placeholder="Tìm lô, khách, B/L…" aria-label="Tìm lô hàng" />
+      </div>
+      <button class="btn" type="button" id="btnExport">Xuất Excel</button>
+      <button class="btn primary" type="button" id="btnCreate">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Tạo lô
+      </button>
+    </header>
+
+    <main class="content">
+      <section class="strip" id="strip" aria-label="Chỉ số vận hành"></section>
+
+      <div class="workspace">
+        <section class="panel" aria-label="Danh sách lô hàng">
+          <div class="panel-head">
+            <h2>Danh sách lô</h2>
+            <span class="sub" id="listCount" style="margin-top:0"></span>
+            <div class="right">
+              <div class="seg" role="group" aria-label="Lọc nhanh">
+                <button type="button" class="is-active" data-filter="all">Tất cả</button>
+                <button type="button" data-filter="attention">Cần chú ý</button>
+              </div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="grid" id="shipTable">
+              <thead>
+                <tr>
+                  <th>Mã lô</th>
+                  <th>Khách hàng</th>
+                  <th>Tuyến</th>
+                  <th>ETD → ETA</th>
+                  <th>Chặng</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="shipRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="detail-col">
+        <section class="panel" aria-label="Hồ sơ lô đang chọn">
+          <div id="detailHead"></div>
+          <div class="tabs" id="detailTabs" role="tablist" aria-label="Thông tin lô"></div>
+          <div class="detail-body" id="detailBody" role="tabpanel"></div>
+          <div class="detail-actions">
+            <button class="btn primary" type="button" id="btnOpenDetail">Mở hồ sơ</button>
+            <button class="btn" type="button" id="btnPrintDetail">In báo giá</button>
+            <span class="msg" id="detailMsg" aria-live="polite"></span>
+          </div>
+        </section>
+        <section class="panel" aria-label="Cut-off hôm nay">
+          <div class="panel-head"><h2>Cut-off hôm nay</h2><span class="sub" id="cutoffCount" style="margin-top:0"></span></div>
+          <ul class="list-mini" id="cutoffMini" style="padding:4px 12px 10px"></ul>
+        </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="../redesigned/data.js"></script>
+<script>
+(function () {
+  "use strict";
+  var D = window.LOGI_DATA || {};
+  var ICONS = {
+    dashboard: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+    shipment: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/>',
+    docs: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
+    freight: '<rect x="5" y="3" width="14" height="18"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+    carriers: '<path d="M3 16l9-4 9 4-2 4H5l-2-4z"/><path d="M12 12V5M8 5h8"/>',
+    contacts: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><path d="M16 5a3 3 0 010 6"/><path d="M18 20c0-2-1-4-3-5"/>',
+    vision: '<rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13" r="3"/><path d="M8 7l1.5-3h5L16 7"/>',
+    workflows: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 7.2l7 4.3M15.5 13.2l-7 4.3"/>'
+  };
+  var NAV = [
+    ["dashboard", "Tổng quan"], ["shipment", "Lô hàng & Booking"], ["docs", "Chứng từ & Tracking"],
+    ["freight", "Cước & Debit"], ["carriers", "Nhà vận chuyển"], ["contacts", "Danh bạ"],
+    ["vision", "POD & Claims"], ["workflows", "Quy trình"]
+  ];
+  var STATUS = { critical: "Cần xử lý ngay", warning: "Cần theo dõi", on_track: "Đúng kế hoạch", done: "Đã xong" };
+  var TABS = [["overview", "Tổng quan"], ["booking", "Booking"], ["docs", "Chứng từ"], ["invoice", "Hoá đơn"]];
+  var STAGES = (D.shipmentStages || []).map(function (s) { return s.label; });
+  var opsList = D.operations || [];
+  var activeOpsId = opsList.length ? opsList[0].id : "";
+  var selectedId = null;
+  var activeTab = "overview";
+  var filter = "all";
+  var query = "";
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var money = function (n) { return (Number(n) || 0).toLocaleString("vi-VN"); };
+
+  var opsSelect = document.getElementById("opsSelect");
+  opsSelect.innerHTML = opsList.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.shortName || o.name) + "</option>"; }).join("");
+  opsSelect.value = activeOpsId;
+
+  document.getElementById("nav").innerHTML = NAV.map(function (n, i) {
+    return '<a class="nav-item' + (i === 0 ? " is-active" : "") + '" href="#" aria-current="' + (i === 0 ? "page" : "false") + '" data-nav="' + n[0] + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n[0]] + "</svg><span>" + esc(n[1]) + "</span></a>";
+  }).join("");
+
+  function ops() { for (var i = 0; i < opsList.length; i++) if (opsList[i].id === activeOpsId) return opsList[i]; return opsList[0] || { shipments: [], risks: [] }; }
+  function core(id) { var a = D.coreShipments || []; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
+  function cutoff(id) { var a = D.cutOffDeadlines || []; for (var i = 0; i < a.length; i++) if (a[i].shipmentId === id) return a[i]; return null; }
+
+  function listShipments() {
+    var arr = ops().shipments || [];
+    var q = (query || "").trim().toLowerCase();
+    return arr.filter(function (s) {
+      if (filter === "attention" && s.status !== "critical" && s.status !== "warning") return false;
+      if (!q) return true;
+      return [s.id, s.customer, s.route, s.carrier, s.blNumber, s.stageLabel].join(" ").toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function renderStrip() {
+    var o = ops();
+    var receivable = 0;
+    (D.coreShipments || []).forEach(function (s) {
+      var inv = s.invoice || {};
+      var amt = Number(inv.amount) || 0, paid = Number(inv.paidAmount) || 0;
+      if (inv.invoiceNo && amt > paid) receivable += amt - paid;
+    });
+    var gap = (Number(o.otifRate) || 0) - (Number(o.otifTarget) || 0);
+    document.getElementById("strip").innerHTML =
+      '<div class="cell"><div class="k">OTIF tháng</div><div class="v">' + (Number(o.otifRate) || 0).toLocaleString("vi-VN") + '<small>%</small></div><div class="s' + (gap < 0 ? " neg" : "") + '">Mục tiêu ' + (o.otifTarget || "—") + "%, " + (gap < 0 ? "thiếu " : "vượt ") + Math.abs(gap).toFixed(1) + ' điểm</div></div>' +
+      '<div class="cell"><div class="k">Lô đang chạy</div><div class="v">' + (o.activeShipments || 0) + '</div><div class="s">Kế hoạch ' + (o.plannedShipments || 0) + ' lô</div></div>' +
+      '<div class="cell"><div class="k">Cước phí tháng</div><div class="v">' + money(o.freightCostM) + '<small>Tr</small></div><div class="s">Rủi ro DEM/DET ' + money(o.detDemRiskM) + ' Tr</div></div>' +
+      '<div class="cell"><div class="k">Công nợ phải thu</div><div class="v">' + (receivable / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + '<small>Tr</small></div><div class="s">Hoá đơn chưa thu đủ</div></div>';
+  }
+
+  function renderRows() {
+    var rows = listShipments();
+    document.getElementById("listCount").textContent = rows.length + " / " + (ops().shipments || []).length + " lô";
+    document.getElementById("shipRows").innerHTML = rows.length ? rows.map(function (s) {
+      return '<tr class="' + (s.id === selectedId ? "is-selected" : "") + '" data-id="' + esc(s.id) + '">' +
+        '<td><span class="id">' + esc(s.id) + '</span><span class="sub">' + esc(s.mode || "") + "</span></td>" +
+        "<td>" + esc(s.customer || "") + '<span class="sub">' + esc(s.carrier || "") + "</span></td>" +
+        "<td>" + esc(s.route || "") + '<span class="sub">' + esc(s.blNumber || "") + "</span></td>" +
+        '<td class="mono" style="font-size:12px">' + esc(s.etd || "—") + "<br/>" + esc(s.eta || "—") + "</td>" +
+        "<td>" + esc(s.stageLabel || "") + '<span class="sub">' + (Number(s.progress) || 0) + "%</span></td>" +
+        '<td><span class="tag ' + esc(s.status || "") + '"><i></i>' + esc(STATUS[s.status] || s.status || "") + "</span></td></tr>";
+    }).join("") : '<tr><td colspan="6"><div class="empty">Không có lô phù hợp bộ lọc.</div></td></tr>';
+  }
+
+  function selected() {
+    var arr = ops().shipments || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === selectedId) return arr[i];
+    return null;
+  }
+
+  function renderDetailHead() {
+    var s = selected();
+    var box = document.getElementById("detailHead");
+    if (!s) { box.innerHTML = '<div class="empty">Chọn một lô trong danh sách để xem hồ sơ.</div>'; return; }
+    box.innerHTML = '<div class="detail-head"><div><div class="t">' + esc(s.id) + '</div><div class="c">' + esc(s.customer || "") + "</div></div>" +
+      '<span class="tag ' + esc(s.status || "") + '"><i></i>' + esc(STATUS[s.status] || s.status || "") + "</span></div>";
+  }
+
+  function renderTabs() {
+    document.getElementById("detailTabs").innerHTML = TABS.map(function (t) {
+      return '<button type="button" role="tab" aria-selected="' + (activeTab === t[0]) + '" class="' + (activeTab === t[0] ? "is-active" : "") + '" data-tab="' + t[0] + '">' + t[1] + "</button>";
+    }).join("");
+  }
+
+  function kv(rows) {
+    return '<dl class="kv">' + rows.map(function (r) { return "<dt>" + r[0] + '</dt><dd>' + r[1] + "</dd>"; }).join("") + "</dl>";
+  }
+
+  function renderDetailBody() {
+    var s = selected();
+    var body = document.getElementById("detailBody");
+    if (!s) { body.innerHTML = '<div class="empty">Chưa chọn lô.</div>'; return; }
+    var c = core(s.id) || {};
+    var bk = c.booking || {};
+    var inv = c.invoice || {};
+    if (activeTab === "overview") {
+      var idx = (D.shipmentStages || []).findIndex(function (st) { return st.id === c.stage; });
+      if (idx < 0) idx = Math.min(STAGES.length - 1, Math.max(0, Number(s.stageIndex) || 0));
+      body.innerHTML = '<div class="field-grid">' +
+        '<div class="f"><dt>Khách hàng</dt><dd>' + esc(c.customer || s.customer || "—") + "</dd></div>" +
+        '<div class="f"><dt>Tuyến / phương thức</dt><dd>' + esc((c.route || s.route || "—") + " • " + (c.mode || s.mode || "")) + "</dd></div>" +
+        '<div class="f"><dt>ETD → ETA</dt><dd class="mono">' + esc((c.etd || s.etd || "—") + " → " + (c.eta || s.eta || "—")) + "</dd></div>" +
+        '<div class="f"><dt>Hãng tàu / B/L</dt><dd>' + esc((bk.carrier || s.carrier || "—") + " / " + (s.blNumber || "—")) + "</dd></div>" +
+        '<div class="f"><dt>Chặng hiện tại</dt><dd>' + esc(s.stageLabel || (STAGES[idx] || "—")) + "</dd></div>" +
+        '<div class="f"><dt>Phụ trách</dt><dd>' + esc(c.owner || "—") + "</dd></div></div>" +
+        '<ul class="steps" aria-label="Tiến trình 8 chặng">' + STAGES.map(function (st, i) {
+          return '<li class="' + (i < idx ? "done" : i === idx ? "current" : "") + '">' + esc(st) + "</li>";
+        }).join("") + "</ul>" +
+        (s.aiNote ? '<div class="note-box"><b>Ghi chú điều phối:</b> ' + esc(s.aiNote) + "</div>" : "");
+    } else if (activeTab === "booking") {
+      var cut = cutoff(s.id) || {};
+      body.innerHTML = kv([
+        ["Số booking", esc(bk.bookingNo || "—")],
+        ["Hãng tàu", esc(bk.carrier || s.carrier || "—")],
+        ["Tàu / chuyến", esc((bk.vessel || "—") + " " + (bk.voyage || ""))],
+        ["Trạng thái booking", esc(bk.status || "—")],
+        ["SI cut-off", esc(bk.siCutoff || cut.siCutoff || "—")],
+        ["CFS cut-off", esc(bk.cfsCutoff || cut.cfsCutoff || "—")],
+        ["Container dự kiến", esc((bk.containers || []).map(function (x) { return (x.qty || 0) + " × " + (x.type || ""); }).join(", ") || "—")],
+        ["Vận đơn", esc(s.blNumber || "—")]
+      ]);
+    } else if (activeTab === "docs") {
+      var docs = c.documents || [];
+      var items = ["Hoá đơn thương mại", "Packing List", "Vận đơn (B/L)", "Giấy chứng nhận xuất xứ"];
+      body.innerHTML = (docs.length
+        ? '<div class="subhead">Tài liệu đã tải (' + docs.length + ")</div><ul class=\"list-mini\">" + docs.map(function (d) { return "<li><span>" + esc(d.name) + '</span><span class="r">' + esc(d.sizeLabel || "") + "</span></li>"; }).join("") + "</ul>"
+        : '<div class="note-box">Chưa có tệp đính kèm trong hồ sơ lô này.</div>') +
+        '<div class="subhead">Checklist cơ bản</div><ul class="list-mini">' + items.map(function (n, i) {
+          return "<li><span>" + n + '</span><span class="r">' + (i === 0 && docs.length ? "Đã có" : "Cần kiểm tra") + "</span></li>";
+        }).join("") + "</ul>";
+    } else {
+      var payments = inv.payments || [];
+      var amount = Number(inv.amount) || 0, paid = Number(inv.paidAmount) || 0;
+      body.innerHTML = kv([
+        ["Số hoá đơn", esc(inv.invoiceNo || "—")],
+        ["Ngày phát hành / hạn", esc((inv.issuedAt || "—") + " / " + (inv.dueDate || "—"))],
+        ["Giá trị", '<span class="mono">' + money(amount) + " đ</span>"],
+        ["Đã thu", '<span class="mono">' + money(paid) + " đ</span>"],
+        ["Còn lại", '<span class="mono">' + money(Math.max(0, amount - paid)) + " đ</span>"],
+        ["Số giao dịch", String(payments.length)]
+      ]) + (payments.length
+        ? '<div class="subhead">Lịch sử thanh toán</div><ul class="list-mini">' + payments.map(function (p) { return "<li><span>" + esc(p.date || "") + " • " + esc(p.method || "") + '</span><span class="r mono">' + money(p.amount) + " đ</span></li>"; }).join("") + "</ul>"
+        : "");
+    }
+  }
+
+  function renderDetail() {
+    var arr = ops().shipments || [];
+    if (!selectedId || !arr.some(function (s) { return s.id === selectedId; })) selectedId = arr.length ? arr[0].id : null;
+    renderRows(); renderDetailHead(); renderTabs(); renderDetailBody();
+  }
+
+  function renderAll() { renderStrip(); renderDetail(); }
+
+  function renderCutoffMini() {
+    var o = ops();
+    var ids = {};
+    (o.shipments || []).forEach(function (s) { ids[s.id] = true; });
+    var entries = (D.cutOffDeadlines || []).filter(function (c) { return ids[c.shipmentId]; });
+    var box = document.getElementById("cutoffMini");
+    var cnt = document.getElementById("cutoffCount");
+    if (cnt) cnt.textContent = entries.length + " mốc";
+    if (!box) return;
+    box.innerHTML = entries.length ? entries.map(function (c) {
+      return '<li><span><span class="strong mono">' + esc(c.shipmentId) + '</span><span class="sub">CFS ' + esc(c.cfsCutoff || "—") + ' / SI ' + esc(c.siCutoff || "—") + "</span></span>" +
+        '<span class="r" style="' + (c.docsUpdated ? "color:var(--ok)" : "color:var(--crit)") + '">' + (c.docsUpdated ? "Đã cập nhật" : "Thiếu chứng từ") + "</span></li>";
+    }).join("") : '<li><span class="sub">Chưa có mốc cut-off cho mảng này.</span></li>';
+  }
+
+  opsSelect.addEventListener("change", function () { activeOpsId = opsSelect.value; selectedId = null; renderAll(); renderCutoffMini(); });
+  document.getElementById("searchInput").addEventListener("input", function (e) { query = e.target.value; renderRows(); });
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target.closest("[data-filter]") : null;
+    if (t) {
+      filter = t.getAttribute("data-filter");
+      Array.prototype.forEach.call(document.querySelectorAll("[data-filter]"), function (b) { b.classList.toggle("is-active", b === t); });
+      renderRows();
+      return;
+    }
+    var tab = e.target.closest ? e.target.closest("[data-tab]") : null;
+    if (tab) { activeTab = tab.getAttribute("data-tab"); renderDetail(); return; }
+    var row = e.target.closest ? e.target.closest("#shipRows tr[data-id]") : null;
+    if (row) { selectedId = row.getAttribute("data-id"); activeTab = "overview"; renderDetail(); return; }
+    var nav = e.target.closest ? e.target.closest("[data-nav]") : null;
+    if (nav) {
+      e.preventDefault();
+      Array.prototype.forEach.call(document.querySelectorAll("[data-nav]"), function (a) { a.classList.remove("is-active"); });
+      nav.classList.add("is-active");
+      return;
+    }
+  });
+  document.getElementById("btnCreate").addEventListener("click", function () { document.getElementById("detailMsg").textContent = "Bản phác thảo: mở form tạo lô khi triển khai"; });
+  document.getElementById("btnExport").addEventListener("click", function () { document.getElementById("detailMsg").textContent = "Bản phác thảo: xuất danh sách đang lọc khi triển khai"; });
+  document.getElementById("btnOpenDetail").addEventListener("click", function () { document.getElementById("detailMsg").textContent = "Bản phác thảo: mở hồ sơ đầy đủ khi triển khai"; });
+  document.getElementById("btnPrintDetail").addEventListener("click", function () { document.getElementById("detailMsg").textContent = "Bản phác thảo: in báo giá khi triển khai"; });
+
+  renderAll();
+  renderCutoffMini();
+})();
+</script>
+</body>
+</html>

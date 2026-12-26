@@ -11,3 +11,6 @@ node_modules/
 
 # Thư mục cấu hình gh CLI (chứa token, không commit)
 .gh-config/
+
+# Hồ sơ gu thiết kế cục bộ của skill huashu-design (không thuộc app)
+.huashu-design/

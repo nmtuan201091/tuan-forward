@@ -193,6 +193,43 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ---
 
+### 1.14e. Phase 1.20 — Theme B “Bàn điều phối” + trục giờ cut-off C ✅ ĐÃ XONG (26/12/2026)
+
+- [x] Chốt hướng thiết kế **B + trục giờ C** (`design-demos/direction-approved.md`); 6 hướng + 3 draft + ảnh + polish log trong `design-demos/`.
+- [x] `redesigned/ops.css` thay `glass.css` (nạp sau `theme.css`): sidebar tối, panel trắng viền 1px bo 4px, navy `#234a78`, status màu chức năng, dark theme riêng (`#0f1318/#141a21`), chart tokens, ~240 dark override sinh từ `theme.css`.
+- [x] Trục thời gian cut-off 06:00–24:00 trên dashboard (`#cutoffTimelineCard`), mốc CFS/SI cho 3 lô ops-export, lọc theo mảng.
+- [x] Bộ icon nét mảnh mới (brand logo, 8 nav, topbar), bỏ mũi tên cuối nhãn nút; `index.html` dùng logo mới cả ở login.
+- [x] Kiểm thử: E2E **53/53 PASS**, smoke PASS, `ops-audit.cjs` 8/8 views × 2 theme, contrast **0 dưới AA** × 2 theme, `visual-qa --tag ops` × 2 theme `issues: none`; `glass-audit.cjs` giữ cho rollback glass.css.
+- [ ] Giới hạn: chưa test Firefox/Safari/Edge thật; chưa commit/push; MVP frontend dự kiến React + Vite + TS + TanStack Query.
+
+### 1.14d. Phase 1.19 — Nền tảng frontend: History API Back/Forward, IndexedDB tệp upload, color-scheme ✅ ĐÃ XONG (26/12/2026)
+
+- [x] **History API đầy đủ:** `pushState` cho điều hướng người dùng (view/lô/tab/ops/global search), `popstate` + `hashchange` qua `handleHistoryNavigation()` + `lastAppliedHash`; Back/Forward trình duyệt duyệt đúng view/lô/tab; dirty-guard khi Back/Forward còn form dở (Ở lại giữ nguyên hash + form; Rời đi mới áp hash đích).
+- [x] **IndexedDB lưu tệp upload** (`logiai-files-v1`/`files`): tệp màn Chứng từ (`g:<docId>`) + tài liệu lô (`s:<shipId>:<docId>`) lưu khi bật tự lưu; khôi phục sau F5 (cập nhật `nextUploadId`); đồng bộ khi thêm/thay thế/xoá/hoàn tác/reset/tắt tự lưu; Cài đặt có `#idbFileCount` + nút `#btnClearIdbFiles`; mọi lỗi IDB bị bắt (fallback RAM).
+- [x] **Native color-scheme** light/dark theo `html[data-theme]`.
+- [x] Kiểm thử: smoke PASS; E2E **52/52 PASS** (thêm 2 check); glass-audit/visual-qa/contrast-audit giữ nguyên (0 dưới AA cả 2 theme). Giới hạn: chưa lưu claim/vision vào IDB, chưa đồng bộ backend, chưa test Firefox/Safari/Edge.
+
+### 1.14c. Phase 1.18 — Bảng dữ liệu, tìm kiếm toàn cục, xuất Excel/in báo cáo, a11y, contrast Sáng AA ✅ ĐÃ XONG (25/12/2026)
+
+- [x] Bảng **Lô hàng** & **Danh bạ**: sort 3 trạng thái tăng/giảm/mặc định (`aria-sort`), phân trang (chọn số dòng/trang, Trước/Sau, `aria-live`), chọn nhiều + bulk bar (xuất Excel đã chọn, xoá đã chọn có xác nhận + hoàn tác batch `shipmentBatch`/`contactBatch`, bỏ chọn).
+- [x] **Tìm kiếm toàn cục Ctrl/Cmd+K**: palette `role=dialog` + combobox/listbox/option, tìm lô hàng/liên hệ/debit note/tàu-chuyến/quy trình, ↑↓/Enter/Esc, focus trap, điều hướng đúng màn/modal.
+- [x] **Xuất Excel** `.xls` (HTML table + BOM UTF-8) cho lô hàng/danh bạ/dòng đã chọn; **in báo cáo lô hàng** theo bộ lọc + sort (`.print-doc#printArea`).
+- [x] **A11y/keyboard**: focus trap modal & palette + trả focus khi đóng modal, skip-link, `aria-sort`/nhãn checkbox/pager/bulk.
+- [x] **Contrast Sáng AA**: tối canvas gradient (`#154582→#235cad→#3673be→#447ec9`) + nền dòng highlight; `.row-warn/.row-bad` nền xanh đậm + inset border màu cảnh báo; `contrast-audit`: Sáng **0 dưới AA**, Tối 0 dưới AA.
+- [x] Kiểm thử: `node --check` PASS; smoke PASS; E2E **50/50 PASS** (thêm 4 check); `glass-audit` 11/11 cả 2 theme; `visual-qa` 2 theme `issues: none`; giới hạn: môi trường chỉ có Chromium/Google Chrome — **chưa test thật Firefox/Safari/Edge**.
+
+### 1.14a. Phase 1.16 — Nối hồ sơ lô: tab Tài liệu, liên kết dữ liệu, xoá mềm/hoàn tác, dirty-guard ✅ ĐÃ XONG (25/12/2026)
+
+> Thực hiện sau Phase 1.17b (trước đây gác lại sơ bộ). Không commit/push (chờ người dùng yêu cầu).
+
+- [x] Tab **Tài liệu** trong hồ sơ lô (`data-ship-tab="docs"`): upload/kéo-thả nhiều tệp, xem trước, **Thay thế** (version `v2 (thay cho …)`), **Xoá** (xác nhận + hoàn tác), checklist theo nhóm hàng/loại lô tự nhận diện (dùng `DATA.cargoProfiles` + tên tệp), tick tay, chọn profile thủ công, kết quả đối chiếu + nút **Đối chiếu tài liệu** (ghi lịch sử).
+- [x] Panel **Liên kết hồ sơ**: booking container ↔ phân bổ container ↔ cut-off ↔ compliance ↔ tracking (trạng thái khớp/lệch/số mục thiếu + nút mở nhanh tới tab Booking, card phân bổ, card cut-off, card soát giấy tờ, tra cứu hành trình).
+- [x] Xác nhận trước khi xoá (lô, liên hệ, container, tài liệu lô, dòng phí báo giá, công việc, thanh toán) + **xoá mềm** vào `state.recycleBin` + toast **Hoàn tác**.
+- [x] **Dirty-guard**: chặn rời view/tab/lô khi form có thay đổi chưa lưu (modal xác nhận); modal form có bar “Ở lại / Rời đi không lưu”; `beforeunload` cảnh báo.
+- [x] **Validate chéo**: ETA ≥ ETD, ngày thông quan ≥ ngày nộp, hạn thanh toán ≥ ngày phát hành, CFS cut-off ≤ SI cut-off, thanh toán ≤ còn phải thu, giá trị hoá đơn ≥ đã thu, trùng số booking/báo giá/tờ khai/hoá đơn, container dự kiến nguyên dương.
+- [x] **Xác nhận trước khi “Điền từ rate card”** (hiển thị số dòng phí bị thay + tổng tiền sau thay).
+- [x] Kiểm thử: `node --check` OK; smoke PASS; E2E **46/46 PASS** (thêm 2 check: tài liệu lô + liên kết; dirty-guard/validate/xoá mềm). Giới hạn: tệp chỉ lưu RAM theo phiên (không lưu vào JSON/localStorage), chưa OCR thật, liên kết chỉ đọc.
+
 ### 1.14. Phase 1.17 — Trải nghiệm vận hành & nền tảng ✅ ĐÃ XONG (25/12/2026)
 
 > Yêu cầu: “Phase 1.17 — Trải nghiệm vận hành & nền tảng” (Phase 1.16 nối hồ sơ lô mới chuẩn bị sơ bộ và được gác lại).
@@ -203,7 +240,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 - [x] Lưu localStorage (tuỳ chọn, mặc định tắt) + Xuất/Nhập JSON backup + Khôi phục dữ liệu mẫu (snapshot) + màn Cài đặt (data, hiển thị/định dạng cố định, tài khoản).
 - [x] Đăng nhập/đăng xuất mô phỏng bằng overlay + chọn tài khoản; phiên RAM, đồng bộ select sidebar + badge vai trò.
 - [x] Kiểm thử: smoke PASS; E2E **42/42 PASS**; `glass-audit` 11/11 cả 2 theme; visual QA 2 theme `issues: none`; contrast Sáng 38/1.543 dưới AA (0 dưới 3:1), Tối 0 dưới AA; `qa-states` 28 state, **73 ảnh `glass-*`**; cập nhật tài liệu, MANIFEST, zip, commit & push.
-- [ ] **Phase 1.16 (chưa làm — quay lại sau nếu muốn):** tab Tài liệu trong hồ sơ lô (upload/kéo thả, checklist theo loại lô, xoá/thay thế, kết quả đối chiếu); liên kết booking container ↔ phân bổ container ↔ cut-off ↔ compliance ↔ tracking; xác nhận trước khi xoá + xoá mềm/hoàn tác; dirty-guard; validate chéo ngày/số tiền/trùng số chứng từ; xác nhận trước khi “Điền từ rate card”.
+- [x] **Phase 1.16 ✅ ĐÃ XONG (25/12/2026):** xem mục 1.14a.
 - [ ] Mở rộng Phase 1.17 (tuỳ chọn): Back/Forward đầy đủ bằng pushState/popstate; lưu theme + preferences theo tài khoản/backend; cấu hình ngôn ngữ/định dạng thật; lưu File upload bằng IndexedDB; thông báo có lịch sử/đánh dấu đã đọc lưu localStorage.
 
 ---
@@ -216,7 +253,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 - [x] Áp dụng thật: `fmtD` cho bảng/chi tiết/in/lịch sử/thông báo; `fmtVnd` quy đổi hiển thị; `nowPartsInTz` cho tem thời gian mới; EN dịch nhãn chính (sidebar/topbar/tab/nút/Cài đặt/thông báo).
 - [x] Kiểm thử: smoke PASS; E2E **44/44 PASS**; `glass-audit` 11/11 cả 2 theme; visual QA 2 theme `issues: none`; contrast Sáng 38/1.543 dưới AA (0 dưới 3:1), Tối 0 dưới AA; `qa-states` 28 state, 73 ảnh `glass-*`; cập nhật tài liệu, MANIFEST, zip, commit & push.
 - [ ] Giới hạn: i18n chỉ phủ nhãn chính; ô nhập ngày/tiền gốc vẫn dd/mm/yyyy & VND; backend đồng bộ mới là hook, chưa có server thật; múi giờ chỉ tem thời gian mới; lịch sử tối đa 100 mục, mất khi xoá dữ liệu trình duyệt.
-- [ ] Vẫn còn tồn: **Phase 1.16** (nối hồ sơ lô), **Phase 1.18** (bảng dữ liệu/tìm kiếm toàn cục/a11y/nâng contrast Sáng AA).
+- [x] **Phase 1.18 đã xong (25/12/2026)** — xem mục 1.14c.
 
 ---
 
@@ -308,7 +345,7 @@ Chi tiết + bằng chứng: `QA-CHECKLIST.md`, ảnh `assets/qa/before-*` / `as
 
 ## 5. Thứ tự ưu tiên gợi ý
 
-1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push Phase 1.17; trên máy khác `gh repo clone nmtuan201091/tuan-forward`, sửa xong `git add -A && git commit && git push`; ưu tiên tiếp theo: Phase 1.18 (bảng dữ liệu/tìm kiếm/a11y) hoặc làm nốt Phase 1.16 (nối hồ sơ lô).
+1. Làm việc qua repo GitHub private `nmtuan201091/tuan-forward` (nhánh `main`) — đã push đến Phase 1.17b; Phase 1.16, 1.18 & 1.19 đã xong local (chưa commit/push). Trên máy khác `gh repo clone nmtuan201091/tuan-forward`; khi người dùng yêu cầu mới `git add -A && git commit && git push`. Tiếp theo: lưu claim/vision vào IndexedDB, đồng bộ backend khi có Phase 2, hoặc mở rộng nghiệp vụ.
 2. Chốt mục tiêu A/B/C; nếu B, chốt đúng 1 luồng hẹp + 1 khách hàng/đội vận hành thử nghiệm.
 3. Dựng backend + DB + auth/RBAC + CRUD lô hàng + audit log.
 4. Làm chứng từ: upload → OCR → đối chiếu → duyệt → xuất email/PDF thật.
