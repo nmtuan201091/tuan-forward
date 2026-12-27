@@ -62,3 +62,7 @@ backend/tests/_storage/
 /scripts/visual-qa.cjs
 /frontend/screenshots/
 /backend/backups/
+
+# File .env chứa secret local (API key Traqo...) — chỉ commit .env.example
+.env
+backend/.env

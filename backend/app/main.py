@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, models, ocr, schemas, storage
+from . import auth, models, ocr, schemas, storage, tracking
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
@@ -1219,3 +1219,17 @@ def read_all_notifications(db: Session = Depends(get_db), user=Depends(auth.get_
         notif.read = True
     db.commit()
     return {"updated": len(rows)}
+
+
+# ---------------- Container tracking (Traqo Ocean) ----------------
+
+
+@app.get("/tracking/containers/{container_number}", response_model=schemas.ContainerTrackingOut)
+def track_container(container_number: str, sealine: str = "", _user=Depends(auth.get_current_user)):
+    number = container_number.strip().upper()
+    if not tracking.is_valid_container(number):
+        raise HTTPException(422, "Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số (vd MRSU6859427).")
+    code = sealine.strip().upper()
+    if code and not tracking.is_valid_sealine(code):
+        raise HTTPException(422, "Mã hãng tàu (sealine/SCAC) phải gồm 4 chữ cái, vd MAEU.")
+    return tracking.fetch_container_tracking(number, code)

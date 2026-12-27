@@ -103,6 +103,13 @@ const check = (name, ok, detail = "") => {
   check("login: đăng nhập admin/123456 → /dashboard", true);
   await waitFor(`document.querySelector('.page-title') && document.querySelectorAll('#cutoffTimeline .ot-row').length === 3`, "dashboard from API");
   check("dashboard loads from real backend", true);
+  // Container tracking (Traqo Ocean) — trên Dashboard
+  await evaluate(cdp, `(() => { const btn = Array.from(document.querySelectorAll('.tracking-card button')).find(b => (b.textContent || '').includes('Theo dõi container')); if (!btn) throw new Error('tracking button'); btn.click(); return true; })()`);
+  await waitFor(`(() => { const el = document.querySelector('.tracking-result'); return el && el.innerText.includes('MRSU6859427') && el.innerText.includes('Maersk'); })()`, "tracking result card", 20000);
+  const trackingUi = await evaluate(cdp, `(() => { const el = document.querySelector('.tracking-result'); return el ? { text: el.innerText.slice(0, 400), hasBadge: !!el.querySelector('.badge') } : null; })()`);
+  check("tracking: Traqo container card shows data on dashboard", !!trackingUi && trackingUi.hasBadge && /LIVE|SANDBOX|OFFLINE|MOCK/.test(trackingUi.text), JSON.stringify(trackingUi));
+  const trackingApi = await apiJson(`/tracking/containers/MRSU6859427?sealine=MAEU`);
+  check("tracking: GET /tracking/containers returns normalized Traqo data", trackingApi.status === 200 && trackingApi.body.containerNumber === "MRSU6859427" && ["traqo", "local-demo"].includes(trackingApi.body.source) && ["live", "sandbox", "offline"].includes(trackingApi.body.mode) && Array.isArray(trackingApi.body.locations), JSON.stringify({ status: trackingApi.status, mode: trackingApi.body && trackingApi.body.mode, source: trackingApi.body && trackingApi.body.source }));
 
   /* ---------------- Shipments ---------------- */
   await go("shipments");

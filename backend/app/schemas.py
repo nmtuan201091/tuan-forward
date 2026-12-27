@@ -679,3 +679,55 @@ class ContactImportOut(CamelModel):
     updated: int
     skipped: int
     errors: list[ContactImportError] = []
+
+
+# ---------------- Container tracking (Traqo Ocean) ----------------
+
+
+class TrackingContainerOut(CamelModel):
+    container_number: str
+    iso_code: str = ""
+    size_type: str = ""
+    status: str = ""
+    description: str = ""
+
+
+class TrackingLocationOut(CamelModel):
+    name: str
+    country: str = ""
+    locode: str = ""
+    lat: float | None = None
+    lng: float | None = None
+
+
+class TrackingVoyageLegOut(CamelModel):
+    port: str = ""
+    locode: str = ""
+    vessel: str = ""
+    voyage: str = ""
+    atd: str = ""
+    leg: str = ""
+    date: str = ""
+
+
+class ContainerTrackingOut(CamelModel):
+    container_number: str
+    sealine: str = ""
+    sealine_name: str = ""
+    status: str
+    origin: str = ""
+    destination: str = ""
+    eta: str = ""
+    ata: str = ""
+    total_days: int | None = None
+    remaining_days: int | None = None
+    is_active: bool = False
+    is_delayed: bool = False
+    last_updated_at: str = ""
+    mode: str
+    source: str = "traqo"
+    note: str = ""
+    cached: bool = False
+    containers: list[TrackingContainerOut] = []
+    locations: list[TrackingLocationOut] = []
+    voyage_plan: list[TrackingVoyageLegOut] = []

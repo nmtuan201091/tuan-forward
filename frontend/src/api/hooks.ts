@@ -5,6 +5,7 @@ import type {
   ApprovalInput,
   Carrier,
   Claim,
+  ContainerTracking,
   Contact,
   ContactImportResult,
   ContactInput,
@@ -559,5 +560,18 @@ export function useMarkAllNotificationsRead() {
   return useMutation({
     mutationFn: () => apiPost<{ updated: number }>("/notifications/read-all", {}),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+}
+
+
+/* ---------------- Container tracking (Traqo Ocean) ---------------- */
+
+export function useTrackContainer() {
+  return useMutation({
+    mutationFn: ({ container, sealine }: { container: string; sealine: string }) => {
+      const code = sealine.trim().toUpperCase();
+      const query = code ? `?sealine=${encodeURIComponent(code)}` : "";
+      return apiGet<ContainerTracking>(`/tracking/containers/${encodeURIComponent(container.trim().toUpperCase())}${query}`);
+    },
   });
 }

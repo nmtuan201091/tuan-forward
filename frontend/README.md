@@ -105,7 +105,8 @@ frontend/
     data/       mockData.ts (dữ liệu mẫu có type)
     layout/     AppLayout.tsx (sidebar tối, chọn mảng, theme sáng/tối, đổi user dev/đăng xuất OIDC, menu mobile)
     lib/        format.ts (tiền/ngày), shipment.ts (nhãn chặng, badge, nhóm liên hệ)
-    pages/      Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, Trash, AuthCallback
+    components/ ContainerTrackingCard (Traqo), DebitNoteFormModal, RateCardFormModal, ShipmentDetailPanel, ...
+    pages/      Login, Dashboard, Shipments, Docs, Vision, Audit, Carriers, Contacts, Workflows, Trash, AuthCallback
     styles/     app.css (Theme B light/dark, form, modal, virtual table, …)
   scripts/e2e-check.cjs   E2E full-stack (cần backend + vite dev)
   screenshots/            ảnh chụp E2E sinh tự động (đã gitignore; ảnh chọn lọc cho README ở ../docs/screenshots/)
@@ -113,13 +114,13 @@ frontend/
 
 ## Kiểm thử
 
-- `npm run typecheck` / `npm run build` — PASS (**73/73 E2E PASS**; trang đăng nhập /login, CSV danh bạ, Debit Note/rate card CRUD, OCR mô phỏng, thông báo + duyệt 2 cấp).
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: **trang /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu → 401, hiện/ẩn mật khẩu, tài khoản demo admin/123456, đăng xuất → form trống, đăng nhập user/123456), dashboard, bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, OCR mô phỏng + chạy lại, duyệt 2 cấp, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, Debit Note/rate card CRUD, chẩn đoán hãng tàu, liên hệ CRUD + nhập/xuất CSV, RBAC admin/staff (UI + API 403), workflow, chuông thông báo + đọc tất cả, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (73/73)**.
+- `npm run typecheck` / `npm run build` — PASS (**75/75 E2E PASS**; trang đăng nhập /login, CSV danh bạ, Debit Note/rate card CRUD, OCR mô phỏng, thông báo + duyệt 2 cấp).
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: **trang /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu → 401, hiện/ẩn mật khẩu, tài khoản demo admin/123456, đăng xuất → form trống, đăng nhập user/123456), dashboard (KPI, **ô Theo dõi container Traqo**, cut-off), bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, OCR mô phỏng + chạy lại, duyệt 2 cấp, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, Debit Note/rate card CRUD, chẩn đoán hãng tàu, liên hệ CRUD + nhập/xuất CSV, RBAC admin/staff (UI + API 403), workflow, chuông thông báo + đọc tất cả, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (75/75)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
 - **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): (9 route + trang `/login`) × 2 theme × 3 viewport (1440/1280/390) → **60/60 PASS**, không tràn ngang cấp trang.
 - **Contrast QA** (`node scripts/qa-contrast.cjs`): (9 route + trang `/login`) × 2 theme (light/dark) → **0 phần tử dưới AA** (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
 - **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
-- Backend pytest: xem `../backend/README.md` (**37 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR, duyệt nhiều cấp).
+- Backend pytest: xem `../backend/README.md` (**49 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR, duyệt nhiều cấp, Traqo container tracking).
 
 ### Chạy E2E
 

@@ -921,3 +921,31 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
 @media (max-width: 420px) {
   .login-demo-grid { grid-template-columns: 1fr; }
 }
+
+/* Container tracking (Traqo Ocean) */
+.tracking-card { display: flex; flex-direction: column; gap: 10px; }
+.tracking-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.tracking-form .field { flex: 1 1 190px; min-width: 0; }
+.tracking-form .field:first-child { flex: 1 1 220px; }
+.tracking-submit { min-height: 36px; }
+.tracking-result { border-top: 1px solid var(--ops-line-soft); padding-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.tracking-result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.tracking-number { font-size: 16px; }
+.tracking-carrier { margin-left: 8px; font-size: 12.5px; color: var(--ops-muted); }
+.tracking-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.tracking-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tracking-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tracking-grid strong { font-size: 12.5px; overflow-wrap: anywhere; }
+.tracking-note { margin: 0; }
+.tracking-details { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr); gap: 16px; }
+.tracking-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.tracking-list li { overflow-wrap: anywhere; }
+.tracking-details .sub-title { margin: 4px 0 6px; }
+@media (max-width: 900px) {
+  .tracking-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tracking-details { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .tracking-grid { grid-template-columns: 1fr; }
+  .tracking-form { flex-direction: column; align-items: stretch; }
+}

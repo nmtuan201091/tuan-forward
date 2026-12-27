@@ -77,7 +77,7 @@ Cập nhật: **26/12/2026** (xong 6 mục nhóm ưu tiên cao + nhóm nâng ch�
 ## Nhóm tích hợp thật (cần tài khoản/API của bạn)
 
 - [ ] OCR chứng từ: PaddleOCR / Document AI + human-in-the-loop.
-- [ ] Tracking hãng tàu: AIS/aggregator (ShipsGo/Portcast/Datalastic/AISStream…).
+- [x] **Theo dõi container — Traqo Ocean API** (`traqocontainer.com`): backend `GET /tracking/containers/{number}?sealine=SCAC` + `app/tracking.py` (live khi có `TRAQO_API_KEY`; sandbox không key khi rỗng; fallback mô phỏng cục bộ khi sandbox lỗi mạng; cache 600s; map lỗi 404/402/429/502; validate ISO 6346 & SCAC); Frontend ô **Theo dõi container** trên Dashboard (trạng thái, tuyến, ETA/ATA, container, địa điểm, voyage plan, badge LIVE/SANDBOX/OFFLINE/MOCK); key live đặt trong `backend/.env` (gitignore, không commit) — gói Free Traqo: 4 shipment slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h (không realtime, nguồn bên thứ ba); kiểm thử: 12 test `tests/test_tracking.py` (sandbox/live/cache/validate/lỗi upstream/offline fallback/force sandbox) → pytest **49 passed** SQLite & PostgreSQL; E2E **75/75 PASS**; `qa-responsive` & `qa-contrast` PASS.
 - [ ] Email Gmail API / Microsoft Graph; Zalo OA.
 - [ ] Kế toán MISA/Fast/Odoo; hoá đơn điện tử; chữ ký số/ePOD.
 - [ ] Hải quan VNACCS/ECUS qua phần mềm/đại lý được cấp phép (không có API công khai).
@@ -88,4 +88,4 @@ Cập nhật: **26/12/2026** (xong 6 mục nhóm ưu tiên cao + nhóm nâng ch�
 - Không có Docker daemon (`/var/run/docker.sock` không tồn tại, không có sudo để bật `dockerd`) → **không chạy được `docker compose up --build`** tại đây; chỉ validate được `docker compose config`. PostgreSQL thật kiểm tra bằng `pgserver` (embedded PostgreSQL).
 - Chưa có IdP OIDC/Keycloak thật; OIDC mới test logic verify JWT + màn đăng nhập.
 - Không có S3/MinIO thật; upload tài liệu sẽ test bằng local storage trước.
-- Chưa có tài khoản/API bên thứ ba (hãng tàu, Gmail, Zalo, kế toán, hải quan).
+- Đã tích hợp Traqo Ocean tracking (key free lưu local `backend/.env`, không commit; hết slot/ngày thì dùng sandbox/mock); chưa có API bên thứ ba khác (Gmail, Zalo, kế toán, hải quan).

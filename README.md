@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2037%20%C2%B7%20E2E%2073%2F73-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2049%20%C2%B7%20E2E%2075%2F75-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -48,6 +48,11 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Hồ sơ lô 8 tab: Tổng quan, Booking, Báo giá, Hải quan, Hoá đơn, **Công việc & Duyệt**, **Tài liệu**, Lịch sử.
 - Công việc (thêm/tick/xoá), thanh toán, **duyệt nhiều cấp** (tiến độ `x/y`, lịch sử quyết định, nút `Duyệt cấp x/y`), tải lên/tải xuống/xoá tài liệu + **OCR mô phỏng** kèm độ tin cậy và nhãn “cần người kiểm tra”.
 - **Thùng rác**: xoá mềm lô hàng & liên hệ, khôi phục (admin), giữ nguyên dữ liệu con.
+
+### Theo dõi container ngoài (Traqo Ocean)
+- Ô **“Theo dõi container”** trên Dashboard: nhập số container ISO 6346 (vd `MRSU6859427`) + hãng tàu SCAC (tuỳ chọn, vd `MAEU`) → gọi backend `GET /tracking/containers/{number}?sealine=...` → hiển thị trạng thái, tuyến, ETA/ATA, tổng/còn lại ngày, container, địa điểm, voyage plan.
+- Backend gọi **Traqo Ocean API** (`traqocontainer.com`): có `TRAQO_API_KEY` → **live** (gói Free của Traqo: 4 shipment slot/30 ngày, 30 req/phút); không có key → **sandbox không cần key** (60 req/phút/IP, dữ liệu mẫu cùng schema); sandbox lỗi mạng → fallback dữ liệu mô phỏng cục bộ (`mode: offline`, minh bạch). Cache kết quả 10 phút trong bộ nhớ để tiết kiệm quota.
+- Key thật chỉ nằm trong `backend/.env` (đã gitignore) — mẫu cấu hình trong `backend/.env.example`.
 
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
@@ -119,17 +124,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 37 test (SQLite)
+# Backend — 49 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 37 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 49 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 73/73 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 75/75 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -163,6 +168,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 ## Giới hạn đã biết
 
 - **OCR mô phỏng** (tệp text trích bằng regex, PDF/ảnh trả trường mẫu) — chưa nối dịch vụ OCR thật.
+- **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
 - **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan/email/Zalo thật; **thông báo** poll 30 giây, chưa realtime/email/push; duyệt nhiều cấp dùng chung quyền admin.
 - **Chưa nghiệm thu thật** `docker compose up`, Keycloak đăng nhập thật, S3/MinIO trên môi trường không có Docker daemon.
 - **CI** cần token có scope `workflow` (hoặc thêm thủ công) để đưa workflow vào `.github/workflows/`.

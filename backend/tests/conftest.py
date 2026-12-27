@@ -20,6 +20,8 @@ os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ.setdefault("RATE_LIMIT_PER_MINUTE", "1000")
 os.environ.setdefault("RATE_LIMIT_UPLOAD_PER_MINUTE", "1000")
 os.environ.setdefault("RATE_LIMIT_LOGIN_PER_MINUTE", "1000")
+os.environ.setdefault("TRAQO_API_KEY", "")
+os.environ.setdefault("TRAQO_USE_SANDBOX", "false")
 os.environ.setdefault("STORAGE_BACKEND", "local")
 os.environ.setdefault("STORAGE_DIR", str(pathlib.Path(__file__).resolve().parent / "_storage"))
 

@@ -250,6 +250,58 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (action === "risks") return state.risks.filter((r) => r.opsId === id) as T;
       notFound(method, path);
     }
+    if (root === "tracking" && id === "containers" && action) {
+      const number = action.toUpperCase();
+      if (!/^[A-Z]{4}\d{7}$/.test(number)) {
+        throw new MockHttpError(422, "Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số (vd MRSU6859427).");
+      }
+      const sealine = (params.get("sealine") || "MAEU").trim().toUpperCase();
+      if (sealine && !/^[A-Z]{4}$/.test(sealine)) {
+        throw new MockHttpError(422, "Mã hãng tàu (sealine/SCAC) phải gồm 4 chữ cái, vd MAEU.");
+      }
+      const names: Record<string, string> = {
+        MAEU: "Maersk", MSCU: "MSC", CMDU: "CMA CGM", HLCU: "Hapag-Lloyd", COSU: "COSCO",
+        EGLV: "Evergreen", ONEY: "ONE", YMLU: "Yang Ming", HDMU: "HMM", ZIMU: "ZIM",
+      };
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      const eta = new Date(now.getTime() + 18 * 86400000);
+      const legDate = (daysAgo: number) => fmt(new Date(now.getTime() - daysAgo * 86400000));
+      return {
+        containerNumber: number,
+        sealine,
+        sealineName: names[sealine] || sealine || "Không xác định",
+        status: "IN_TRANSIT",
+        origin: "Port of Hai Phong, Vietnam",
+        destination: "Port of Los Angeles, United States",
+        eta: fmt(eta),
+        ata: "",
+        totalDays: 30,
+        remainingDays: 18,
+        isActive: true,
+        isDelayed: false,
+        lastUpdatedAt: fmt(now),
+        mode: "mock",
+        source: "mock",
+        note: "Dữ liệu mô phỏng (mock mode) — bật backend thật để gọi Traqo sandbox/live.",
+        cached: false,
+        containers: [
+          { containerNumber: number, isoCode: "45G1", sizeType: "40HC", status: "IN_TRANSIT", description: "40ft High Cube General Purpose" },
+        ],
+        locations: [
+          { name: "Port of Hai Phong", country: "Vietnam", locode: "VNHPH", lat: 20.856, lng: 106.724 },
+          { name: "Port of Singapore", country: "Singapore", locode: "SGSIN", lat: 1.264, lng: 103.84 },
+          { name: "Port of Los Angeles", country: "United States", locode: "USLAX", lat: 33.7395, lng: -118.2597 },
+        ],
+        voyagePlan: [
+          { port: "Port of Hai Phong", locode: "VNHPH", vessel: "MAERSK SAMPLE", voyage: "000E", atd: legDate(12), leg: "pol", date: legDate(12) },
+          { port: "Port of Singapore", locode: "SGSIN", vessel: "MAERSK SAMPLE", voyage: "000E", atd: legDate(5), leg: "t/s", date: legDate(5) },
+          { port: "Port of Los Angeles", locode: "USLAX", vessel: "MAERSK SAMPLE", voyage: "000E", atd: fmt(eta), leg: "pod", date: fmt(eta) },
+        ],
+      } as T;
+    }
     if (root === "cutoffs") return state.cutoffs as T;
     if (root === "shipments") {
       if (id) {

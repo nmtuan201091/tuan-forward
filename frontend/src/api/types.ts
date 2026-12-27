@@ -450,6 +450,55 @@ export interface NotificationItem {
   role: string;
 }
 
+export interface TrackingContainer {
+  containerNumber: string;
+  isoCode: string;
+  sizeType: string;
+  status: string;
+  description: string;
+}
+
+export interface TrackingLocation {
+  name: string;
+  country: string;
+  locode: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface TrackingVoyageLeg {
+  port: string;
+  locode: string;
+  vessel: string;
+  voyage: string;
+  atd: string;
+  leg: string;
+  date: string;
+}
+
+export interface ContainerTracking {
+  containerNumber: string;
+  sealine: string;
+  sealineName: string;
+  status: string;
+  origin: string;
+  destination: string;
+  eta: string;
+  ata: string;
+  totalDays: number | null;
+  remainingDays: number | null;
+  isActive: boolean;
+  isDelayed: boolean;
+  lastUpdatedAt: string;
+  mode: string;
+  source: string;
+  note: string;
+  cached: boolean;
+  containers: TrackingContainer[];
+  locations: TrackingLocation[];
+  voyagePlan: TrackingVoyageLeg[];
+}
+
 export interface Me {
   name: string;
   email: string;

@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     # Mật khẩu tài khoản demo cho chế độ dev (AUTH_MODE=dev): admin & user — đổi khi chạy nội bộ
     dev_admin_password: str = "123456"
     dev_user_password: str = "123456"
+    # Traqo Ocean container tracking (https://traqocontainer.com/developer)
+    # Có TRAQO_API_KEY → live; không có key hoặc TRAQO_USE_SANDBOX=true → sandbox (không cần key)
+    traqo_api_key: str = ""
+    traqo_base_url: str = "https://traqocontainer.com/api/v1"
+    traqo_use_sandbox: bool = False
+    traqo_timeout_seconds: float = 15.0
+    traqo_cache_ttl_seconds: int = 600
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

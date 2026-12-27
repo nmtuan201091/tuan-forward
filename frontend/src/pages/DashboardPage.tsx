@@ -1,5 +1,6 @@
 import { useOutletContext } from "react-router-dom";
 import { useCutoffs, useOperations, useQueue, useRisks } from "../api/hooks";
+import { ContainerTrackingCard } from "../components/ContainerTrackingCard";
 import { CutoffTimeline } from "../components/CutoffTimeline";
 import type { AppOutletContext } from "../layout/AppLayout";
 import { formatMoneyM } from "../lib/format";
@@ -123,6 +124,8 @@ export function DashboardPage() {
           </div>
         </div>
       </div>
+
+      <ContainerTrackingCard />
 
       <CutoffTimeline entries={cutoffs.data ?? []} />
 

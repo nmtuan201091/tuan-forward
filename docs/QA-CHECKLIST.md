@@ -995,3 +995,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Keycloak realm: user `admin`/`123456` (admin) & `user`/`123456` (staff); trang `/login` có 2 nút điền nhanh admin & user; mock API đồng bộ.
 - [x] pytest **37 passed** SQLite & PostgreSQL; E2E **73/73 PASS** (admin/123456 login, user/123456 login; ẩn nút quản trị với user); typecheck + build PASS; ảnh `docs/screenshots/login-light.png` cập nhật.
 - [x] Cách test quyền: admin thấy nút Xoá/Duyệt/Sửa rate card/Khôi phục; user bị ẩn các nút này và gọi API admin trực tiếp → 403.
+
+
+## 37. Tích hợp theo dõi container — Traqo Ocean API (27/12/2026)
+
+- [x] Key Traqo free hoạt động (đã gọi live `/account/usage` → 4 slot/30 ngày, 30 req/phút; live container `MRSU6859427` → IN_TRANSIT Guarujá → Rotterdam); key lưu `backend/.env` (gitignore, không commit), mẫu ở `.env.example`.
+- [x] Backend: `GET /tracking/containers/{number}?sealine=` + `app/tracking.py` (live/sandbox/offline fallback, cache 600s, validate ISO 6346/SCAC, map lỗi 404/402/429/502, yêu cầu Bearer).
+- [x] Frontend: ô **Theo dõi container** trên Dashboard (form, badge LIVE/SANDBOX/OFFLINE/MOCK, trạng thái, tuyến, ETA/ATA, container, địa điểm, voyage plan); mock API `mode: mock`.
+- [x] 12 test `tests/test_tracking.py` → pytest **49 passed** SQLite & PostgreSQL; E2E **75/75 PASS**; `qa-responsive` & `qa-contrast` PASS; typecheck + build PASS; cập nhật `docs/screenshots/dashboard-light.png`.
+- [ ] Giới hạn: Traqo free 4 slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h (không realtime, bên thứ ba); sandbox/offline/mock chỉ để demo/test.

@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **37 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup, parity & 4 test đăng nhập dev); SQLite vẫn **37 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (73/73)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu 401, hiện/ẩn mật khẩu, tài khoản demo, đăng xuất, đăng nhập staff), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **49 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev & 12 test Traqo tracking); SQLite vẫn **49 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (75/75)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo (card Dashboard + API)**, phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -114,6 +114,11 @@ cd backend
 | `RATE_LIMIT_UPLOAD_PER_MINUTE` | `30` | Rate limit riêng cho upload tài liệu/phút/IP |
 | `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | Rate limit riêng cho `POST /auth/login` (chống dò mật khẩu) |
 | `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` | `123456` / `123456` | Mật khẩu tài khoản demo chế độ dev: `admin` (Quản trị) & `user` (Nhân viên, alias `staff`) |
+| `TRAQO_API_KEY` | rỗng | Key Traqo Ocean (gói Free). Có key → gọi live; rỗng → gọi sandbox không cần key |
+| `TRAQO_BASE_URL` | `https://traqocontainer.com/api/v1` | Base URL Traqo API |
+| `TRAQO_USE_SANDBOX` | `false` | `true` → buộc dùng sandbox dù có key |
+| `TRAQO_TIMEOUT_SECONDS` | `15` | Timeout gọi Traqo (giây) |
+| `TRAQO_CACHE_TTL_SECONDS` | `600` | TTL cache trong bộ nhớ cho kết quả tracking (giây) |
 
 ## Auth & phân quyền
 
@@ -188,11 +193,25 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - `seed_data.json` là dữ liệu mẫu tĩnh của backend (nguồn gốc: bộ dữ liệu demo cũ, đã chuyển thành seed backend): 3 mảng vận hành, 5 cảnh báo, 9 hàng chờ, 5 cut-off, **60 lô hàng** (5 lô gốc + 55 lô sinh tự động để thử bảng ảo hoá), 17 liên hệ, 7 hãng tàu, 4 claim, 3 Debit Note, 6 workflow, 3 vision feed.
 - `app/seed.py` nạp seed khi bảng `operations` trống. Muốn seed lại: xoá DB (`rm logiai.db`) rồi chạy lại.
 
+## Container tracking (Traqo Ocean)
+
+- Endpoint: `GET /tracking/containers/{containerNumber}?sealine=MAEU` (cần Bearer token như các API khác; validate container ISO 6346 `4 chữ + 7 số`, sealine 4 chữ cái).
+- Nguồn: [Traqo Ocean API](https://traqocontainer.com/developer) — module `app/tracking.py`.
+  - **Có `TRAQO_API_KEY`** → live: `GET {TRAQO_BASE_URL}/container/{number}?sealine=...` header `Authorization: Bearer <key>`.
+  - **Không có key** (hoặc `TRAQO_USE_SANDBOX=true`) → sandbox không cần key: `GET {TRAQO_BASE_URL}/sandbox/container/{number}` (Traqo giới hạn 60 req/phút/IP; dữ liệu mẫu cùng schema).
+  - **Sandbox lỗi mạng/5xx** → fallback dữ liệu mô phỏng cục bộ (`mode: "offline"`, `source: "local-demo"`, note minh bạch) để dev/demo không bị chặn; live lỗi mạng → `502`.
+  - **Cache** trong bộ nhớ 600 giây theo `(container, sealine, mode)` → trả `cached: true` lần sau, tiết kiệm quota.
+  - **Map lỗi upstream:** 404 → `404 Không tìm thấy container`; 402 (hết slot) → `402`; 429 → `429` + `Retry-After`; 401/403/5xx → `502` rõ lỗi (không lộ key).
+- **Gói Free Traqo (đã kiểm tra qua `/account/usage`):** 4 shipment slot/chu kỳ 30 ngày (mỗi container/BL mới chiếm 1 slot; gọi lại reference đã có miễn phí; hết slot → 402), **30 request/phút**. Nên cache & hạn chế gọi reference mới.
+- Dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không realtime; là nguồn bên thứ ba nên không thay thế đối soát chính thức với hãng tàu.
+- Cấu hình key: đặt `TRAQO_API_KEY=...` trong `backend/.env` (đã gitignore, không commit) hoặc biến môi trường; `backend/.env.example` có mẫu.
+
+
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 37 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, migrations
+.venv/bin/python -m pytest -q     # 49 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, Traqo container tracking, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -211,6 +230,8 @@ cd backend
 
 
 ## Giới hạn hiện tại / việc tiếp theo
+
+- **Container tracking (Traqo Ocean)** là dịch vụ bên thứ ba: gói Free 4 slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h; sandbox/mock/offline chỉ để demo/test; key live lưu local trong `backend/.env` (không commit).
 
 - Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log, thông báo (lưu DB, poll), OCR mô phỏng, Debit Note/rate card CRUD, CSV danh bạ, duyệt 2 cấp đã có; **OCR mới mô phỏng** (text trích regex; PDF/ảnh trả trường mẫu, cần người kiểm tra), chưa nối dịch vụ OCR thật; chưa tích hợp thật hãng tàu/hải quan/email/Zalo/push; import CSV tối đa 2 MB; duyệt nhiều cấp dùng chung quyền admin cho mọi cấp (chưa gán người duyệt riêng từng cấp).
 - OIDC xác minh JWT/JWKS + RBAC đã test bằng RSA key tự sinh; **chưa chạy Keycloak/IdP thật** trong môi trường không Docker (realm + compose profile `oidc` + hướng dẫn đã sẵn).
