@@ -50,6 +50,29 @@ async def _gmail_poll_loop() -> None:
             logger.exception("Gmail poll loop lỗi")
 
 
+def _workflow_scheduler_once() -> None:
+    ids = settings.workflow_scheduler_id_list
+    if not ids:
+        return
+    with SessionLocal() as db:
+        try:
+            workflow_engine.run_scheduled_workflows(db, ids)
+        except Exception:  # noqa: BLE001
+            logger.exception("Workflow scheduler lỗi")
+
+
+async def _workflow_scheduler_loop() -> None:
+    interval = max(30, int(settings.workflow_scheduler_seconds or 0))
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(_workflow_scheduler_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Workflow scheduler loop lỗi")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.should_auto_create_tables:
@@ -64,13 +87,17 @@ async def lifespan(_app: FastAPI):
         ensure_default_users(db)
         ensure_workflow_defs(db)
     poller: asyncio.Task | None = None
+    scheduler: asyncio.Task | None = None
     if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured():
         poller = asyncio.create_task(_gmail_poll_loop())
+    if int(settings.workflow_scheduler_seconds or 0) > 0:
+        scheduler = asyncio.create_task(_workflow_scheduler_loop())
     yield
-    if poller is not None:
-        poller.cancel()
-        with suppress(asyncio.CancelledError):
-            await poller
+    for task in (poller, scheduler):
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(title="TunForwarder API", version="0.3.0", lifespan=lifespan)
@@ -92,6 +119,13 @@ app.add_middleware(
 
 def today() -> str:
     return datetime.now().strftime("%d/%m/%Y")
+
+
+def money_vnd(value) -> str:
+    try:
+        return f"{float(value):,.0f}".replace(",", ".") + " ₫"
+    except (TypeError, ValueError):
+        return "0 ₫"
 
 
 def now_stamp() -> str:
@@ -442,6 +476,7 @@ def update_shipment(
 ):
     ship = get_ship(db, ship_id)
     old_eta = ship.eta
+    old_stage = ship.stage
     data = payload.model_dump(exclude_unset=True)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
@@ -463,6 +498,18 @@ def update_shipment(
             )
         except Exception:  # noqa: BLE001
             logger.exception("Không chạy được workflow cho sự kiện shipment.eta_changed")
+    if old_stage != ship.stage:
+        try:
+            workflow_engine.emit_event(
+                db,
+                "shipment.stage_changed",
+                "shipment",
+                ship.id,
+                {"shipmentId": ship.id, "oldStage": old_stage or "—", "newStage": ship.stage or "—"},
+                actor=user,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Không chạy được workflow cho sự kiện shipment.stage_changed")
     return ship
 
 
@@ -502,7 +549,9 @@ def add_payment(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id)
+    ship = db.scalars(select(models.Shipment).where(models.Shipment.id == ship_id).with_for_update()).first()
+    if ship is None or ship.deleted_at is not None:
+        raise HTTPException(404, "Không tìm thấy lô hàng.")
     payment = {
         "id": f"pay-{uuid.uuid4().hex[:8]}",
         "date": payload.date or today(),
@@ -523,6 +572,24 @@ def add_payment(
     )
     db.commit()
     db.refresh(ship)
+    try:
+        workflow_engine.emit_event(
+            db,
+            "payment.recorded",
+            "shipment",
+            ship.id,
+            {
+                "shipmentId": ship.id,
+                "paymentId": payment["id"],
+                "paymentAmount": money_vnd(payment["amount"]),
+                "paymentMethod": payment["method"],
+                "paidAmount": money_vnd(ship.paid_amount),
+                "invoiceAmount": money_vnd(ship.invoice_amount),
+            },
+            actor=user,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Không chạy được workflow cho sự kiện payment.recorded")
     return schemas.PaymentOut.model_validate(payment)
 
 
@@ -635,7 +702,7 @@ def decide_approval(
     approval = db.scalars(
         select(models.ShipmentApproval).where(
             models.ShipmentApproval.id == approval_id, models.ShipmentApproval.shipment_id == ship_id
-        )
+        ).with_for_update()
     ).first()
     if approval is None:
         raise HTTPException(404, "Không tìm thấy yêu cầu duyệt.")
@@ -646,8 +713,8 @@ def decide_approval(
 
     note = payload.decision_note.strip()
     decisions = list(approval.decisions or [])
-    ship = db.get(models.Shipment, ship_id)
-    customer = ship.customer if ship else ship_id
+    ship = get_ship(db, ship_id)
+    customer = ship.customer
     at = now_stamp()
     if payload.status == "withdrawn":
         approval.status = "withdrawn"
@@ -689,6 +756,26 @@ def decide_approval(
     )
     db.commit()
     db.refresh(approval)
+    try:
+        workflow_engine.emit_event(
+            db,
+            "approval.decided",
+            "shipment",
+            ship_id,
+            {
+                "shipmentId": ship_id,
+                "approvalId": approval.id,
+                "approvalTitle": approval.title,
+                "approvalResult": workflow_engine.approval_result_label(approval.status),
+                "approvedLevel": approval.approved_level,
+                "requiredLevels": approval.level,
+                "decidedBy": approval.decided_by or user.name,
+                "decisionNote": approval.decision_note,
+            },
+            actor=user,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Không chạy được workflow cho sự kiện approval.decided")
     return approval
 
 

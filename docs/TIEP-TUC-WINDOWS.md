@@ -4,11 +4,11 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 
 ## 1. Trạng thái hiện tại (đã push lên GitHub)
 
-- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **92 test pass** trên cả SQLite & PostgreSQL, **9 migration** Alembic (`alembic check` sạch).
+- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **96 test (92 passed, 4 skipped khi thiếu Tesseract)** trên SQLite, **9 migration** Alembic (`alembic check` sạch).
 - **Frontend:** React 19 + Vite 6 + TS strict — `npm run typecheck` + `npm run build` PASS.
 - **E2E full-stack:** **99/99 PASS** (backend PostgreSQL + Vite + Chromium, DB sạch).
 - **QA:** `qa-responsive` ALL PASS (66/66), `qa-contrast` ALL PASS (22/22) — đã chạy lại sau khi thêm GmailCard; đã sửa lỗi tương phản badge `.notif-count` ở dark theme.
-- **Tính năng đã xong:** OCR Tesseract local thật (vie+eng; PDF text/scan), tra cứu mã HS VI/EN (12 mã mẫu), POC RAG nội bộ (BM25 + citations, LLM tuỳ chọn), workflow engine thật (sự kiện upload/đổi ETA/đối soát Debit Note + chạy tay; lưu `workflow_runs`), thông báo realtime SSE, **kết nối Gmail POC (IMAP nhận chứng từ + SMTP gửi email, App Password/OAuth2)**, quản lý người dùng, hướng dẫn cài Windows/macOS/Linux + Docker.
+- **Tính năng đã xong:** OCR Tesseract local thật (vie+eng; PDF text/scan), tra cứu mã HS VI/EN (12 mã mẫu), POC RAG nội bộ (BM25 + citations, LLM tuỳ chọn), workflow engine thật (9 quy trình; 6 sự kiện: upload/đổi ETA/đối soát Debit Note/duyệt/thanh toán/đổi trạng thái + chạy tay + scheduler quét cut-off/DEM-DET; lưu `workflow_runs`), thông báo realtime SSE, **kết nối Gmail POC (IMAP nhận chứng từ + SMTP gửi email, App Password/OAuth2)**, quản lý người dùng, hướng dẫn cài Windows/macOS/Linux + Docker.
 - **Gmail:** `backend/app/gmail.py`, `backend/app/document_ingest.py`, thẻ `GmailCard` trên `/workflows`, migration `362823eb3ad6_gmail_email_intake`; **8 test dùng fake IMAP/SMTP, chưa nghiệm thu với Gmail thật** (cần bạn cấu hình credentials thật).
 
 ## 2. Bắt đầu trên Windows
@@ -56,7 +56,7 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 - [ ] **Outlook/Office 365/Microsoft Graph**: chưa làm (bạn chỉ có Gmail; Linux không cần Outlook). Nếu sau này cần, làm module tương tự `gmail.py` dùng `outlook.office365.com` IMAP/SMTP OAuth2 XOAUTH2 hoặc Graph API.
 
 ### B. CI/CD & tự động hoá dữ liệu
-- [ ] Đưa `deploy/ci/github-actions-ci.yml` vào `.github/workflows/` (cần token có scope `workflow` hoặc thêm thủ công qua GitHub web UI trên Windows) để bật CI: pytest SQLite + PostgreSQL, frontend typecheck/build, E2E Chromium.
+- [x] Đã thêm `.github/workflows/ci.yml` (copy từ `deploy/ci/github-actions-ci.yml`) — **chưa push** lên GitHub; khi push cần token/SSH có quyền cập nhật workflow để runner thật bật.
 - [ ] Thêm workflow cron tải **Biểu thuế XNK 2026 (ECUS)** → parse Excel → cập nhật catalog HS → chạy test → tạo PR (hiện danh mục mới 12 mã curated, chưa full).
 - [ ] CD deploy (VPS/Docker/SSH hoặc Kubernetes) + secrets + smoke test + rollback — cần server đích và thông tin truy cập.
 
@@ -67,9 +67,9 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 - [ ] Ingest toàn bộ ECUS (Excel/HTML) + văn bản pháp luật; embedding local (`sentence-transformers`) + Chroma/FAISS hoặc `pgvector`; rerank; LLM local (Ollama) hoặc OpenAI-compatible đã hỗ trợ qua `RAG_LLM_BASE_URL/MODEL`.
 - [ ] Gợi ý mã HS từ mô tả hàng; hỏi đáp trên lịch sử lô/chứng từ có kiểm soát quyền; test retrieval/citations.
 
-### E. Workflow & thông báo nâng cao (POC hiện tại: 9 action gồm `send_email`, 3 sự kiện, SSE in-process)
-- [ ] Scheduler cron/background job quét cut-off/DEM-DET (hiện `lwf-demdet` chỉ chạy tay).
-- [ ] Thêm sự kiện: approval decided, payment recorded, shipment stage changed…
+### E. Workflow & thông báo nâng cao (POC hiện tại: 9 action gồm `send_email`, 6 sự kiện, scheduler in-process, SSE in-process)
+- [x] Scheduler in-process quét cut-off/DEM-DET: `WORKFLOW_SCHEDULER_SECONDS` (mặc định 0 = tắt; tối thiểu 30 giây) + `WORKFLOW_SCHEDULER_IDS=lwf-demdet`; chạy nền trong lifespan, run có `triggerEvent=scheduler`, bỏ qua workflow tắt; test scheduler pass. Giới hạn: chạy theo từng worker khi multi-worker, chưa có cron biểu thức.
+- [x] Thêm sự kiện: `approval.decided` (mỗi quyết định cấp/từ chối/thu hồi), `payment.recorded`, `shipment.stage_changed`; kèm 3 workflow mới `lwf-approval-followup`, `lwf-payment-alert`, `lwf-stage-change`; phát sau commit, lỗi workflow không làm lỗi API; test 4 luồng mới pass (tổng 92 passed, 4 skipped).
 - [ ] Redis pub/sub cho SSE multi-worker; editor cấu hình bước/kẽ nhánh điều kiện; gửi Zalo/SMS/push (email đã có qua Gmail); gửi email cho khách hàng từ danh bạ.
 - [ ] Workflow `send_email` chỉ gửi tới `GMAIL_OPS_EMAIL`/`params.to`; cấu hình Gmail cần thiết mới gửi thật.
 
@@ -82,7 +82,7 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 ## 4. Giới hạn đã biết (tóm tắt)
 
 - **Gmail:** chỉ Gmail IMAP/SMTP; poll UNSEEN (không push tức thời), 1 hộp thư; test tự động dùng fake IMAP/SMTP chưa phải Gmail thật; email `unmatched` bị dedupe theo Message-ID nên không tự nhập lại.
-- **Workflow/SSE:** in-process/single-worker; chưa scheduler cron; chưa gửi Zalo/SMS/push/email hàng loạt; email qua Gmail chỉ khi đã cấu hình.
+- **Workflow/SSE (cập nhật 27/12/2026):** đã có scheduler in-process theo chu kỳ giây và 6 loại sự kiện; vẫn chưa có cron biểu thức/Redis pub-sub/editor điều kiện; E2E script đã cập nhật cho 9 workflow nhưng chưa chạy lại trên máy có Chromium.
 - **RAG:** BM25 lexical, kho mẫu nhỏ, chưa embedding/vector DB, LLM mặc định chưa cấu hình.
 - **OCR:** Tesseract local (vie+eng) chạy thật cho ảnh/PDF scan; PDF cần poppler (`pdftotext`/`pdftoppm`); thiếu binary/lang → fallback mock; bảng biểu phức tạp/ảnh nghiêng chính xác kém OCR chuyên dụng.
 - **Tra cứu HS:** 12 mã curated, ECUS trang tĩnh không API — cần đối chiếu quy định trước khi khai hải quan.

@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     gmail_default_shipment: str = ""
     gmail_ops_email: str = ""
     gmail_timeout_seconds: float = 20.0
+    # Scheduler workflow in-process: 0 = tắt; > 0 = chạy nền mỗi N giây (tối thiểu 30).
+    # Danh sách ID workflow chạy định kỳ (mặc định chỉ lwf-demdet quét cut-off/DEM-DET).
+    workflow_scheduler_seconds: int = 0
+    workflow_scheduler_ids: str = "lwf-demdet"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -84,6 +88,10 @@ class Settings(BaseSettings):
     @property
     def admin_roles(self) -> set[str]:
         return {r.strip().lower() for r in self.oidc_admin_roles.split(",") if r.strip()}
+
+    @property
+    def workflow_scheduler_id_list(self) -> list[str]:
+        return [x.strip() for x in self.workflow_scheduler_ids.split(",") if x.strip()]
 
 
 @lru_cache

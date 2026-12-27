@@ -69,7 +69,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | `/audit` | Kiểm soát cước & Debit | Chọn Debit Note, bảng đối soát items, chạy đối soát (`POST /debit-notes/:id/reconcile`) |
 | `/carriers` | Đánh giá Nhà vận chuyển | 7 hãng tàu, điểm AI/OTIF, thanh điểm chi tiết + chẩn đoán |
 | `/contacts` | Danh bạ | Tìm kiếm/lọc nhóm, thêm/sửa/xoá (RHF + Zod); xoá chỉ admin (RBAC) |
-| `/workflows` | Quy trình tự động hóa | Thẻ **Kết nối Gmail** (trạng thái, đồng bộ hộp thư, kiểm tra kết nối, gửi email thử, bảng Email gần đây) + 6 quy trình, bật/tắt (admin), chạy thử thật (task/thông báo/audit/email), nhật ký thực thi thật + nhật ký mẫu |
+| `/workflows` | Quy trình tự động hóa | Thẻ **Kết nối Gmail** (trạng thái, đồng bộ hộp thư, kiểm tra kết nối, gửi email thử, bảng Email gần đây) + 9 quy trình, bật/tắt (admin), chạy thử thật (task/thông báo/audit/email), nhật ký thực thi thật + nhật ký mẫu |
 | `/trash` | **Thùng rác** | Lô hàng & liên hệ đã xoá mềm (kèm thời điểm xoá); **Khôi phục** chỉ admin (staff chỉ xem); link ở sidebar |
 
 ## Hợp đồng API đã dùng

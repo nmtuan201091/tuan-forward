@@ -643,7 +643,7 @@ const check = (name, ok, detail = "") => {
 
   /* ---------------- Workflows ---------------- */
   await go("workflows");
-  await waitFor(`document.querySelectorAll('.wf-card').length === 6`, "workflows");
+  await waitFor(`document.querySelectorAll('.wf-card').length === 9`, "workflows");
 
   // Gmail connector (chưa cấu hình trong E2E — backend/.env không có Gmail): card hiển thị hướng dẫn, nút bị disable
   const gmailStatus = await apiJson("/email/status");

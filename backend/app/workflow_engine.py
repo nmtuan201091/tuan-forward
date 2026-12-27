@@ -1,7 +1,9 @@
 """Workflow engine thật (POC, in-process): thực thi các bước khai báo → task/notification/audit/rate card.
 
-- Sự kiện thật từ API: `document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`.
+- Sự kiện thật từ API: `document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`,
+  `approval.decided`, `payment.recorded`, `shipment.stage_changed`.
 - Chạy tay: `POST /workflows/{id}/run` (chạy thật các bước, ghi `workflow_runs`).
+- Chạy định kỳ: `run_scheduled_workflows(...)` (scheduler trong `main.py`, mặc định quét `lwf-demdet`).
 - Mỗi bước chạy trong savepoint; lỗi bước nào ghi failed & dừng (bước sau skipped) nhưng run vẫn được lưu.
 - Thông báo tạo qua `realtime.queue_notification` → commit xong tự publish SSE.
 """
@@ -38,6 +40,22 @@ def _pct(conf) -> str:
         return f"{round(float(conf) * 100)}%"
     except (TypeError, ValueError):
         return "—"
+
+
+def _money(value) -> str:
+    try:
+        return f"{float(value):,.0f}".replace(",", ".") + " ₫"
+    except (TypeError, ValueError):
+        return "0 ₫"
+
+
+def approval_result_label(status: str | None) -> str:
+    """Nhãn tiếng Việt cho kết quả quyết định duyệt (dùng trong workflow/notification)."""
+    return {
+        "approved": "Đã duyệt đủ cấp",
+        "rejected": "Bị từ chối",
+        "withdrawn": "Đã thu hồi",
+    }.get(status or "", "Đã duyệt một cấp")
 
 
 def _create_task(db: Session, ship_id: str, title: str, assignee: str, due_days: int, actor, dedupe: bool = True):
@@ -182,6 +200,14 @@ def act_audit_debit_note(db, ctx, state, params, actor):
 def act_notify(db, ctx, state, params, actor):
     title = _render(params.get("title", "Quy trình tự động hoá"), ctx, state)
     detail_text = _render(params.get("detail", ""), ctx, state)
+    if params.get("dedupe"):
+        existing = db.scalars(
+            select(models.Notification)
+            .where(models.Notification.title == title, models.Notification.read.is_(False))
+            .order_by(models.Notification.id.desc())
+        ).first()
+        if existing is not None:
+            return "skipped", f"Thông báo trùng chưa đọc — bỏ qua: {title}", {"existingNotificationId": existing.id, "role": existing.role}
     notif = realtime.queue_notification(db, title, detail_text, params.get("kind", "workflow"), params.get("role", "all"))
     return "success", f"Đã gửi thông báo: {title}", {"notificationId": notif.id, "role": notif.role}
 
@@ -257,6 +283,17 @@ def _base_context(db: Session, wf: models.Workflow, trigger_event: str, context:
         "noteCode": "—",
         "discrepancyM": "0",
         "noteSummary": "Không có Debit Note trong ngữ cảnh.",
+        "approvalTitle": "—",
+        "approvalResult": "—",
+        "approvedLevel": "0",
+        "requiredLevels": "0",
+        "decidedBy": "—",
+        "paymentAmount": "0 ₫",
+        "paymentMethod": "—",
+        "paidAmount": "0 ₫",
+        "invoiceAmount": "0 ₫",
+        "oldStage": "—",
+        "newStage": "—",
     }
     ctx.update({k: v for k, v in (context or {}).items() if v is not None})
 
@@ -339,6 +376,31 @@ def build_manual_context(db: Session, wf: models.Workflow, shipment_id: str | No
                     "entityId": note.id,
                 }
             )
+    if wf.event == "approval.decided" and ship is not None:
+        approval = db.scalars(
+            select(models.ShipmentApproval)
+            .where(models.ShipmentApproval.shipment_id == ship.id)
+            .order_by(models.ShipmentApproval.id.desc())
+        ).first()
+        if approval is not None:
+            ctx.update(
+                {
+                    "approvalId": approval.id,
+                    "approvalTitle": approval.title,
+                    "approvalResult": approval_result_label(approval.status),
+                    "approvedLevel": approval.approved_level,
+                    "requiredLevels": approval.level,
+                    "decidedBy": approval.decided_by or "—",
+                }
+            )
+    if wf.event == "payment.recorded" and ship is not None:
+        ctx.update({"invoiceAmount": _money(ship.invoice_amount), "paidAmount": _money(ship.paid_amount)})
+        payments = ship.payments or []
+        payment = payments[-1] if payments else None
+        if isinstance(payment, dict):
+            ctx.update({"paymentAmount": _money(payment.get("amount", 0)), "paymentMethod": payment.get("method") or "—"})
+    if wf.event == "shipment.stage_changed" and ship is not None:
+        ctx.update({"oldStage": "—", "newStage": ship.stage or "—"})
     return ctx
 
 
@@ -420,6 +482,29 @@ def emit_event(db: Session, event: str, entity_type: str, entity_id: str, contex
             runs.append(run_workflow(db, wf, event, payload, actor))
         except Exception:  # noqa: BLE001
             logger.exception("Workflow %s failed on event %s", wf.id, event)
+            try:
+                db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+    return runs
+
+
+def run_scheduled_workflows(db: Session, workflow_ids: list[str]) -> list[models.WorkflowRun]:
+    """Chạy các workflow đang bật có ID nằm trong danh sách cấu hình scheduler."""
+    ids = [str(wf_id).strip() for wf_id in workflow_ids if str(wf_id).strip()]
+    if not ids:
+        return []
+    workflows = db.scalars(
+        select(models.Workflow)
+        .where(models.Workflow.id.in_(ids), models.Workflow.active.is_(True))
+        .order_by(models.Workflow.id)
+    ).all()
+    runs: list[models.WorkflowRun] = []
+    for wf in workflows:
+        try:
+            runs.append(run_workflow(db, wf, "scheduler", {}, actor=None))
+        except Exception:  # noqa: BLE001
+            logger.exception("Workflow %s failed on scheduler", wf.id)
             try:
                 db.rollback()
             except Exception:  # noqa: BLE001

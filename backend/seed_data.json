@@ -1178,6 +1178,102 @@
         "[10:12:04] So sánh nhanh 4 hãng tàu: COSCO (2.850 USD), CMA CGM (2.980 USD), Maersk (3.150 USD).",
         "[10:12:07] Đã tạo sẵn file Báo giá PDF kèm lịch tàu trực tiếp & Local Charges chuẩn."
       ]
+    },
+    {
+      "id": "lwf-approval-followup",
+      "name": "Phê duyệt yêu cầu → Cập nhật hồ sơ & thông báo theo dõi",
+      "category": "Phê duyệt & Kiểm soát",
+      "trigger": "Khi yêu cầu duyệt của lô được duyệt cấp, từ chối hoặc thu hồi",
+      "active": true,
+      "runsToday": 0,
+      "timeSaved": "10 phút/lần duyệt",
+      "nodes": [
+        {
+          "label": "Approval Event",
+          "sub": "Nhận sự kiện duyệt cấp, từ chối hoặc thu hồi"
+        },
+        {
+          "label": "Cập nhật hồ sơ",
+          "sub": "Ghi nhận cấp đã duyệt và lịch sử quyết định"
+        },
+        {
+          "label": "Thông báo",
+          "sub": "Gửi thông báo tới đội vận hành liên quan"
+        },
+        {
+          "label": "Lưu vết",
+          "sub": "Ghi audit lên hồ sơ lô hàng"
+        }
+      ],
+      "sampleLogs": [
+        "[09:10:02] Nhận sự kiện approval.decided cho lô SHP-261204 — cấp 1/2 đã duyệt.",
+        "[09:10:03] Cập nhật hồ sơ và gửi thông báo tới đội vận hành.",
+        "[09:10:03] Ghi audit lên hồ sơ lô hàng."
+      ]
+    },
+    {
+      "id": "lwf-payment-alert",
+      "name": "Ghi nhận thanh toán → Cập nhật công nợ & thông báo kế toán",
+      "category": "Kế toán & Công nợ",
+      "trigger": "Khi bộ phận vận hành ghi nhận một khoản thanh toán cho lô",
+      "active": true,
+      "runsToday": 0,
+      "timeSaved": "5 phút/giao dịch",
+      "nodes": [
+        {
+          "label": "Payment Event",
+          "sub": "Nhận sự kiện payment.recorded từ API"
+        },
+        {
+          "label": "Cập nhật công nợ",
+          "sub": "Tính lại số đã thu và số còn lại"
+        },
+        {
+          "label": "Thông báo",
+          "sub": "Gửi thông báo tới kế toán và đội vận hành"
+        },
+        {
+          "label": "Lưu vết",
+          "sub": "Ghi audit lên hồ sơ lô"
+        }
+      ],
+      "sampleLogs": [
+        "[14:22:01] Nhận sự kiện payment.recorded cho lô SHP-261204 — 5.000.000 ₫.",
+        "[14:22:02] Cập nhật công nợ và gửi thông báo tới kế toán.",
+        "[14:22:02] Ghi audit lên hồ sơ lô."
+      ]
+    },
+    {
+      "id": "lwf-stage-change",
+      "name": "Chuyển trạng thái lô → Thông báo điều phối & kiểm tra bước tiếp theo",
+      "category": "Điều phối Vận hành",
+      "trigger": "Khi trạng thái (stage) của lô hàng thay đổi",
+      "active": true,
+      "runsToday": 0,
+      "timeSaved": "10 phút/lô",
+      "nodes": [
+        {
+          "label": "Stage Event",
+          "sub": "Nhận sự kiện shipment.stage_changed"
+        },
+        {
+          "label": "Kiểm tra chuyển trạng thái",
+          "sub": "So sánh trạng thái cũ và mới"
+        },
+        {
+          "label": "Thông báo điều phối",
+          "sub": "Gửi thông báo cho người phụ trách và Ops"
+        },
+        {
+          "label": "Lưu vết",
+          "sub": "Ghi audit lên hồ sơ lô"
+        }
+      ],
+      "sampleLogs": [
+        "[11:05:10] Nhận sự kiện shipment.stage_changed cho lô SHP-261204: docs → customs.",
+        "[11:05:11] Gửi thông báo điều phối tới người phụ trách.",
+        "[11:05:11] Ghi audit lên hồ sơ lô."
+      ]
     }
   ],
   "visionFeeds": [

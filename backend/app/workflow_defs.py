@@ -1,4 +1,4 @@
-"""Định nghĩa event & steps thật cho 6 quy trình mẫu (bổ sung cho mô tả hiển thị trong seed_data)."""
+"""Định nghĩa event & steps thật cho 9 quy trình mẫu (bổ sung cho mô tả hiển thị trong seed_data)."""
 
 WORKFLOW_DEFS: dict[str, dict] = {
     "lwf-doc-check": {
@@ -46,6 +46,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                     "detail": "Ví dụ: {cutoffSamples} — kiểm tra trước mốc cut-off.",
                     "kind": "workflow",
                     "role": "all",
+                    "dedupe": True,
                 },
             },
             {"action": "log_history", "params": {"action": "Quy trình quét cut-off", "detail": {}}},
@@ -144,6 +145,51 @@ WORKFLOW_DEFS: dict[str, dict] = {
                 },
             },
             {"action": "log_history", "params": {"action": "Quy trình báo giá tự động", "detail": {}}},
+        ],
+    },
+    "lwf-approval-followup": {
+        "event": "approval.decided",
+        "steps": [
+            {"action": "log_history", "params": {"action": "Quy trình theo dõi phê duyệt", "detail": {"event": "approval.decided"}}},
+            {
+                "action": "notify",
+                "params": {
+                    "title": "Kết quả phê duyệt lô {shipmentId}",
+                    "detail": "{approvalTitle}: {approvalResult} (cấp {approvedLevel}/{requiredLevels}) — người xử lý {decidedBy}.",
+                    "kind": "approval",
+                    "role": "all",
+                },
+            },
+        ],
+    },
+    "lwf-payment-alert": {
+        "event": "payment.recorded",
+        "steps": [
+            {"action": "log_history", "params": {"action": "Quy trình ghi nhận thanh toán", "detail": {"event": "payment.recorded"}}},
+            {
+                "action": "notify",
+                "params": {
+                    "title": "Đã ghi nhận thanh toán lô {shipmentId}",
+                    "detail": "Khoản {paymentAmount} ({paymentMethod}) — lũy kế {paidAmount}/{invoiceAmount}.",
+                    "kind": "info",
+                    "role": "all",
+                },
+            },
+        ],
+    },
+    "lwf-stage-change": {
+        "event": "shipment.stage_changed",
+        "steps": [
+            {"action": "log_history", "params": {"action": "Quy trình theo dõi trạng thái lô", "detail": {"event": "shipment.stage_changed"}}},
+            {
+                "action": "notify",
+                "params": {
+                    "title": "Lô {shipmentId} chuyển trạng thái: {oldStage} → {newStage}",
+                    "detail": "Khách {customer} — phụ trách {owner}.",
+                    "kind": "workflow",
+                    "role": "all",
+                },
+            },
         ],
     },
 }

@@ -368,9 +368,10 @@ def ensure_default_users(db: Session) -> None:
 
 
 def ensure_workflow_defs(db: Session) -> None:
-    """Bổ sung event/steps thật cho các workflow đã seed trước đây (chưa có cấu hình bước)."""
+    """Bổ sung workflow mới và đồng bộ event/steps thật cho các workflow đã seed trước đây."""
     changed = False
-    for wf in db.query(models.Workflow).all():
+    existing = db.query(models.Workflow).all()
+    for wf in existing:
         definition = WORKFLOW_DEFS.get(wf.id)
         if not definition:
             continue
@@ -382,5 +383,27 @@ def ensure_workflow_defs(db: Session) -> None:
         if wf.event != desired_event:
             wf.event = desired_event
             changed = True
+    # Bổ sung workflow mới vào seed_data.json cho DB đã tồn tại (giữ active/metadata đã có; POC vẫn đồng bộ event/steps theo code).
+    known_ids = {wf.id for wf in existing}
+    data = json.loads(SEED_FILE.read_text(encoding="utf-8"))
+    for w in data.get("workflows", []):
+        if w["id"] in known_ids:
+            continue
+        db.add(
+            models.Workflow(
+                id=w["id"],
+                name=w["name"],
+                category=w.get("category", ""),
+                trigger=w.get("trigger", ""),
+                active=bool(w.get("active", True)),
+                runs_today=int(w.get("runsToday", 0)),
+                time_saved=w.get("timeSaved", ""),
+                nodes=w.get("nodes", []),
+                sample_logs=w.get("sampleLogs", []),
+                event=WORKFLOW_DEFS.get(w["id"], {}).get("event", "manual"),
+                steps=WORKFLOW_DEFS.get(w["id"], {}).get("steps", []),
+            )
+        )
+        changed = True
     if changed:
         db.commit()

@@ -337,9 +337,7 @@ class ShipmentUpdate(CamelModel):
     @field_validator("stage")
     @classmethod
     def _check_stage(cls, v: str | None) -> str | None:
-        if v is None:
-            return v
-        if v not in STAGES:
+        if v is None or v not in STAGES:
             raise ValueError("Chặng không hợp lệ")
         return v
 

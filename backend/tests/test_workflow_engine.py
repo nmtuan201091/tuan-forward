@@ -69,9 +69,17 @@ def staff_user_name(client, admin):
 
 def test_all_seeded_workflows_manual_run_success(client, staff):
     wfs = client.get("/workflows", headers=staff).json()
-    assert len(wfs) >= 6
+    assert len(wfs) >= 9
     for wf in wfs:
-        assert wf["event"] in ("manual", "document.uploaded", "shipment.eta_changed", "debit_note.reconciled")
+        assert wf["event"] in (
+            "manual",
+            "document.uploaded",
+            "shipment.eta_changed",
+            "debit_note.reconciled",
+            "approval.decided",
+            "payment.recorded",
+            "shipment.stage_changed",
+        )
         r = client.post(f"/workflows/{wf['id']}/run", json={}, headers=staff)
         assert r.status_code == 200, (wf["id"], r.text)
         run = r.json()["run"]
@@ -152,3 +160,169 @@ def test_debit_note_reconciled_event_triggers_freight_audit(client, staff, admin
     detail = client.get("/shipments/SHP-261211", headers=staff).json()
     assert any("Xử lý chênh lệch Debit Note" in t["title"] and "42.8" in t["title"] for t in detail["tasks"])
     assert note["discrepancyM"] >= 10
+
+
+def test_scheduler_runs_configured_active_workflow(client, staff, admin, monkeypatch):
+    from sqlalchemy import select
+
+    from app import main, models
+    from app.config import settings
+    from app.database import SessionLocal
+
+    # Đánh dấu thông báo DEM/DET cũ đã đọc để quan sát đúng thông báo mới
+    with SessionLocal() as db:
+        for n in db.scalars(select(models.Notification).where(models.Notification.title.like("Quét cut-off / DEM-DET:%"))).all():
+            n.read = True
+        db.commit()
+
+    def demdet_note_count() -> int:
+        return sum(1 for n in client.get("/notifications", headers=staff).json() if n["title"].startswith("Quét cut-off / DEM-DET:"))
+
+    notes_before = demdet_note_count()
+    before = client.get("/workflows/lwf-demdet/runs", headers=staff).json()
+    monkeypatch.setattr(settings, "workflow_scheduler_ids", "lwf-demdet,khong-co")
+    monkeypatch.setattr(settings, "workflow_scheduler_seconds", 30)
+    main._workflow_scheduler_once()
+    runs = client.get("/workflows/lwf-demdet/runs", headers=staff).json()
+    assert len(runs) == len(before) + 1
+    run = runs[0]
+    assert run["triggerEvent"] == "scheduler" and run["status"] == "success"
+    assert run["triggeredBy"] == "Hệ thống"
+    assert [s["action"] for s in run["steps"]] == ["scan_cutoffs", "notify", "log_history"]
+    assert next(s for s in run["steps"] if s["action"] == "notify")["status"] == "success"
+    assert demdet_note_count() == notes_before + 1
+
+    # Tick thứ 2 cùng dữ liệu: run vẫn ghi nhưng notify bị dedupe (chưa đọc) → không thêm thông báo
+    main._workflow_scheduler_once()
+    runs2 = client.get("/workflows/lwf-demdet/runs", headers=staff).json()
+    assert len(runs2) == len(before) + 2
+    notify2 = next(s for s in runs2[0]["steps"] if s["action"] == "notify")
+    assert notify2["status"] == "skipped" and "trùng" in notify2["message"].lower()
+    assert demdet_note_count() == notes_before + 1
+
+    # Workflow đang tắt không được scheduler chạy
+    assert client.patch("/workflows/lwf-demdet", json={"active": False}, headers=admin).status_code == 200
+    try:
+        disabled_before = len(client.get("/workflows/lwf-demdet/runs", headers=staff).json())
+        main._workflow_scheduler_once()
+        disabled_after = len(client.get("/workflows/lwf-demdet/runs", headers=staff).json())
+        assert disabled_after == disabled_before
+    finally:
+        assert client.patch("/workflows/lwf-demdet", json={"active": True}, headers=admin).status_code == 200
+
+
+def test_payment_recorded_event_triggers_workflow(client, staff):
+    from app import models
+    from app.database import SessionLocal
+
+    with SessionLocal() as db:
+        ship = db.get(models.Shipment, "SHP-261204")
+        original_payments = list(ship.payments or [])
+        original_paid = ship.paid_amount
+    before = client.get("/workflows/lwf-payment-alert/runs", headers=staff).json()
+    try:
+        r = client.post(
+            "/shipments/SHP-261204/payments",
+            json={"amount": 2500000, "method": "Chuyển khoản", "ref": "WF-TEST"},
+            headers=staff,
+        )
+        assert r.status_code == 201, r.text
+        runs = client.get("/workflows/lwf-payment-alert/runs", headers=staff).json()
+        assert len(runs) == len(before) + 1
+        run = runs[0]
+        assert run["triggerEvent"] == "payment.recorded" and run["status"] == "success"
+        assert run["entityType"] == "shipment" and run["entityId"] == "SHP-261204"
+        notifs = client.get("/notifications", headers=staff).json()
+        assert any(
+            n["title"] == "Đã ghi nhận thanh toán lô SHP-261204" and "2.500.000 ₫" in n["detail"] and "Chuyển khoản" in n["detail"]
+            for n in notifs
+        )
+    finally:
+        # Trả lại trạng thái payment ban đầu để test suite không phụ thuộc thứ tự chạy
+        with SessionLocal() as db:
+            ship = db.get(models.Shipment, "SHP-261204")
+            ship.payments = original_payments
+            ship.paid_amount = original_paid
+            db.commit()
+
+
+def test_approval_decided_event_triggers_workflow(client, staff, admin):
+    from app import models
+    from app.database import SessionLocal
+
+    before = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+    r = client.post(
+        "/shipments/SHP-261204/approvals",
+        json={"title": "Duyệt hồ sơ workflow test", "level": 2},
+        headers=staff,
+    )
+    assert r.status_code == 201, r.text
+    ap_id = r.json()["id"]
+    try:
+        # Tạo yêu cầu duyệt chưa phải quyết định → chưa chạy workflow approval.decided
+        assert len(client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()) == len(before)
+
+        r1 = client.patch(
+            f"/shipments/SHP-261204/approvals/{ap_id}",
+            json={"status": "approved", "decisionNote": "OK cấp 1"},
+            headers=admin,
+        )
+        assert r1.status_code == 200, r1.text
+        assert r1.json()["status"] == "pending" and r1.json()["approvedLevel"] == 1
+        runs1 = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+        assert len(runs1) == len(before) + 1
+        assert runs1[0]["triggerEvent"] == "approval.decided" and runs1[0]["status"] == "success"
+        assert runs1[0]["entityId"] == "SHP-261204"
+
+        r2 = client.patch(
+            f"/shipments/SHP-261204/approvals/{ap_id}",
+            json={"status": "approved", "decisionNote": "OK cấp 2"},
+            headers=admin,
+        )
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["status"] == "approved" and r2.json()["approvedLevel"] == 2
+        runs2 = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+        assert len(runs2) == len(before) + 2
+        notifs = client.get("/notifications", headers=staff).json()
+        assert any(
+            n["title"] == "Kết quả phê duyệt lô SHP-261204"
+            and "Duyệt hồ sơ workflow test" in n["detail"]
+            and "2/2" in n["detail"]
+            for n in notifs
+        )
+    finally:
+        # Xoá approval test để không ảnh hưởng các test khác dùng chung DB
+        with SessionLocal() as db:
+            ap = db.get(models.ShipmentApproval, ap_id)
+            if ap is not None:
+                db.delete(ap)
+                db.commit()
+
+
+def test_stage_changed_event_triggers_workflow(client, staff):
+    from app import models
+    from app.database import SessionLocal
+
+    ship = client.get("/shipments/SHP-261204", headers=staff).json()
+    old_stage = ship["stage"]
+    new_stage = "customs" if old_stage != "customs" else "docs"
+    before = client.get("/workflows/lwf-stage-change/runs", headers=staff).json()
+    try:
+        r = client.patch("/shipments/SHP-261204", json={"stage": new_stage}, headers=staff)
+        assert r.status_code == 200, r.text
+        assert r.json()["stage"] == new_stage
+        runs = client.get("/workflows/lwf-stage-change/runs", headers=staff).json()
+        assert len(runs) == len(before) + 1
+        run = runs[0]
+        assert run["triggerEvent"] == "shipment.stage_changed" and run["status"] == "success"
+        assert run["entityId"] == "SHP-261204"
+        notifs = client.get("/notifications", headers=staff).json()
+        assert any(
+            n["title"] == f"Lô SHP-261204 chuyển trạng thái: {old_stage} → {new_stage}" for n in notifs
+        )
+    finally:
+        # Khôi phục trực tiếp DB để không phát thêm workflow run/notification
+        with SessionLocal() as db:
+            ship_obj = db.get(models.Shipment, "SHP-261204")
+            ship_obj.stage = old_stage
+            db.commit()
