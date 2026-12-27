@@ -103,6 +103,8 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 ## Chạy nhanh
 
+> Hướng dẫn cài đặt chi tiết cho **Windows (WSL2 + native PowerShell)**, **macOS** và **Linux**, kèm Docker, OCR và xử lý lỗi: **[docs/INSTALL.md](docs/INSTALL.md)**.
+
 ### 1) Backend (FastAPI, mặc định SQLite)
 
 ```bash
@@ -134,8 +136,8 @@ Mở http://localhost:5173 → tự chuyển về **`/login`**.
 
 | Tài khoản | Mật khẩu | Vai trò | Quyền |
 | --- | --- | --- | --- |
-| `admin` | `admin` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác |
-| `staff` | `staff` | Nhân viên | Xem/thêm/sửa, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt |
+| `admin` | `123456` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác, quản lý người dùng, bật/tắt quy trình |
+| `user` | `123456` | Nhân viên (alias `staff`) | Xem/thêm/sửa, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt |
 
 > Đăng nhập không phân biệt hoa/thường (`Admin`, `User` đều được). Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` phía backend. Hỗ trợ thêm email demo: `admin@tunforwarder.dev` / `user@tunforwarder.dev` (hoặc `quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`).
 

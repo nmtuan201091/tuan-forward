@@ -15,6 +15,8 @@ Hướng giao diện: **Theme B “Bàn điều phối”** + **trục giờ cut
 
 ## Chạy nhanh
 
+> Hướng dẫn cài đặt đầy đủ cho Windows / macOS / Linux & Docker: **[docs/INSTALL.md](../docs/INSTALL.md)**. Chạy với backend thật: tạo `frontend/.env.local` (`VITE_USE_MOCK=false`, `VITE_API_BASE_URL=/api`) rồi `npm run dev`.
+
 ```bash
 cd frontend
 npm install

@@ -11,10 +11,12 @@ Backend cho MVP nội bộ TunForwarder: REST API cho 8 màn của frontend (`..
 
 ## Chạy nhanh (local, SQLite)
 
+> Cài đặt trên Windows / macOS / Linux (kể cả OCR Tesseract/poppler, PostgreSQL, Docker): xem **[docs/INSTALL.md](../docs/INSTALL.md)**.
+
 ```bash
 cd backend
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements.txt   # requirements.txt đã gồm alembic cho `alembic upgrade head`
 AUTH_MODE=dev .venv/bin/python -m uvicorn app.main:app --reload --port 8000
 # API docs: http://127.0.0.1:8000/docs
 ```
