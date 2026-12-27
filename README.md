@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2067%20%C2%B7%20E2E%2089%2F89-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2075%20%C2%B7%20E2E%2092%2F92-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -68,6 +68,11 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Trong tab **Hải quan** của hồ sơ lô: tự động tra mã HS của lô (hoặc nhập mã 6–8 chữ số để tra mã khác) → hiển thị **mô tả hàng hoá**, **chính sách mặt hàng** và **danh mục chứng từ phù hợp** (phân biệt *Bắt buộc* / *Khi cần* — vd C/O khi hưởng ưu đãi FTA, hồ sơ nguồn gốc gỗ, giấy phép nhập khẩu thuốc lá, chứng nhận hợp quy đồ chơi trẻ em…).
 - Nguồn tham khảo **Biểu thuế XNK 2026 (ECUS — help.ecus.net.vn)** kèm link tra cứu; danh mục mẫu 12 mã HS (5 mã của dữ liệu seed + 7 mã minh hoạ chính sách). Mã chưa có trong danh mục → hiển thị thông báo + danh mục chứng từ cơ bản (hoá đơn, packing list, vận đơn, tờ khai, C/O) và link ECUS. Luôn cần đối chiếu quy định hiện hành trước khi khai hải quan.
 - **Song ngữ VI/EN cho nội dung HS & chứng từ:** nút `VI | EN` trong mục HS (lưu `logiai-frontend-lang`, đổi `<html lang>`). Lưu ý: toàn bộ giao diện hiện vẫn là tiếng Việt — chưa có i18n toàn app (nút đổi ngôn ngữ toàn giao diện chưa làm).
+
+### POC RAG — hỏi đáp chứng từ & chính sách nội bộ
+- Thẻ **“Hỏi đáp chứng từ & chính sách”** trong tab Hải quan: nhập câu hỏi hoặc bấm câu hỏi gợi ý (vd *“Áo jacket nam bằng bông cần chứng từ gì?”* / *“What documents are required to import children's toys?”*) → **tìm kiếm BM25** trên kho tri thức nội bộ (12 mã HS mẫu + 3 tài liệu chính sách trong `backend/knowledge/`) → trả lời **trích xuất kèm citations** ([1] HS 6201.92.00 + danh mục chứng từ, nguồn/tài liệu, score, snippet), hỗ trợ **VI/EN** (dùng chung toggle ngôn ngữ với thẻ HS). Câu hỏi không liên quan → thông báo không tìm thấy, không bịa.
+- Backend: `POST /knowledge/ask` (`{question, topK, lang}`), `GET /knowledge/search?q=&limit=`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin) — `app/rag.py`; hỗ trợ tiếng Việt không dấu nhờ fold dấu; boost khớp chính xác mã HS.
+- **LLM tuỳ chọn:** chưa cấu hình → trả lời trích xuất (`mode: extractive`, ghi chú “POC RAG … chưa cấu hình LLM”); nếu đặt `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` (OpenAI-compatible `/chat/completions`, vd Ollama `http://localhost:11434/v1` + `qwen2.5:3b`) → gọi LLM với ngữ cảnh + citations, lỗi thì fallback trích xuất. Luôn có disclaimer cần đối chiếu ECUS/quy định & người kiểm tra.
 
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
@@ -140,17 +145,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 67 test (SQLite)
+# Backend — 75 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 67 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 75 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 89/89 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 92/92 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -162,7 +167,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (6), seed, tests, scripts (backup, with_pg), storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (6), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
@@ -183,6 +188,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 ## Giới hạn đã biết
 
+- **POC RAG:** kho tri thức mẫu (12 mã HS + 3 tài liệu chính sách), retrieval **BM25 lexical** — chưa có embedding/vector DB (Chroma/FAISS/pgvector) hay ingest toàn bộ Biểu thuế ECUS/lịch sử lô/chứng từ khách; mặc định trả lời **trích xuất** (chưa cấu hình LLM, có thể cấu hình OpenAI-compatible/Ollama); dữ liệu trả lời tham khảo, cần người kiểm tra.
 - **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Nút VI/EN hiện mới áp dụng cho nội dung HS/chứng từ — **chưa có đổi ngôn ngữ toàn bộ giao diện** (i18n toàn app chưa làm).
 - **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.

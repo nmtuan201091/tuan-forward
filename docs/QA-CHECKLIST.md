@@ -1031,3 +1031,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend `HsCodeCard` trong tab Hải quan: auto-load mã HS của lô, tra mã khác (datalist), hiển thị mô tả/chính sách/chứng từ, link ECUS; toggle VI/EN lưu `logiai-frontend-lang` + `<html lang>`; mock API + `hsCatalog.ts`.
 - [x] `tests/test_hs_codes.py` 4 test → pytest **67 passed** SQLite & PostgreSQL; E2E **89/89 PASS** (5 check HS); mock probe OK; typecheck + build PASS.
 - [ ] Giới hạn: danh mục mẫu 12 mã (không phải full biểu thuế; ECUS không API → chưa đồng bộ tự động); **chưa có i18n toàn bộ giao diện** (chỉ nội dung HS/chứng từ song ngữ).
+
+
+## 41. POC RAG nội bộ — hỏi đáp chứng từ & chính sách (27/12/2026)
+
+- [x] `backend/knowledge/` 3 tài liệu chính sách VI/EN + 12 mã HS → `app/rag.py` chunk + BM25 (fold dấu tiếng Việt, boost mã HS) + citations.
+- [x] API `POST /knowledge/ask`, `GET /knowledge/search`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin); extractive mặc định, LLM OpenAI-compatible/Ollama tuỳ chọn + fallback; validate câu hỏi/topK/lang.
+- [x] Frontend `RagAskCard` trong tab Hải quan (chip gợi ý, textarea, VI/EN dùng chung `useLang`, badge mode, citations, disclaimer); mock `ragMock.ts` + mock API.
+- [x] `tests/test_rag.py` 8 test → pytest **75 passed** SQLite & PostgreSQL; E2E **92/92 PASS** (3 check RAG); mock probe RAG OK; typecheck + build PASS.
+- [ ] Giới hạn POC: BM25 lexical (chưa embedding/vector DB/rerank); kho tri thức mẫu nhỏ (chưa ingest full ECUS/lô/chứng từ); LLM chưa cấu hình mặc định; cần người kiểm tra & đối chiếu quy định.

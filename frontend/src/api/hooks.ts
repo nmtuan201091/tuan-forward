@@ -10,6 +10,7 @@ import type {
   Contact,
   ContactImportResult,
   HsCodeInfo,
+  RagAnswer,
   ContactInput,
   CutOffDeadline,
   DebitNote,
@@ -637,5 +638,15 @@ export function useHsLookup(code: string) {
     enabled: code.trim().length > 0,
     retry: false,
     staleTime: 5 * 60_000,
+  });
+}
+
+
+/* ---------------- POC RAG: hỏi đáp chứng từ & chính sách ---------------- */
+
+export function useRagAsk() {
+  return useMutation({
+    mutationFn: ({ question, lang }: { question: string; lang: "vi" | "en" }) =>
+      apiPost<RagAnswer>("/knowledge/ask", { question, topK: 4, lang }),
   });
 }

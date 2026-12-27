@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **67 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract & 4 test mã HS); SQLite vẫn **67 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (89/89)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **75 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract, 4 test mã HS & 8 test POC RAG); SQLite vẫn **75 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (92/92)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -126,6 +126,10 @@ cd backend
 | `OCR_PSM` | `3` | Page segmentation mode của Tesseract |
 | `OCR_PDF_MAX_PAGES` / `OCR_PDF_DPI` | `3` / `200` | Giới hạn trang & DPI khi render PDF scan |
 | `OCR_TIMEOUT_SECONDS` | `30` | Timeout mỗi lần gọi Tesseract/pdftotext/pdftoppm |
+| `RAG_LLM_BASE_URL` | rỗng | (Tuỳ chọn) endpoint OpenAI-compatible, vd `http://localhost:11434/v1` (Ollama). Rỗng → trả lời trích xuất |
+| `RAG_LLM_API_KEY` | rỗng | Bearer token cho LLM (nếu cần) |
+| `RAG_LLM_MODEL` | rỗng | Tên model LLM, vd `qwen2.5:3b` |
+| `RAG_LLM_TIMEOUT_SECONDS` | `20` | Timeout gọi LLM |
 
 ## Auth & phân quyền
 
@@ -254,11 +258,24 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - **Test:** `tests/test_hs_codes.py` (4 test: auth + list 12 mã song ngữ, lookup 5 mã seed + định dạng 6/8 số + policy đặc thù, mã lạ/sai định dạng, tài liệu song ngữ cho mọi mã).
 
 
+## POC RAG — kho tri thức chứng từ & chính sách
+
+- **Miễn phí, offline, không phụ thuộc dịch vụ ngoài** (module `app/rag.py`):
+  - Kho tri thức = **12 mã HS mẫu** từ `hs_catalog.py` + các tệp `.md/.txt` trong `backend/knowledge/` (`chung-tu-hai-quan-co-ban.md`, `chinh-sach-nhom-hang.md`, `customs-documents-english.md`) — tự chia section/chunk (~800 ký tự, overlap 80). Thêm tài liệu mới vào `knowledge/` rồi `POST /knowledge/reindex` (admin) hoặc gọi lại sau reset index.
+  - Retrieval **BM25** (lexical) + fold dấu tiếng Việt (tìm “chung tu hai quan” vẫn ra “chứng từ hải quan”) + boost khớp chính xác mã HS (vd `6201.92.00`, `62019200`).
+  - Trả lời mặc định **trích xuất** (`mode: extractive`): liệt kê 3 nguồn hàng đầu — nếu là mã HS thì tóm tắt mô tả/chính sách + danh mục chứng từ bắt buộc/khi cần; nếu là tài liệu chính sách thì trích đoạn liên quan; luôn kèm `citations[]` (title, source, code, score, snippet) + disclaimer đối chiếu ECUS/quy định & người kiểm tra.
+  - **LLM tuỳ chọn:** đặt `RAG_LLM_BASE_URL` (OpenAI-compatible `/chat/completions`, vd Ollama `http://localhost:11434/v1`) + `RAG_LLM_MODEL` → gọi LLM với ngữ cảnh 4 nguồn đầu + yêu cầu trích [1], [2]…; LLM lỗi/không phản hồi → fallback trích xuất + ghi chú; chưa cấu hình → ghi chú “POC RAG … chưa cấu hình LLM”.
+  - `lang` (`vi`/`en`): chọn ngôn ngữ trả lời; câu hỏi tiếng Anh dùng tài liệu tiếng Anh + trường `*_en` của mã HS. Không tìm thấy nguồn phù hợp → thông báo “Không tìm thấy thông tin phù hợp…” (không bịa).
+- **API:** `POST /knowledge/ask` (`{question 2–500 ký tự, topK 1–8, lang vi|en}`), `GET /knowledge/search?q=&limit=`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin). Tất cả yêu cầu đăng nhập.
+- **Test:** `tests/test_rag.py` 8 test (auth/stats/403 reindex, search VI/EN/không dấu/mã HS/không liên quan/limit, ask VI trích xuất + citations + C/O, ask EN + policy docs gỗ, unknown/validate, LLM path + fallback, reindex admin, tokenizer/chunk).
+- **Giới hạn POC:** BM25 lexical (chưa embedding mô hình ngôn ngữ / vector DB Chroma-FAISS-pgvector / rerank); kho tri thức mẫu nhỏ (chưa ingest toàn bộ ECUS, chưa dùng lịch sử lô/chứng từ); chưa cấu hình LLM mặc định; luôn là hỗ trợ tham khảo — không thay thế văn bản pháp luật/tư vấn hải quan.
+
+
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 67 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, migrations
+.venv/bin/python -m pytest -q     # 75 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup

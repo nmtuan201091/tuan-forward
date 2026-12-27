@@ -552,6 +552,25 @@ export interface HsCodeInfo {
   sourceUrl: string;
 }
 
+export interface RagCitation {
+  id: string;
+  kind: string;
+  title: string;
+  source: string;
+  code?: string | null;
+  score: number;
+  snippet: string;
+}
+
+export interface RagAnswer {
+  question: string;
+  answer: string;
+  citations: RagCitation[];
+  mode: string;
+  model: string;
+  note: string;
+}
+
 export interface Me {
   name: string;
   email: string;

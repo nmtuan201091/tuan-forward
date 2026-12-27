@@ -845,3 +845,59 @@ class HsCodeOut(CamelModel):
     documents: list[HsDocumentOut] = []
     source: str = ""
     source_url: str = ""
+
+
+# ---------------- POC RAG: hỏi đáp kho tri thức chứng từ/chính sách ----------------
+
+
+class RagCitationOut(CamelModel):
+    id: str
+    kind: str
+    title: str
+    source: str
+    code: str | None = None
+    score: float
+    snippet: str = ""
+
+
+class RagAskIn(CamelModel):
+    question: str = Field(min_length=2, max_length=500)
+    top_k: int = Field(default=4, ge=1, le=8)
+    lang: Literal["vi", "en"] = "vi"
+
+    @field_validator("question")
+    @classmethod
+    def _check_question(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 2:
+            raise ValueError("Câu hỏi phải có ít nhất 2 ký tự")
+        return v
+
+
+class RagAnswerOut(CamelModel):
+    question: str
+    answer: str
+    citations: list[RagCitationOut] = []
+    mode: str = "extractive"
+    model: str = ""
+    note: str = ""
+
+
+class RagHitOut(CamelModel):
+    id: str
+    kind: str
+    title: str
+    source: str
+    code: str | None = None
+    score: float
+    snippet: str = ""
+
+
+class RagStatsOut(CamelModel):
+    documents: int
+    chunks: int
+    hs_codes: int
+    policy_docs: int
+    retrieval: str = "bm25"
+    llm_configured: bool = False
+    llm_model: str = ""

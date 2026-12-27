@@ -22,6 +22,7 @@ import {
   mockWorkflows,
 } from "../data/mockData";
 import { isValidHsCode, lookupMockHs, MOCK_HS_CATALOG } from "../data/hsCatalog";
+import { mockRagAsk } from "../data/ragMock";
 import type {
   AdminUser,
   Approval,
@@ -586,6 +587,14 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       };
       state.contacts.unshift(contact);
       return contact as T;
+    }
+    if (root === "knowledge" && id === "ask" && !action) {
+      const input = bodyOf<{ question?: string; topK?: number; lang?: string }>(body);
+      const q = (input.question || "").trim();
+      if (q.length < 2 || q.length > 500) throw new MockHttpError(422, "Câu hỏi phải từ 2 đến 500 ký tự.");
+      const topK = Math.min(8, Math.max(1, Number(input.topK) || 4));
+      const lang = input.lang === "en" ? "en" : "vi";
+      return mockRagAsk(q, topK, lang) as T;
     }
     if (root === "auth" && id === "login" && !action) {
       const input = bodyOf<{ username?: string; password?: string }>(body);

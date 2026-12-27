@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     ocr_pdf_max_pages: int = 3
     ocr_pdf_dpi: int = 200
     ocr_timeout_seconds: int = 30
+    # POC RAG: retrieval BM25 trên kho tri thức nội bộ; trả lời trích xuất hoặc LLM OpenAI-compatible (tùy chọn)
+    rag_llm_base_url: str = ""
+    rag_llm_api_key: str = ""
+    rag_llm_model: str = ""
+    rag_llm_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

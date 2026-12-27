@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, hs_catalog, models, ocr, schemas, storage, tracking
+from . import auth, hs_catalog, models, ocr, rag, schemas, storage, tracking
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
@@ -1398,3 +1398,31 @@ def lookup_hs_code(hs_code: str, _user=Depends(auth.get_current_user)):
     if not hs_catalog.is_valid_hs_code(hs_code):
         raise HTTPException(422, "Mã HS phải gồm 6–8 chữ số (vd 6201.92.00 hoặc 62019200).")
     return hs_catalog.lookup(hs_code)
+
+
+# ---------------- POC RAG: hỏi đáp chứng từ & chính sách ----------------
+
+
+@app.post("/knowledge/ask", response_model=schemas.RagAnswerOut)
+def knowledge_ask(payload: schemas.RagAskIn, _user=Depends(auth.get_current_user)):
+    return rag.answer_question(payload.question, payload.top_k, payload.lang)
+
+
+@app.get("/knowledge/search", response_model=list[schemas.RagHitOut])
+def knowledge_search(
+    q: str = Query(min_length=1, max_length=300),
+    limit: int = Query(default=5, ge=1, le=8),
+    _user=Depends(auth.get_current_user),
+):
+    return rag.search_knowledge(q, limit)
+
+
+@app.get("/knowledge/stats", response_model=schemas.RagStatsOut)
+def knowledge_stats(_user=Depends(auth.get_current_user)):
+    return rag.index_stats()
+
+
+@app.post("/knowledge/reindex", response_model=schemas.RagStatsOut)
+def knowledge_reindex(_admin=Depends(auth.require_admin)):
+    rag.reset_index()
+    return rag.index_stats()

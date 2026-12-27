@@ -284,6 +284,31 @@ const check = (name, ok, detail = "") => {
   // để lại input theo mã HS của lô (không bắt buộc)
   await setVal('#hs-lookup-input', "8544.42.00");
 
+  // POC RAG: hỏi đáp chứng từ/chính sách (VI), tiếng Anh, câu hỏi không liên quan
+  await setVal('#rag-question', "Áo jacket nam bằng bông cần chứng từ gì?");
+  await clickText(".rag-card button", "Hỏi RAG");
+  await waitFor(`(() => { const a = document.querySelector('.rag-answer'); return a && a.innerText.includes('6201.92.00') && a.innerText.includes('Giấy chứng nhận xuất xứ (C/O)'); })()`, "RAG VI answer", 15000);
+  const ragVi = await evaluate(cdp, `(() => { const a = document.querySelector('.rag-answer'); return a ? { text: a.innerText.slice(0, 800), citations: a.querySelectorAll('.rag-citation').length, hasMode: a.innerText.includes('Trích xuất · BM25'), hasNote: a.innerText.includes('POC RAG:') } : null; })()`);
+  check("rag: Vietnamese question returns grounded answer + citations (HS 6201.92.00, C/O)", !!ragVi && ragVi.citations >= 1 && ragVi.hasMode && ragVi.hasNote && ragVi.text.includes("Chứng từ bắt buộc"), JSON.stringify({ citations: ragVi && ragVi.citations, hasMode: ragVi && ragVi.hasMode }));
+
+  // Đổi nội dung HS sang EN (dùng chung useLang) → hỏi tiếng Anh
+  await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-card .hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'EN').click(); return true; })()`);
+  await waitFor(`(document.querySelector('.rag-card')?.innerText || '').includes('Ask RAG')`, "RAG EN labels");
+  await setVal('#rag-question', "What documents are required to import children's toys?");
+  await clickText(".rag-card button", "Ask RAG");
+  await waitFor(`(() => { const a = document.querySelector('.rag-answer'); return a && a.innerText.includes('Based on the most relevant sources') && a.innerText.includes('9503.00.00'); })()`, "RAG EN answer", 15000);
+  const ragEn = await evaluate(cdp, `(() => { const a = document.querySelector('.rag-answer'); return a ? { text: a.innerText.slice(0, 500), citations: a.querySelectorAll('.rag-citation').length, hasExtractive: a.innerText.includes('Extractive · BM25') } : null; })()`);
+  check("rag: English question returns English answer + citation (toys HS 9503.00.00)", !!ragEn && ragEn.citations >= 1 && ragEn.hasExtractive && /toys|conformity/i.test(ragEn.text), JSON.stringify({ citations: ragEn && ragEn.citations, hasExtractive: ragEn && ragEn.hasExtractive }));
+
+  // Về VI + câu hỏi không liên quan → thông báo không tìm thấy
+  await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-card .hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'VI').click(); return true; })()`);
+  await waitFor(`(document.querySelector('.rag-card')?.innerText || '').includes('Hỏi RAG')`, "RAG VI labels");
+  await setVal('#rag-question', "zzzxxyy qqqq wwww");
+  await clickText(".rag-card button", "Hỏi RAG");
+  await waitFor(`(document.querySelector('.rag-answer')?.innerText || '').includes('Không tìm thấy thông tin phù hợp')`, "RAG unknown fallback", 15000);
+  const ragUnknown = await evaluate(cdp, `({ citations: document.querySelectorAll('.rag-answer .rag-citation').length })`);
+  check("rag: unrelated question shows no-result message without citations", ragUnknown.citations === 0, JSON.stringify(ragUnknown));
+
   await clickText("#shipDetailCard .tab-btn", "Công việc & Duyệt");
   await waitFor(`document.querySelectorAll('#shipDetailCard .task-row').length === 3 && document.querySelectorAll('#shipDetailCard .approval-row').length === 2`, "tasks & approvals tab");
   const pendingApproval = await evaluate(cdp, `({ approveBtns: Array.from(document.querySelectorAll('#shipDetailCard .approval-row .btn-primary')).length })`);
