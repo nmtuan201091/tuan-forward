@@ -7,25 +7,28 @@ def test_login_dev_admin_user_and_aliases(client):
     r = client.post("/auth/login", json={"username": "admin", "password": "123456"})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["token"] == "dev-admin" and body["user"]["role"] == "admin" and body["user"]["mode"] == "dev"
+    assert body["token"] == "dev-usr-001" and body["user"]["role"] == "admin" and body["user"]["mode"] == "dev"
     assert body["user"]["name"] == "Trần Minh Quân" and body["user"]["email"] == "quan.tran@tunforwarder.dev"
     me = client.get("/me", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.status_code == 200 and me.json()["role"] == "admin"
+    # alias legacy dev-admin/dev-staff vẫn dùng được (E2E/script cũ)
+    assert client.get("/me", headers={"Authorization": "Bearer dev-admin"}).json()["role"] == "admin"
+    assert client.get("/me", headers={"Authorization": "Bearer dev-staff"}).json()["role"] == "staff"
 
     # user / 123456 (không phân biệt hoa/thường)
     s = client.post("/auth/login", json={"username": "user", "password": "123456"})
     assert s.status_code == 200
     sm = s.json()
-    assert sm["token"] == "dev-staff" and sm["user"]["role"] == "staff" and sm["user"]["name"] == "Nguyễn Thu Hà"
+    assert sm["token"] == "dev-usr-002" and sm["user"]["role"] == "staff" and sm["user"]["name"] == "Nguyễn Thu Hà"
     assert sm["user"]["email"] == "ha.nguyen@tunforwarder.dev"
-    assert client.post("/auth/login", json={"username": "User", "password": "123456"}).json()["token"] == "dev-staff"
-    assert client.post("/auth/login", json={"username": "Admin", "password": "123456"}).json()["token"] == "dev-admin"
+    assert client.post("/auth/login", json={"username": "User", "password": "123456"}).json()["token"] == "dev-usr-002"
+    assert client.post("/auth/login", json={"username": "Admin", "password": "123456"}).json()["token"] == "dev-usr-001"
     # alias staff & email demo
-    assert client.post("/auth/login", json={"username": "staff", "password": "123456"}).json()["token"] == "dev-staff"
-    assert client.post("/auth/login", json={"username": "admin@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-admin"
-    assert client.post("/auth/login", json={"username": "user@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-staff"
-    assert client.post("/auth/login", json={"username": "quan.tran@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-admin"
-    assert client.post("/auth/login", json={"username": "ha.nguyen@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-staff"
+    assert client.post("/auth/login", json={"username": "staff", "password": "123456"}).json()["token"] == "dev-usr-002"
+    assert client.post("/auth/login", json={"username": "admin@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-usr-001"
+    assert client.post("/auth/login", json={"username": "user@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-usr-002"
+    assert client.post("/auth/login", json={"username": "quan.tran@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-usr-001"
+    assert client.post("/auth/login", json={"username": "ha.nguyen@tunforwarder.dev", "password": "123456"}).json()["token"] == "dev-usr-002"
 
 
 def test_login_dev_invalid_credentials_and_audit(client, admin):

@@ -16,7 +16,8 @@ from . import auth, models, ocr, schemas, storage, tracking
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
-from .seed import STAGE_DEFS, seed_if_empty
+from .passwords import hash_password
+from .seed import STAGE_DEFS, ensure_default_users, seed_if_empty
 
 
 @asynccontextmanager
@@ -30,6 +31,7 @@ async def lifespan(_app: FastAPI):
         )
     with SessionLocal() as db:
         seed_if_empty(db)
+        ensure_default_users(db)
     yield
 
 
@@ -244,10 +246,13 @@ def me(user: auth.CurrentUser = Depends(auth.get_current_user)):
 def login(payload: schemas.LoginIn, db: Session = Depends(get_db)):
     if settings.auth_mode != "dev":
         raise HTTPException(400, "AUTH_MODE=oidc — vui lòng đăng nhập bằng SSO (OIDC), không dùng mật khẩu cục bộ.")
-    result = auth.authenticate_dev(payload.username, payload.password)
+    result = auth.authenticate_dev(payload.username, payload.password, db)
     if result is None:
         raise HTTPException(401, "Sai tài khoản hoặc mật khẩu.")
     user, token = result
+    row = db.get(models.User, user.user_id) if user.user_id else None
+    if row is not None:
+        row.last_login_at = now_stamp()
     log_audit(db, user, "Đăng nhập", "auth", user.email, {"mode": "dev"})
     db.commit()
     return schemas.LoginOut(
@@ -1233,3 +1238,131 @@ def track_container(container_number: str, sealine: str = "", _user=Depends(auth
     if code and not tracking.is_valid_sealine(code):
         raise HTTPException(422, "Mã hãng tàu (sealine/SCAC) phải gồm 4 chữ cái, vd MAEU.")
     return tracking.fetch_container_tracking(number, code)
+
+
+# ---------------- Quản lý người dùng & phân quyền (admin) ----------------
+
+
+def _user_out(u: models.User) -> schemas.UserOut:
+    return schemas.UserOut(
+        id=u.id,
+        username=u.username,
+        name=u.name,
+        email=u.email,
+        role=u.role,
+        active=bool(u.active),
+        created_at=u.created_at,
+        updated_at=u.updated_at,
+        last_login_at=u.last_login_at,
+    )
+
+
+def _other_active_admins(db: Session, exclude_id: str) -> int:
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(models.User)
+            .where(models.User.role == "admin", models.User.active.is_(True), models.User.id != exclude_id)
+        )
+        or 0
+    )
+
+
+@app.get("/users", response_model=list[schemas.UserOut])
+def list_users(db: Session = Depends(get_db), _admin=Depends(auth.require_admin)):
+    return db.scalars(select(models.User).order_by(models.User.created_at, models.User.id)).all()
+
+
+@app.post("/users", response_model=schemas.UserOut, status_code=201)
+def create_user(payload: schemas.UserCreate, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    username = payload.username.strip().lower()
+    email = payload.email.strip().lower()
+    if db.scalars(select(models.User).where(func.lower(models.User.username) == username)).first() is not None:
+        raise HTTPException(409, f"Tên đăng nhập '{username}' đã tồn tại.")
+    if db.scalars(select(models.User).where(func.lower(models.User.email) == email)).first() is not None:
+        raise HTTPException(409, f"Email '{email}' đã được sử dụng.")
+    user = models.User(
+        id=f"usr-{uuid.uuid4().hex[:8]}",
+        username=username,
+        name=payload.name.strip(),
+        email=email,
+        role=payload.role,
+        active=bool(payload.active),
+        password_hash=hash_password(payload.password),
+        created_at=today(),
+        updated_at=today(),
+        last_login_at="",
+    )
+    db.add(user)
+    log_audit(db, admin, "Tạo người dùng", "user", user.id, {"username": user.username, "role": user.role, "active": user.active})
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+@app.patch("/users/{user_id}", response_model=schemas.UserOut)
+def update_user(user_id: str, payload: schemas.UserUpdate, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    user = db.get(models.User, user_id)
+    if user is None:
+        raise HTTPException(404, "Không tìm thấy người dùng.")
+    data = payload.model_dump(exclude_unset=True)
+    is_self = bool(admin.user_id) and admin.user_id == user.id
+    new_role = data.get("role", user.role)
+    new_active = data.get("active", user.active)
+    if is_self and (new_role != user.role or new_active is False):
+        raise HTTPException(400, "Không thể tự hạ quyền hoặc khoá tài khoản đang đăng nhập.")
+    if user.role == "admin" and user.active and (new_role != "admin" or not new_active):
+        if _other_active_admins(db, user.id) == 0:
+            raise HTTPException(409, "Phải còn ít nhất một Quản trị đang hoạt động.")
+    if "email" in data and data["email"] is not None:
+        email = data["email"].strip().lower()
+        dup = db.scalars(
+            select(models.User).where(func.lower(models.User.email) == email, models.User.id != user.id)
+        ).first()
+        if dup is not None:
+            raise HTTPException(409, f"Email '{email}' đã được sử dụng.")
+        user.email = email
+    if "name" in data and data["name"] is not None:
+        user.name = data["name"].strip()
+    password_changed = False
+    if "password" in data and data["password"]:
+        user.password_hash = hash_password(data["password"])
+        password_changed = True
+    if "role" in data and data["role"] is not None:
+        user.role = data["role"]
+    if "active" in data and data["active"] is not None:
+        user.active = bool(data["active"])
+    user.updated_at = today()
+    changed = sorted(k for k in data.keys() if k != "password") + (["password"] if password_changed else [])
+    log_audit(
+        db,
+        admin,
+        "Cập nhật người dùng",
+        "user",
+        user.id,
+        {
+            "username": user.username,
+            "fields": changed,
+            "role": user.role,
+            "active": bool(user.active),
+            "passwordChanged": password_changed,
+        },
+    )
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+@app.delete("/users/{user_id}", status_code=204)
+def delete_user(user_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    user = db.get(models.User, user_id)
+    if user is None:
+        raise HTTPException(404, "Không tìm thấy người dùng.")
+    if admin.user_id and admin.user_id == user.id:
+        raise HTTPException(400, "Không thể xoá tài khoản đang đăng nhập.")
+    if user.role == "admin" and user.active and _other_active_admins(db, user.id) == 0:
+        raise HTTPException(409, "Phải còn ít nhất một Quản trị đang hoạt động.")
+    log_audit(db, admin, "Xoá người dùng", "user", user.id, {"username": user.username})
+    db.delete(user)
+    db.commit()
+    return Response(status_code=204)

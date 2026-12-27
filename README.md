@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2049%20%C2%B7%20E2E%2075%2F75-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2052%20%C2%B7%20E2E%2082%2F82-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -34,6 +34,10 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 | --- | --- |
 | ![Kiểm soát cước](docs/screenshots/audit-light.png) | ![Thông báo](docs/screenshots/notifications-light.png) |
 
+| Quản lý người dùng & phân quyền | Thùng rác & khôi phục |
+| --- | --- |
+| ![Người dùng](docs/screenshots/users-light.png) | ![Thùng rác](docs/screenshots/trash-light.png) |
+
 > Ảnh chụp từ E2E thật (backend PostgreSQL + frontend React). Xem thêm tại [`docs/screenshots/`](docs/screenshots/).
 
 ## Tính năng chính
@@ -41,6 +45,12 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 ### Đăng nhập & phân quyền
 - Trang **`/login`**: form tài khoản/mật khẩu (chế độ dev), hiện/ẩn mật khẩu, ghi nhớ đăng nhập, tài khoản demo điền nhanh, hiển thị lỗi từ backend; chế độ `AUTH_MODE=oidc` ẩn form và hiện nút **Đăng nhập với Keycloak (SSO)**.
 - RBAC thực thi ở backend: **admin** toàn quyền (xoá, duyệt, rate card, khôi phục thùng rác) — **staff** bị chặn `403` ở thao tác quản trị; UI ẩn nút tương ứng, sidebar có nút **Đăng xuất**.
+
+### Quản lý người dùng & phân quyền (admin)
+- Trang **`/users`** (menu “Người dùng” chỉ hiện với Quản trị): danh sách tài khoản, thống kê, **thêm người dùng**, **sửa** (họ tên, email, vai trò, trạng thái, đặt lại mật khẩu), **khoá/mở khoá**, **xoá** và bảng **ma trận phân quyền** theo vai trò.
+- Vai trò: **Quản trị (admin)** toàn quyền · **Nhân viên (staff)** nghiệp vụ, không xoá/duyệt/rate card/quản lý người dùng (backend trả 403). Không thể tự hạ quyền/tự khoá/tự xoá; luôn giữ ít nhất một Quản trị đang hoạt động.
+- Tài khoản lưu bảng `users` (PBKDF2-HMAC-SHA256), đăng nhập `/login` tra DB → token `dev-{id}`; đổi vai trò/khoá/xoá có hiệu lực ngay với token hiện có; khoá/xoá chặn đăng nhập (401). Tài khoản mới tạo đăng nhập được ngay bằng username/email + mật khẩu.
+- Phân quyền theo **vai trò** (admin/staff); khi bật `AUTH_MODE=oidc`, người dùng quản lý trên Keycloak/IdP.
 
 ### Vận hành lô hàng
 - Dashboard KPI, trục giờ cut-off, cảnh báo rủi ro, hàng chờ xử lý.
@@ -124,17 +134,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 49 test (SQLite)
+# Backend — 52 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 49 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 52 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 75/75 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 82/82 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -146,7 +156,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (4), seed, tests, scripts (backup, with_pg), storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (5), seed, tests, scripts (backup, with_pg), storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
@@ -173,4 +183,4 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **Chưa nghiệm thu thật** `docker compose up`, Keycloak đăng nhập thật, S3/MinIO trên môi trường không có Docker daemon.
 - **CI** cần token có scope `workflow` (hoặc thêm thủ công) để đưa workflow vào `.github/workflows/`.
 - **Cross-browser:** mới chạy Chromium headless; chưa test Firefox/Safari/Edge thật hoặc screen reader.
-- **Dev login** dùng mật khẩu demo tĩnh (chỉ cho mô phỏng); production dùng `AUTH_MODE=oidc`. Lưu ý: mọi dữ liệu trong app là dữ liệu mẫu.
+- **Dev login / người dùng cục bộ:** tài khoản trong bảng `users` (mặc định `admin`/`123456`, `user`/`123456`) chỉ dùng cho chế độ dev/demo; production dùng `AUTH_MODE=oidc` (người dùng quản lý trên IdP). Token dev là `dev-{user.id}` (không có danh sách thu hồi phiên: đổi mật khẩu **không** làm token cũ hết hiệu lực, còn khoá/xoá tài khoản thì token bị từ chối ngay). Phân quyền theo vai trò admin/staff, chưa có phân quyền chi tiết từng quyền cho từng user.

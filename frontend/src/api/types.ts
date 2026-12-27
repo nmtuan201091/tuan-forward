@@ -499,6 +499,35 @@ export interface ContainerTracking {
   voyagePlan: TrackingVoyageLeg[];
 }
 
+export interface AdminUser {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string;
+}
+
+export interface UserCreateInput {
+  username: string;
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  active: boolean;
+}
+
+export type UserUpdateInput = Partial<{
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  active: boolean;
+}>;
+
 export interface Me {
   name: string;
   email: string;

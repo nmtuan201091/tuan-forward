@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **49 passed** (dialect `postgresql`, schema tạo bằng Alembic, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev & 12 test Traqo tracking); SQLite vẫn **49 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (75/75)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo (card Dashboard + API)**, phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **52 passed** (dialect `postgresql`, schema tạo bằng Alembic 5 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking & 3 test quản lý người dùng); SQLite vẫn **52 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (82/82)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (4 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (5 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -123,7 +123,7 @@ cd backend
 ## Auth & phân quyền
 
 - **Dev mode:** `Authorization: Bearer dev-admin` (Trần Minh Quân — Quản trị) hoặc `Bearer dev-staff` (Nguyễn Thu Hà — Nhân viên). Mọi endpoint (trừ `/health`) yêu cầu token.
-- **Dev mode (mặc định):** token tĩnh `dev-admin` / `dev-staff`; trang `/login` gọi `POST /auth/login` với tài khoản demo **`admin`/`123456`** (Quản trị) và **`user`/`123456`** (Nhân viên; alias `staff`, không phân biệt hoa/thường), hoặc email demo `admin@tunforwarder.dev` / `user@tunforwarder.dev` (`quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`). Đổi mật khẩu bằng `DEV_ADMIN_PASSWORD`/`DEV_USER_PASSWORD`; audit log ghi `Đăng nhập`.
+- **Dev mode (mặc định):** tài khoản lưu bảng `users` (mật khẩu băm **PBKDF2-HMAC-SHA256**), seed/migration tạo sẵn **`admin`/`123456`** (Quản trị) và **`user`/`123456`** (Nhân viên; alias `staff`, không phân biệt hoa/thường; email `admin@tunforwarder.dev`/`user@tunforwarder.dev` hoặc `quan.tran@…`/`ha.nguyen@…`). `/auth/login` tra DB, trả token **`dev-{user.id}`**; alias cũ `dev-admin`/`dev-staff` vẫn được `get_current_user` chấp nhận (map username `admin`/`user`). Admin tạo/sửa/khoá/xoá user qua `/users` (trang `/users` trên UI) — quyền thay đổi/khoá có hiệu lực ngay vì token tra DB mỗi request; khoá/xoá → 401. Audit log ghi `Đăng nhập`, `Tạo người dùng`, `Cập nhật người dùng`, `Xoá người dùng`.
 - **OIDC mode:** access token Bearer được xác minh chữ ký qua JWKS; role lấy từ claim `roles`/`realm_access.roles` → `admin` / `staff`. `POST /auth/login` trả 400 (chỉ dùng SSO).
 - **Keycloak sẵn sàng:** realm export `../deploy/keycloak/realm-tunforwarder.json` (client `tunforwarder-web` public + PKCE S256, roles `admin`/`staff`, user `admin`/`123456` & `user`/`123456`, mapper claim `roles` + audience `tunforwarder-web`); service `keycloak` trong `docker-compose.yml` (profile `oidc`, port 8081→8080) — lệnh chạy & biến môi trường ở `../deploy/keycloak/README.md`.
 - **Kiểm chứng OIDC không cần IdP:** `tests/test_oidc.py` (8 test: sinh RSA key, giả lập JWKS/discovery; chữ ký, hết hạn, issuer, audience, map role từ `roles` & `realm_access.roles`, `GET /me` → `mode: oidc`, thiếu/sai token 401, staff 403 ở endpoint admin). **Chưa chạy Keycloak thật** trong môi trường này (không Docker daemon) — cần máy có Docker để nghiệm thu cuối.
@@ -207,11 +207,24 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - Cấu hình key: đặt `TRAQO_API_KEY=...` trong `backend/.env` (đã gitignore, không commit) hoặc biến môi trường; `backend/.env.example` có mẫu.
 
 
+## Người dùng & phân quyền (admin)
+
+- Bảng **`users`** (migration `34afaf0031b3_users_table_for_admin_user_management`): `id, username (unique), name, email (unique), role (admin|staff), active, password_hash (PBKDF2-HMAC-SHA256 120k iter, salt), created_at, updated_at, last_login_at`. Migration tạo sẵn `usr-001` (admin), `usr-002` (user); `seed.ensure_default_users` bảo đảm có tài khoản demo nếu bảng trống.
+- API (đều yêu cầu **admin**, staff → 403, chưa đăng nhập → 401):
+  - `GET /users` — danh sách (không trả `passwordHash`).
+  - `POST /users` — tạo: username 3–40 ký tự `[a-z0-9._-]`, name ≥2, email hợp lệ, password ≥6, role `admin|staff`, active mặc định true; trùng username/email → 409; validate → 422.
+  - `PATCH /users/{id}` — đổi name/email/role/active/password (password tuỳ chọn ≥6 → đặt lại mật khẩu); trùng email → 409.
+  - `DELETE /users/{id}` — xoá tài khoản (204).
+- **Quy tắc an toàn:** admin không thể tự hạ quyền/tự khoá/tự xoá chính mình (400); không thể hạ quyền/khoá/xoá Quản trị hoạt động cuối cùng (409). Khoá tài khoản → đăng nhập 401 và token cũ bị từ chối ngay; xoá → token cũ 401; đổi vai trò → token hiện có phản ánh vai trò mới ngay.
+- Token dev là `dev-{user.id}`; **đổi mật khẩu không thu hồi token cũ** (chưa có bảng phiên). Toàn bộ audit: `Tạo người dùng`, `Cập nhật người dùng` (gồm `fields`, `role`, `active`, `passwordChanged` — không ghi mật khẩu), `Xoá người dùng`.
+- Khi `AUTH_MODE=oidc`: `/auth/login` trả 400; tài khoản/roles quản lý trên Keycloak/IdP, trang `/users` chỉ quản lý tài khoản cục bộ (dev).
+
+
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 49 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, Traqo container tracking, migrations
+.venv/bin/python -m pytest -q     # 52 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, Traqo container tracking, quản lý người dùng, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -230,6 +243,8 @@ cd backend
 
 
 ## Giới hạn hiện tại / việc tiếp theo
+
+- **Người dùng & phân quyền:** tài khoản bảng `users` chỉ dùng cho `AUTH_MODE=dev`; phân quyền theo vai trò admin/staff (chưa có quyền chi tiết từng user); token `dev-{id}` không có danh sách thu hồi nên đổi mật khẩu không vô hiệu token cũ (khoá/xoá thì có).
 
 - **Container tracking (Traqo Ocean)** là dịch vụ bên thứ ba: gói Free 4 slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h; sandbox/mock/offline chỉ để demo/test; key live lưu local trong `backend/.env` (không commit).
 

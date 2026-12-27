@@ -9,7 +9,7 @@ const path = require("path");
 const { launch, evaluate, navigate, setViewport, sleep } = require(path.join(__dirname, "..", "..", "scripts", "cdp-utils.cjs"));
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:5173";
-const ROUTES = ["dashboard", "shipments", "docs", "vision", "audit", "carriers", "contacts", "workflows", "trash"];
+const ROUTES = ["dashboard", "shipments", "docs", "vision", "audit", "carriers", "contacts", "workflows", "trash", "users"];
 
 const AUDIT = `(() => {
   const parse = (s) => {

@@ -731,3 +731,90 @@ class ContainerTrackingOut(CamelModel):
     containers: list[TrackingContainerOut] = []
     locations: list[TrackingLocationOut] = []
     voyage_plan: list[TrackingVoyageLegOut] = []
+
+
+# ---------------- Người dùng & phân quyền (admin) ----------------
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")
+
+
+class UserOut(CamelModel):
+    id: str
+    username: str
+    name: str
+    email: str
+    role: Literal["admin", "staff"]
+    active: bool
+    created_at: str = ""
+    updated_at: str = ""
+    last_login_at: str = ""
+
+
+class UserCreate(CamelModel):
+    username: str
+    name: str = Field(min_length=2, max_length=120)
+    email: str
+    password: str = Field(min_length=6, max_length=128)
+    role: Literal["admin", "staff"] = "staff"
+    active: bool = True
+
+    @field_validator("username")
+    @classmethod
+    def _check_username(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not USERNAME_RE.match(v):
+            raise ValueError("Tên đăng nhập 3–40 ký tự, bắt đầu bằng chữ/số; chỉ gồm chữ, số, dấu . _ -")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Họ tên phải có ít nhất 2 ký tự")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not EMAIL_RE.match(v):
+            raise ValueError("Email không hợp lệ")
+        return v
+
+
+class UserUpdate(CamelModel):
+    name: str | None = Field(default=None, max_length=120)
+    email: str | None = None
+    password: str | None = Field(default=None, max_length=128)
+    role: Literal["admin", "staff"] | None = None
+    active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Họ tên phải có ít nhất 2 ký tự")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip().lower()
+        if not EMAIL_RE.match(v):
+            raise ValueError("Email không hợp lệ")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if len(v) < 6:
+            raise ValueError("Mật khẩu phải có ít nhất 6 ký tự")
+        return v

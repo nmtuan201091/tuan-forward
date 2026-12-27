@@ -949,3 +949,16 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
   .tracking-grid { grid-template-columns: 1fr; }
   .tracking-form { flex-direction: column; align-items: stretch; }
 }
+
+/* Quản lý người dùng (admin) */
+.users-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.user-self { margin-left: 6px; vertical-align: middle; }
+.user-row .row-actions { flex-wrap: wrap; }
+.user-active-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; color: var(--ops-text); }
+.perm-matrix .perm-col { text-align: center; width: 150px; }
+.perm-yes { color: var(--ops-ok); font-weight: 700; font-size: 14px; }
+.perm-no { color: var(--ops-muted); font-size: 13px; }
+.perm-group-row td { background: var(--ops-panel-2); font-size: 12px; letter-spacing: 0.01em; }
+@media (max-width: 720px) {
+  .perm-matrix .perm-col { width: auto; }
+}

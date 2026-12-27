@@ -1,9 +1,11 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from . import models
+from .passwords import hash_password
 
 SEED_FILE = Path(__file__).resolve().parent.parent / "seed_data.json"
 
@@ -318,4 +320,45 @@ def seed_if_empty(db: Session) -> None:
             )
         )
 
+    db.commit()
+
+
+DEFAULT_USERS = [
+    {
+        "id": "usr-001",
+        "username": "admin",
+        "name": "Trần Minh Quân",
+        "email": "quan.tran@tunforwarder.dev",
+        "role": "admin",
+    },
+    {
+        "id": "usr-002",
+        "username": "user",
+        "name": "Nguyễn Thu Hà",
+        "email": "ha.nguyen@tunforwarder.dev",
+        "role": "staff",
+    },
+]
+
+
+def ensure_default_users(db: Session) -> None:
+    """Tạo 2 tài khoản demo (admin/123456 & user/123456) nếu bảng users còn trống."""
+    if db.query(models.User).first() is not None:
+        return
+    today = datetime.now().strftime("%d/%m/%Y")
+    for u in DEFAULT_USERS:
+        db.add(
+            models.User(
+                id=u["id"],
+                username=u["username"],
+                name=u["name"],
+                email=u["email"],
+                role=u["role"],
+                active=True,
+                password_hash=hash_password("123456"),
+                created_at=today,
+                updated_at=today,
+                last_login_at="",
+            )
+        )
     db.commit()

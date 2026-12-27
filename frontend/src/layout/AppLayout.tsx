@@ -4,7 +4,7 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications,
 import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, type ViewKey } from "../components/icons";
+import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, UsersIcon, type ViewKey } from "../components/icons";
 import { applyTheme, readInitialTheme, type Theme } from "../lib/theme";
 
 const NAV: { view: ViewKey; label: string }[] = [
@@ -101,6 +101,16 @@ export function AppLayout() {
               <span>{item.label}</span>
             </NavLink>
           ))}
+          {user?.role === "admin" && (
+            <NavLink
+              to="/users"
+              className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}
+              onClick={() => setMenuOpen(false)}
+            >
+              <UsersIcon />
+              <span>Người dùng</span>
+            </NavLink>
+          )}
         </nav>
         <div className="sidebar-trash">
           <NavLink

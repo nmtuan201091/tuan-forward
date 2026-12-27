@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./client";
 import type {
+  AdminUser,
   Approval,
   ApprovalInput,
   Carrier,
@@ -27,6 +28,8 @@ import type {
   ShipmentPage,
   RateCard,
   RateCardInput,
+  UserCreateInput,
+  UserUpdateInput,
   ShipmentTask,
   ShipmentTaskInput,
   TrashResponse,
@@ -53,6 +56,7 @@ export const queryKeys = {
   trash: ["trash"] as const,
   rateCards: ["rate-cards"] as const,
   notifications: (role?: string) => ["notifications", role ?? ""] as const,
+  users: ["users"] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -573,5 +577,41 @@ export function useTrackContainer() {
       const query = code ? `?sealine=${encodeURIComponent(code)}` : "";
       return apiGet<ContainerTracking>(`/tracking/containers/${encodeURIComponent(container.trim().toUpperCase())}${query}`);
     },
+  });
+}
+
+
+/* ---------------- Quản lý người dùng (admin) ---------------- */
+
+export function useUsers(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.users,
+    queryFn: ({ signal }) => apiGet<AdminUser[]>("/users", signal),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UserCreateInput) => apiPost<AdminUser>("/users", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
+export function useUpdateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: UserUpdateInput }) => apiPatch<AdminUser>(`/users/${id}`, patch),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
+export function useDeleteUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiDelete(`/users/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.users }),
   });
 }

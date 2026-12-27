@@ -1,5 +1,4 @@
 import re
-import secrets
 from dataclasses import dataclass
 
 import httpx
@@ -7,13 +6,13 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from . import models
 from .config import settings
-
-DEV_USERS: dict[str, dict[str, str]] = {
-    "dev-admin": {"name": "Trần Minh Quân", "email": "quan.tran@tunforwarder.dev", "role": "admin"},
-    "dev-staff": {"name": "Nguyễn Thu Hà", "email": "ha.nguyen@tunforwarder.dev", "role": "staff"},
-}
+from .database import get_db
+from .passwords import verify_password
 
 _bearer = HTTPBearer(auto_error=False)
 _oidc_config: dict | None = None
@@ -26,6 +25,7 @@ class CurrentUser:
     email: str
     role: str
     mode: str = "dev"
+    user_id: str = ""
 
 
 def _jwks_url() -> str:
@@ -84,18 +84,40 @@ def _verify_oidc(token: str) -> CurrentUser:
     role = "admin" if any(r.lower() in settings.admin_roles for r in role_list) else "staff"
 
     name = payload.get("name") or payload.get("preferred_username") or payload.get("sub") or "OIDC user"
-    return CurrentUser(name=str(name), email=str(payload.get("email") or ""), role=role, mode="oidc")
+    return CurrentUser(
+        name=str(name),
+        email=str(payload.get("email") or ""),
+        role=role,
+        mode="oidc",
+        user_id=str(payload.get("sub") or ""),
+    )
 
 
-def get_current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> CurrentUser:
+def _resolve_dev_user(token: str, db: Session) -> CurrentUser | None:
+    """Token dev: `dev-{user.id}` (do /auth/login cấp) hoặc alias cũ `dev-admin`/`dev-staff`."""
+    user = None
+    if token in ("dev-admin", "dev-staff"):
+        username = "admin" if token == "dev-admin" else "user"
+        user = db.scalars(select(models.User).where(models.User.username == username)).first()
+    elif token.startswith("dev-"):
+        user = db.get(models.User, token[4:])
+    if user is None or not user.active:
+        return None
+    return CurrentUser(name=user.name, email=user.email, role=user.role, mode="dev", user_id=user.id)
+
+
+def get_current_user(
+    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> CurrentUser:
     if cred is None or not cred.credentials:
         raise HTTPException(401, "Thiếu Authorization: Bearer <token>.", headers={"WWW-Authenticate": "Bearer"})
     token = cred.credentials
     if settings.auth_mode == "dev":
-        dev_user = DEV_USERS.get(token)
-        if not dev_user:
-            raise HTTPException(401, "Token dev không hợp lệ (dùng dev-admin hoặc dev-staff).")
-        return CurrentUser(**dev_user, mode="dev")
+        dev_user = _resolve_dev_user(token, db)
+        if dev_user is None:
+            raise HTTPException(401, "Token dev không hợp lệ hoặc tài khoản đã bị khoá.")
+        return dev_user
     return _verify_oidc(token)
 
 
@@ -105,22 +127,22 @@ def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     return user
 
 
-def authenticate_dev(username: str, password: str) -> tuple[CurrentUser, str] | None:
-    """Đăng nhập cục bộ chế độ dev.
+def authenticate_dev(username: str, password: str, db: Session) -> tuple[CurrentUser, str] | None:
+    """Đăng nhập cục bộ (bảng users).
 
-    Tài khoản mặc định: admin / 123456 (Quản trị) và user / 123456 (Nhân viên; alias staff).
-    Chấp nhận thêm email demo: quan.tran@tunforwarder.dev (admin), ha.nguyen@tunforwarder.dev (staff),
-    admin@tunforwarder.dev, user@tunforwarder.dev. Username không phân biệt hoa/thường.
+    Chấp nhận username hoặc email (không phân biệt hoa/thường); alias cũ `staff` → username `user`,
+    `admin@tunforwarder.dev` → `admin`, `user@tunforwarder.dev` → `user`. Trả (CurrentUser, token `dev-{id}`).
     """
     key = username.strip().lower()
-    for token, info in DEV_USERS.items():
-        short = token.removeprefix("dev-")  # admin | staff
-        if info["role"] == "admin":
-            aliases = {"admin", "admin@tunforwarder.dev", info["email"].lower()}
-            expected = settings.dev_admin_password
-        else:
-            aliases = {"user", "staff", "user@tunforwarder.dev", info["email"].lower()}
-            expected = settings.dev_user_password
-        if key in aliases and secrets.compare_digest(password, expected):
-            return CurrentUser(name=info["name"], email=info["email"], role=info["role"], mode="dev"), token
-    return None
+    rows = db.scalars(select(models.User)).all()
+    match = next((u for u in rows if u.username.lower() == key or u.email.lower() == key), None)
+    if match is None:
+        alias = {"staff": "user", "admin@tunforwarder.dev": "admin", "user@tunforwarder.dev": "user"}.get(key)
+        if alias:
+            match = next((u for u in rows if u.username.lower() == alias), None)
+    if match is None or not match.active or not verify_password(password, match.password_hash):
+        return None
+    return (
+        CurrentUser(name=match.name, email=match.email, role=match.role, mode="dev", user_id=match.id),
+        f"dev-{match.id}",
+    )

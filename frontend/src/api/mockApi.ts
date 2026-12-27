@@ -22,6 +22,7 @@ import {
   mockWorkflows,
 } from "../data/mockData";
 import type {
+  AdminUser,
   Approval,
   ApprovalInput,
   AuditLog,
@@ -45,6 +46,8 @@ import type {
   RateCard,
   RateCardInput,
   Risk,
+  UserCreateInput,
+  UserUpdateInput,
   Shipment,
   ShipmentDocument,
   ShipmentInput,
@@ -85,7 +88,21 @@ const state = {
   history: structuredClone(mockHistoryByShip) as Record<string, AuditLog[]>,
   rateCards: structuredClone(mockRateCards) as RateCard[],
   notifications: structuredClone(mockNotifications) as NotificationItem[],
+  users: [
+    { id: "usr-001", username: "admin", name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev", role: "admin", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+    { id: "usr-002", username: "user", name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev", role: "staff", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+  ] as (AdminUser & { password: string })[],
 };
+
+function userOut(u: AdminUser & { password?: string }): AdminUser {
+  const { password: _pw, ...rest } = u;
+  void _pw;
+  return { ...rest };
+}
+
+function requireMockAdmin(): void {
+  if (currentDevRole() !== "admin") throw new MockHttpError(403, "Chỉ Quản trị (admin) được thực hiện thao tác này.");
+}
 
 let seq = 0;
 
@@ -369,6 +386,10 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const items = list.slice((page - 1) * pageSize, page * pageSize);
       return { items, total, page, pageSize, pages } as T;
     }
+    if (root === "users") {
+      requireMockAdmin();
+      return state.users.map(userOut) as T;
+    }
     if (root === "contacts") return state.contacts.filter((c) => !c.deletedAt) as T;
     if (root === "carriers") return state.carriers as T;
     if (root === "claims") return state.claims as T;
@@ -560,24 +581,48 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     }
     if (root === "auth" && id === "login" && !action) {
       const input = bodyOf<{ username?: string; password?: string }>(body);
-      const u = (input.username || "").trim().toLowerCase();
+      const key = (input.username || "").trim().toLowerCase();
       const p = input.password || "";
-      const isAdmin =
-        (u === "admin" || u === "admin@tunforwarder.dev" || u === "quan.tran@tunforwarder.dev") && p === "123456";
-      const isStaff =
-        (u === "user" || u === "staff" || u === "user@tunforwarder.dev" || u === "ha.nguyen@tunforwarder.dev") &&
-        p === "123456";
-      if (!isAdmin && !isStaff) throw new MockHttpError(401, "Sai tài khoản hoặc mật khẩu.");
-      const role = isAdmin ? "admin" : "staff";
+      const alias =
+        key === "staff" || key === "user@tunforwarder.dev"
+          ? "user"
+          : key === "admin@tunforwarder.dev"
+            ? "admin"
+            : key;
+      const found = state.users.find((u) => u.username.toLowerCase() === alias || u.email.toLowerCase() === key);
+      if (!found || !found.active || found.password !== p) throw new MockHttpError(401, "Sai tài khoản hoặc mật khẩu.");
+      found.lastLoginAt = nowStamp();
       return {
-        token: isAdmin ? "dev-admin" : "dev-staff",
-        user: {
-          name: isAdmin ? "Trần Minh Quân" : "Nguyễn Thu Hà",
-          email: isAdmin ? "quan.tran@tunforwarder.dev" : "ha.nguyen@tunforwarder.dev",
-          role,
-          mode: "dev",
-        },
+        token: `dev-${found.id}`,
+        user: { name: found.name, email: found.email, role: found.role, mode: "dev" },
       } as T;
+    }
+    if (root === "users" && !id) {
+      const input = bodyOf<UserCreateInput>(body);
+      requireMockAdmin();
+      const username = (input.username || "").trim().toLowerCase();
+      const email = (input.email || "").trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw new MockHttpError(422, "Tên đăng nhập 3–40 ký tự, bắt đầu bằng chữ/số; chỉ gồm chữ, số, dấu . _ -");
+      if ((input.name || "").trim().length < 2) throw new MockHttpError(422, "Họ tên phải có ít nhất 2 ký tự");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new MockHttpError(422, "Email không hợp lệ");
+      if ((input.password || "").length < 6) throw new MockHttpError(422, "Mật khẩu phải có ít nhất 6 ký tự");
+      if (input.role !== "admin" && input.role !== "staff") throw new MockHttpError(422, "Vai trò không hợp lệ");
+      if (state.users.some((u) => u.username.toLowerCase() === username)) throw new MockHttpError(409, `Tên đăng nhập '${username}' đã tồn tại.`);
+      if (state.users.some((u) => u.email.toLowerCase() === email)) throw new MockHttpError(409, `Email '${email}' đã được sử dụng.`);
+      const user: AdminUser & { password: string } = {
+        id: `usr-${(100 + (++seq)).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        username,
+        name: (input.name || "").trim(),
+        email,
+        role: input.role,
+        active: input.active !== false,
+        createdAt: todayStr(),
+        updatedAt: todayStr(),
+        lastLoginAt: "",
+        password: input.password,
+      };
+      state.users = [...state.users, user];
+      return userOut(user) as T;
     }
     if (root === "rate-cards" && !id) {
       const input = bodyOf<RateCardInput>(body);
@@ -827,6 +872,38 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       );
       return updated as T;
     }
+    if (root === "users" && id) {
+      requireMockAdmin();
+      const idx = state.users.findIndex((u) => u.id === id);
+      if (idx < 0) notFound(method, path);
+      const patch = bodyOf<UserUpdateInput>(body);
+      const cur = { ...state.users[idx] };
+      if (patch.email !== undefined) {
+        const email = patch.email.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new MockHttpError(422, "Email không hợp lệ");
+        if (state.users.some((u) => u.id !== id && u.email.toLowerCase() === email)) throw new MockHttpError(409, `Email '${email}' đã được sử dụng.`);
+        cur.email = email;
+      }
+      if (patch.name !== undefined) {
+        if (patch.name.trim().length < 2) throw new MockHttpError(422, "Họ tên phải có ít nhất 2 ký tự");
+        cur.name = patch.name.trim();
+      }
+      if (patch.password !== undefined) {
+        if (patch.password.length < 6) throw new MockHttpError(422, "Mật khẩu phải có ít nhất 6 ký tự");
+        cur.password = patch.password;
+      }
+      const newRole = patch.role !== undefined ? patch.role : cur.role;
+      const newActive = patch.active !== undefined ? patch.active : cur.active;
+      if (cur.role === "admin" && cur.active && (newRole !== "admin" || !newActive)) {
+        const others = state.users.filter((u) => u.id !== id && u.role === "admin" && u.active).length;
+        if (others === 0) throw new MockHttpError(409, "Phải còn ít nhất một Quản trị đang hoạt động.");
+      }
+      cur.role = newRole;
+      cur.active = newActive;
+      cur.updatedAt = todayStr();
+      state.users[idx] = cur;
+      return userOut(cur) as T;
+    }
     if (root === "rate-cards" && id) {
       const idx = state.rateCards.findIndex((c) => c.id === id);
       if (idx < 0) notFound(method, path);
@@ -914,6 +991,17 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   }
 
   if (method === "DELETE") {
+    if (root === "users" && id) {
+      requireMockAdmin();
+      const idx = state.users.findIndex((u) => u.id === id);
+      if (idx < 0) notFound(method, path);
+      const target = state.users[idx];
+      if (target.role === "admin" && target.active && state.users.filter((u) => u.id !== id && u.role === "admin" && u.active).length === 0) {
+        throw new MockHttpError(409, "Phải còn ít nhất một Quản trị đang hoạt động.");
+      }
+      state.users.splice(idx, 1);
+      return undefined as T;
+    }
     if (root === "rate-cards" && id) {
       const idx = state.rateCards.findIndex((c) => c.id === id);
       if (idx < 0) notFound(method, path);

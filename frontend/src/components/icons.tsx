@@ -184,3 +184,24 @@ export function BellIcon() {
     </svg>
   );
 }
+
+export function UsersIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3.5 20c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6" />
+      <path d="M17.4 14.9c1.8.7 3 2.3 3.4 5.1" />
+    </svg>
+  );
+}

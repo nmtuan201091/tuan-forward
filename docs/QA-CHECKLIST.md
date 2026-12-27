@@ -1004,3 +1004,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend: ô **Theo dõi container** trên Dashboard (form, badge LIVE/SANDBOX/OFFLINE/MOCK, trạng thái, tuyến, ETA/ATA, container, địa điểm, voyage plan); mock API `mode: mock`.
 - [x] 12 test `tests/test_tracking.py` → pytest **49 passed** SQLite & PostgreSQL; E2E **75/75 PASS**; `qa-responsive` & `qa-contrast` PASS; typecheck + build PASS; cập nhật `docs/screenshots/dashboard-light.png`.
 - [ ] Giới hạn: Traqo free 4 slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h (không realtime, bên thứ ba); sandbox/offline/mock chỉ để demo/test.
+
+
+## 38. Trang quản lý người dùng & phân quyền `/users` (27/12/2026)
+
+- [x] Bảng `users` (migration `34afaf0031b3`): PBKDF2-HMAC-SHA256, seed `admin`/`user` (123456); `/auth/login` tra DB → token `dev-{id}`; alias legacy `dev-admin`/`dev-staff` vẫn map username `admin`/`user`; khoá/xoá → 401, đổi role phản ánh ngay.
+- [x] API admin `GET/POST /users`, `PATCH/DELETE /users/{id}` (staff 403; duplicate 409; validate 422; chặn tự hạ quyền/tự khoá/tự xoá 400; giữ ≥1 admin hoạt động 409; không trả hash; audit Tạo/Cập nhật/Xoá).
+- [x] Trang `/users` (menu chỉ admin): danh sách + thống kê, tạo, sửa, cấp vai trò, khoá/mở khoá, xoá, ma trận phân quyền; staff thấy “Không có quyền truy cập”; AuthContext lưu profile user mới.
+- [x] `tests/test_users_admin.py` (3 test) + cập nhật test_auth_login → pytest **52 passed** SQLite & PostgreSQL; E2E **82/82 PASS**; mock probe OK; `qa-responsive` **66/66**, `qa-contrast` **22/22**; typecheck + build PASS; ảnh `users-light.png`, `trash-light.png`.
+- [ ] Giới hạn: user cục bộ chỉ AUTH_MODE=dev (OIDC quản lý trên IdP); RBAC theo vai trò admin/staff; token dev chưa có session store (đổi mật khẩu không thu hồi token cũ).

@@ -15,6 +15,7 @@ const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ de
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
 const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })));
 const TrashPage = lazy(() => import("./pages/TrashPage").then((m) => ({ default: m.TrashPage })));
+const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
 
 const PageFallback = (
   <div className="page">
@@ -45,6 +46,7 @@ export const router = createBrowserRouter([
       { path: "contacts", element: page(<ContactsPage />) },
       { path: "workflows", element: page(<WorkflowsPage />) },
       { path: "trash", element: page(<TrashPage />) },
+      { path: "users", element: page(<UsersPage />) },
     ],
   },
   { path: "*", element: <Navigate to="/dashboard" replace /> },

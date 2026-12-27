@@ -111,6 +111,61 @@ const check = (name, ok, detail = "") => {
   const trackingApi = await apiJson(`/tracking/containers/MRSU6859427?sealine=MAEU`);
   check("tracking: GET /tracking/containers returns normalized Traqo data", trackingApi.status === 200 && trackingApi.body.containerNumber === "MRSU6859427" && ["traqo", "local-demo"].includes(trackingApi.body.source) && ["live", "sandbox", "offline"].includes(trackingApi.body.mode) && Array.isArray(trackingApi.body.locations), JSON.stringify({ status: trackingApi.status, mode: trackingApi.body && trackingApi.body.mode, source: trackingApi.body && trackingApi.body.source }));
 
+  /* ---------------- Admin: quản lý người dùng & phân quyền ---------------- */
+  await click('.nav-item[href="/users"]');
+  await waitFor(`document.querySelectorAll('.user-row').length >= 2 && !!document.querySelector('.perm-matrix')`, "users page");
+  const usersPageInfo = await evaluate(cdp, `(() => { const t = document.querySelector('.page')?.innerText || ''; return { rows: document.querySelectorAll('.user-row').length, hasAdmin: t.includes('admin'), hasUser: t.includes('user'), matrixRows: document.querySelectorAll('.perm-matrix tbody tr').length, hasTitle: t.includes('Phân quyền theo vai trò') }; })()`);
+  check("users: admin sees user list + permission matrix", usersPageInfo.rows >= 2 && usersPageInfo.hasAdmin && usersPageInfo.hasUser && usersPageInfo.hasTitle && usersPageInfo.matrixRows >= 10, JSON.stringify(usersPageInfo));
+  await shot("users-light");
+
+  // Tạo người dùng mới (Nhân viên)
+  await clickText("button", "+ Thêm người dùng");
+  await waitFor(`!!document.querySelector('#user-username')`, "user form modal");
+  await setVal('#user-username', "e2e_staff");
+  await setVal('#user-name', "E2E Nhân Viên");
+  await setVal('#user-email', "e2e-staff@tunforwarder.dev");
+  await setVal('#user-password', "123456");
+  await clickText(".modal-box button", "Tạo người dùng");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã tạo người dùng "e2e_staff"'); })()`, "user created banner");
+  await waitFor(`Array.from(document.querySelectorAll('.user-row')).some(r => r.innerText.includes('e2e_staff'))`, "user row visible");
+  const createdRow = await evaluate(cdp, `(() => { const r = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); return r ? { roleStaff: r.innerText.includes('Nhân viên'), active: r.innerText.includes('Hoạt động') } : null; })()`);
+  check("users: create user (e2e_staff) via form", !!createdRow && createdRow.roleStaff && createdRow.active, JSON.stringify(createdRow));
+
+  // Cấp quyền admin (sửa role + tên)
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sửa').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#user-role')`, "user edit modal");
+  await setVal('#user-role', "admin");
+  await setVal('#user-name', "E2E Quản Trị");
+  await clickText(".modal-box button", "Lưu thay đổi");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã cập nhật người dùng "e2e_staff"'); })()`, "user updated banner");
+  const roleUpd = await evaluate(cdp, `(() => { const r = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); return r ? { roleAdmin: r.innerText.includes('Quản trị'), name: r.innerText.includes('E2E Quản Trị') } : null; })()`);
+  check("users: grant admin role via edit", !!roleUpd && roleUpd.roleAdmin && roleUpd.name, JSON.stringify(roleUpd));
+
+  // Hạ lại Nhân viên → kiểm tra đăng nhập bằng tài khoản mới qua API
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sửa').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('#user-role')`, "user edit modal 2");
+  await setVal('#user-role', "staff");
+  await clickText(".modal-box button", "Lưu thay đổi");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success')?.textContent || ''; const r = Array.from(document.querySelectorAll('.user-row')).find((x) => x.innerText.includes('e2e_staff')); return b.includes('Đã cập nhật người dùng "e2e_staff"') && b.includes('Nhân viên') && r && r.innerText.includes('Nhân viên'); })()`, "user demoted banner & row");
+  const loginRes = await evaluate(cdp, `fetch(${JSON.stringify(API)} + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'e2e_staff', password: '123456' }) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))`);
+  const newLoginOk = loginRes.status === 200 && !!loginRes.body && typeof loginRes.body.token === "string" && loginRes.body.token.startsWith("dev-") && loginRes.body.user && loginRes.body.user.role === "staff";
+  check("users: new user logs in with 123456 and receives staff token", newLoginOk, JSON.stringify({ status: loginRes.status, role: loginRes.body && loginRes.body.user && loginRes.body.user.role }));
+
+  // Khoá tài khoản → login 401, nút chuyển "Mở khoá"
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Khoá').click(); return true; })()`);
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('khoá tài khoản "e2e_staff"'); })()`, "user locked banner");
+  await waitFor(`(() => { const r = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); return r && r.innerText.includes('Đã khoá') && Array.from(r.querySelectorAll('button')).some(b => b.textContent.trim() === 'Mở khoá'); })()`, "user locked row");
+  const lockedLogin = await evaluate(cdp, `fetch(${JSON.stringify(API)} + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'e2e_staff', password: '123456' }) }).then((r) => r.status)`);
+  check("users: locked user cannot login (401)", lockedLogin === 401, String(lockedLogin));
+
+  // Xoá người dùng
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Xoá').click(); return true; })()`);
+  await waitFor(`!!document.querySelector('.modal-box .btn-danger')`, "user delete confirm");
+  await click(".modal-box .btn-danger");
+  await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá người dùng "e2e_staff"'); })()`, "user deleted banner");
+  await waitFor(`!Array.from(document.querySelectorAll('.user-row')).some(r => r.innerText.includes('e2e_staff'))`, "user row gone");
+  check("users: delete user (admin)", true);
+
   /* ---------------- Shipments ---------------- */
   await go("shipments");
   await waitFor(`document.querySelectorAll('.vt-row').length > 0`, "shipments table");
@@ -201,11 +256,11 @@ const check = (name, ok, detail = "") => {
 
   // Admin duyệt yêu cầu đang chờ — yêu cầu mẫu cần 2 cấp (ap-201-2)
   await click("#shipDetailCard .approval-row .btn-primary");
-  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt cấp 1/2')`, "approve level 1 banner");
+  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success')?.textContent || ''; const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return b.includes('Đã duyệt cấp 1/2') && row && row.innerText.includes('Đã duyệt 1/2') && Array.from(row.querySelectorAll('button')).some((x) => x.textContent.includes('Duyệt cấp 2/2')); })()`, "approve level 1 banner & row");
   const afterOne = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { text: row.innerText, stillPending: row.innerText.includes('Chờ duyệt'), lvlBtn: row.querySelector('.btn-primary')?.textContent.trim() || '', decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
   check("detail: 2-level approval — cấp 1/2 xong vẫn Chờ duyệt, nút chuyển Duyệt cấp 2/2", !!afterOne && afterOne.stillPending && afterOne.lvlBtn.includes("Duyệt cấp 2/2") && afterOne.decisions === 1, JSON.stringify(afterOne));
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); row.querySelector('.btn-primary').click(); return true; })()`);
-  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã duyệt yêu cầu')`, "approve level 2 banner");
+  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success')?.textContent || ''; const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return b.includes('Đã duyệt yêu cầu') && row && row.innerText.includes('Đã duyệt 2/2') && row.querySelectorAll('.decision-list li').length === 2 && !row.querySelector('.btn-primary'); })()`, "approve level 2 banner & row");
   const afterTwo = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { approvedBadge: row.innerText.includes('Đã duyệt'), progress: row.innerText.includes('Đã duyệt 2/2'), decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
   check("detail: approval approved after 2 levels (2/2, 2 decisions)", !!afterTwo && afterTwo.approvedBadge && afterTwo.progress && afterTwo.decisions === 2, JSON.stringify(afterTwo));
 
@@ -594,6 +649,15 @@ const check = (name, ok, detail = "") => {
   await waitFor(`location.pathname === '/dashboard' && (document.querySelector('.auth-box select')?.value === 'staff')`, "staff logged in");
   const staffDash = await evaluate(cdp, `({ badge: document.querySelector('.auth-box .badge-demo')?.textContent || '', text: document.querySelector('.auth-box')?.innerText || '' })`);
   check("login: đăng nhập user/123456 → vai trò Nhân viên", staffDash.badge.includes("Nhân viên") && staffDash.text.includes("Nguyễn Thu Hà"), JSON.stringify(staffDash));
+
+  // Staff không thấy link Người dùng & /users báo không có quyền (API 403)
+  const staffNav = await evaluate(cdp, `!!document.querySelector('.nav-item[href="/users"]')`);
+  await navigate(cdp, BASE + "/users");
+  await waitFor(`(document.querySelector('.page')?.innerText || '').includes('Không có quyền truy cập')`, "staff users forbidden");
+  const staff403 = await evaluate(cdp, `fetch(${JSON.stringify(API)} + '/users', { headers: { Authorization: 'Bearer dev-staff' } }).then((r) => r.status)`);
+  check("users: staff has no nav link, /users forbidden (API 403)", !staffNav && staff403 === 403, JSON.stringify({ nav: staffNav, status: staff403 }));
+  await go("dashboard");
+  await waitFor(`document.querySelectorAll('.kpi-card').length === 4`, "dashboard back after staff users check");
 
   await click(".theme-btn");
   await sleep(350);

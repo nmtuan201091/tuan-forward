@@ -3,6 +3,6 @@
 - [VIEC-CON-TON.md](VIEC-CON-TON.md) — danh sách việc còn tồn, trạng thái từng nhóm (ưu tiên cao, nâng chất lượng, tích hợp thật) & giới hạn đã biết.
 - [HANDOFF.md](HANDOFF.md) — lịch sử triển khai & ghi chú bàn giao kỹ thuật theo từng mốc.
 - [QA-CHECKLIST.md](QA-CHECKLIST.md) — checklist kiểm thử theo từng nhóm tính năng.
-- [screenshots/](screenshots/) — ảnh giao diện chọn lọc dùng trong README trang chủ (6 ảnh: đăng nhập, dashboard, lô hàng, hồ sơ lô, kiểm soát cước, thông báo).
+- [screenshots/](screenshots/) — ảnh giao diện chọn lọc dùng trong README trang chủ (8 ảnh: đăng nhập, dashboard, lô hàng, hồ sơ lô, kiểm soát cước, thông báo, người dùng, thùng rác).
 
 Tài liệu thành phần khác: [backend/README.md](../backend/README.md) · [frontend/README.md](../frontend/README.md) · [deploy/keycloak/README.md](../deploy/keycloak/README.md) · [deploy/ci/github-actions-ci.yml](../deploy/ci/github-actions-ci.yml).
