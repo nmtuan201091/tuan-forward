@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from . import models, realtime
 from .audit import log_audit
+from .config import settings
 from .workflow_defs import DEFAULT_STEPS, WORKFLOW_DEFS
 
 logger = logging.getLogger("logiai.workflow")
@@ -209,8 +210,26 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
     return "success", f"Rate card {card.mode}: {quote} (lô {ship.mode})", detail
 
 
+def act_send_email(db, ctx, state, params, actor):
+    from . import gmail
+
+    if not gmail.is_configured():
+        return "skipped", "Gmail chưa cấu hình — bỏ qua gửi email", {}
+    to = _render(params.get("to", ""), ctx, state).strip() or (settings.gmail_ops_email or "").strip()
+    if not to:
+        return "skipped", "Thiếu địa chỉ nhận email (GMAIL_OPS_EMAIL hoặc params.to)", {}
+    subject = _render(params.get("subject", "Thông báo TunForwarder"), ctx, state)
+    body = _render(params.get("body", ""), ctx, state)
+    try:
+        result = gmail.send_email(to, subject, body)
+    except Exception as exc:  # noqa: BLE001
+        return "failed", f"Gửi email lỗi: {exc}"[:300], {"to": to}
+    return "success", f"Đã gửi email tới {to}", {"to": to, "messageId": result.get("message_id", "")}
+
+
 _ACTIONS = {
     "log_history": act_log_history,
+    "send_email": act_send_email,
     "check_ocr_quality": act_check_ocr_quality,
     "create_task": act_create_task,
     "check_shipment_docs": act_check_shipment_docs,
@@ -356,6 +375,8 @@ def run_workflow(db: Session, wf: models.Workflow, trigger_event: str, context: 
             if pending is not None and len(pending) > pending_len:
                 del pending[pending_len:]
             logger.exception("Workflow %s step %s (%s) failed", wf.id, idx, action)
+        if status == "failed":
+            failed = True
         dur = round((time.perf_counter() - t0) * 1000, 1)
         results.append({"index": idx, "action": action, "status": status, "message": message, "detail": detail or {}, "durationMs": dur})
         logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] Bước {idx} ({action}) — {status}: {message}")
@@ -377,6 +398,7 @@ def run_workflow(db: Session, wf: models.Workflow, trigger_event: str, context: 
         started_at=started.strftime("%d/%m/%Y %H:%M:%S"),
         finished_at=finished.strftime("%d/%m/%Y %H:%M:%S"),
         duration_ms=round((finished - started).total_seconds() * 1000, 1),
+        created_epoch=time.time(),
         steps=results,
         logs=logs,
         summary=f"{len(results)} bước: {ok} thành công, {skipped} bỏ qua, {errors} lỗi",

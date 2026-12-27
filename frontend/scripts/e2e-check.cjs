@@ -644,6 +644,15 @@ const check = (name, ok, detail = "") => {
   /* ---------------- Workflows ---------------- */
   await go("workflows");
   await waitFor(`document.querySelectorAll('.wf-card').length === 6`, "workflows");
+
+  // Gmail connector (chưa cấu hình trong E2E — backend/.env không có Gmail): card hiển thị hướng dẫn, nút bị disable
+  const gmailStatus = await apiJson("/email/status");
+  await waitFor(`!!document.querySelector('.gmail-card') && (document.querySelector('.gmail-card')?.innerText || '').includes('Chưa cấu hình Gmail')`, "gmail card unconfigured", 12000);
+  const gmailUi = await evaluate(cdp, `({ text: document.querySelector('.gmail-card')?.innerText || '', buttons: Array.from(document.querySelectorAll('.gmail-card button')).map((b) => ({ t: b.innerText, d: b.disabled })), hasDocsHint: (document.querySelector('.gmail-card')?.innerText || '').includes('docs/GMAIL.md') })`);
+  check("gmail: status unconfigured + UI setup card visible with docs hint & disabled actions", gmailStatus.status === 200 && gmailStatus.body.configured === false && gmailStatus.body.authMode === "" && gmailUi.hasDocsHint && gmailUi.buttons.length >= 2 && gmailUi.buttons.every((b) => b.d), JSON.stringify({ status: gmailStatus.body, buttons: gmailUi.buttons }));
+  const gmailIntake = await apiJson("/email/intake");
+  const gmailSyncResp = await evaluate(cdp, `fetch('/api/email/sync', { method: 'POST', headers: { Authorization: 'Bearer dev-staff' } }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))`);
+  check("gmail: unconfigured sync returns 503 + intake endpoint returns list", gmailIntake.status === 200 && Array.isArray(gmailIntake.body) && gmailSyncResp.status === 503 && String(gmailSyncResp.body && gmailSyncResp.body.detail).includes("Chưa cấu hình Gmail"), JSON.stringify({ intakeStatus: gmailIntake.status, syncStatus: gmailSyncResp.status }));
   const beforeToggle = await evaluate(cdp, `document.querySelector('.wf-card .switch').getAttribute('aria-checked')`);
   await click('.wf-card .switch');
   await waitFor(`(() => { const b = document.querySelector('.wf-card .banner-success'); return b && b.textContent.includes('quy trình'); })()`, "workflow toggle banner");

@@ -1,0 +1,92 @@
+# Kết nối Gmail — nhận chứng từ (IMAP) & gửi email (SMTP)
+
+TunForwarder kết nối **Gmail** trực tiếp từ backend Python qua **IMAP** (đọc hộp thư nhận chứng từ) và **SMTP** (gửi email) — chạy trên Windows/macOS/Linux, **không cần cài Outlook** hay ứng dụng email nào.
+
+## 1. Tính năng
+
+- **Nhận chứng từ tự động/thủ công:** quét email **UNSEEN** trong thư mục `GMAIL_INTAKE_FOLDER` (mặc định `INBOX`), tối đa `GMAIL_MAX_MESSAGES` email/lần (mặc định 10).
+  - Tìm mã lô `SHP-xxxxxx` / `IMP-xxxxxx` trong **tiêu đề + nội dung + tên tệp đính kèm**; nếu không có và đã đặt `GMAIL_DEFAULT_SHIPMENT` thì nhập vào lô mặc định.
+  - Tệp đính kèm → tài liệu hồ sơ lô (`ShipmentDocument`), tự chạy **OCR Tesseract local**, ghi audit `Tải lên tài liệu` (`source: gmail`), kích hoạt workflow `document.uploaded` (quy trình `lwf-doc-check`: tạo task đối chiếu + thông báo SSE).
+  - Không khớp lô → trạng thái `unmatched`, **không nhập bừa**, tạo thông báo in-app “Email chứng từ chưa gắn lô”.
+  - Không có tệp đính kèm hợp lệ (hoặc tệp > `MAX_UPLOAD_MB`) → `ignored`.
+  - Chống trùng theo `Message-ID` (bảng `email_intake`, migration `362823eb3ad6_gmail_email_intake`); email đã xử lý được đánh dấu `\Seen`.
+- **Gửi email (SMTP):** API `POST /email/send` (admin), nút **Gửi email thử** trong thẻ Gmail (admin), và workflow action `send_email` (quy trình `lwf-prealert` gửi tới `GMAIL_OPS_EMAIL` khi đổi ETA; nếu chưa cấu hình Gmail → bước `skipped`, run vẫn `success`).
+- **Quét tự động:** đặt `GMAIL_POLL_SECONDS=60` → backend tự quét hộp thư trong nền mỗi 60 giây (tối thiểu 10s; `0` = tắt, chỉ quét tay). Poll chạy in-process trong lifespan backend (1 worker).
+- **UI:** thẻ **Kết nối Gmail** ở đầu trang **Quy trình tự động hoá** (`/workflows`): trạng thái cấu hình, tài khoản, kiểu xác thực, chế độ quét, nút **Đồng bộ hộp thư ngay**, **Kiểm tra kết nối** (admin), form **Gửi email thử** (admin), bảng **Email Gmail gần đây** (thời gian, người gửi/tiêu đề, lô, trạng thái Đã nhập/Chưa gắn lô/Bỏ qua/Lỗi, tệp & tài liệu đã lưu, lỗi).
+
+## 2. Cách 1 — App Password (đơn giản, khuyến nghị)
+
+Điều kiện: tài khoản Gmail bật **2-Step Verification** (nếu là Google Workspace và admin tắt App Password → dùng OAuth2 ở mục 3).
+
+1. Bật xác minh 2 bước: https://myaccount.google.com/security → **2-Step Verification**.
+2. Tạo App Password: https://myaccount.google.com/apppasswords → đặt tên `TunForwarder` → tạo mã **16 ký tự** (dạng `abcd efgh ijkl mnop`).
+3. Bật IMAP: Gmail → **Cài đặt** → **Chuyển tiếp và POP/IMAP** → **Bật IMAP** (https://mail.google.com/mail/u/0/#settings/fwdandpop).
+4. Thêm vào `backend/.env`:
+
+```env
+GMAIL_ADDRESS=docs.tunforwarder@gmail.com
+GMAIL_APP_PASSWORD=abcdefghijklmnop      # 16 ký tự (có thể dán liền, không khoảng trắng)
+GMAIL_OPS_EMAIL=ops@tunforwarder.dev     # (tuỳ chọn) email nhận cảnh báo từ workflow send_email
+GMAIL_POLL_SECONDS=60                    # 0 = tắt poll tự động; 60 = tự quét mỗi 60 giây
+# GMAIL_DEFAULT_SHIPMENT=SHP-261204      # (tuỳ chọn) lô nhận email không có mã lô
+```
+
+5. **Khởi động lại backend** (cấu hình Gmail đọc lúc khởi động). Vào `/workflows` → thẻ **Kết nối Gmail** → **Kiểm tra kết nối** → **Đồng bộ hộp thư ngay**; hoặc gọi API bên dưới.
+
+> Không dùng mật khẩu đăng nhập Gmail thường. Không commit `backend/.env` (đã gitignore). Xem hướng dẫn cài đặt từng OS tại `docs/INSTALL.md`.
+
+## 3. Cách 2 — OAuth2 (XOAUTH2) cho Google Workspace / không dùng App Password
+
+1. Google Cloud Console (https://console.cloud.google.com/) → tạo project → **OAuth consent screen** (Internal/Testing) → **Credentials** → tạo **OAuth client ID** (Desktop app hoặc Web).
+2. Scope cần xin: `https://mail.google.com/` (scope này cho phép IMAP/SMTP XOAUTH2; app External có thể cần xác minh).
+3. Lấy refresh token: dùng **OAuth 2.0 Playground** https://developers.google.com/oauthplayground → gear ⚙️ → nhập đúng Client ID/Secret của bạn → scope `https://mail.google.com/` → Authorize → **Exchange authorization code for tokens** → copy **Refresh token**.
+4. Thêm vào `backend/.env` (để trống `GMAIL_APP_PASSWORD`):
+
+```env
+GMAIL_ADDRESS=docs@yourdomain.com
+GMAIL_OAUTH_CLIENT_ID=...
+GMAIL_OAUTH_CLIENT_SECRET=...
+GMAIL_OAUTH_REFRESH_TOKEN=...
+```
+
+Backend tự lấy access token qua `https://oauth2.googleapis.com/token` và dùng XOAUTH2 cho cả IMAP & SMTP; token hết hạn tự refresh. Vẫn cần bật IMAP trong cài đặt Gmail.
+
+## 4. API & quyền
+
+| Endpoint | Quyền | Mô tả |
+| --- | --- | --- |
+| `GET /email/status` | user | Trạng thái cấu hình: `configured`, `address`, `authMode` (`app_password`/`oauth2`/rỗng), `imapHost`, `smtpHost`, `intakeFolder`, `pollSeconds`, `intakeEnabled`, `defaultShipment`, `opsEmail`, `maxMessages`. **Không trả mật khẩu/token.** |
+| `GET /email/intake?limit=` | user | Danh sách email đã xử lý (mới nhất trước, tối đa 100): sender, subject, shipmentId, status, attachments[], documents[], error, receivedAt, processedAt |
+| `POST /email/sync` | user | Quét hộp thư UNSEEN ngay; trả `processed/imported/unmatched/ignored/duplicates/failed`, `messages[]`, `message`. Chưa cấu hình → **503** “Chưa cấu hình Gmail…” |
+| `POST /email/test-connection` | **admin** | Kiểm tra IMAP (select thư mục) + SMTP (`noop`) → `{imap:"ok", smtp:"ok", authMode, address, message}`; chưa cấu hình → 503 |
+| `POST /email/send` | **admin** | Body `{to, cc?, subject, body}` → gửi email SMTP thật; trả `{messageId, to, cc, subject, authMode, message}`; audit `Gửi email`; chưa cấu hình → 503; email sai → 422 |
+
+- Cấu hình đọc từ biến môi trường/`backend/.env`: `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`, `GMAIL_IMAP_HOST` (`imap.gmail.com`), `GMAIL_IMAP_PORT` (`993`), `GMAIL_SMTP_HOST` (`smtp.gmail.com`), `GMAIL_SMTP_PORT` (`465`), `GMAIL_INTAKE_FOLDER` (`INBOX`), `GMAIL_POLL_SECONDS` (`0`), `GMAIL_MAX_MESSAGES` (`10`), `GMAIL_DEFAULT_SHIPMENT`, `GMAIL_OPS_EMAIL`, `GMAIL_TIMEOUT_SECONDS` (`20`). Mẫu trong `backend/.env.example`.
+- **Chưa cấu hình:** thẻ Gmail hiển thị hướng dẫn (không cần Outlook trên Linux), nút Đồng bộ/Kiểm tra/Gửi bị disable; API sync/test/send trả 503 với thông báo rõ.
+
+## 5. Luồng sử dụng gợi ý
+
+1. Khách gửi email tiêu đề dạng **“Bộ chứng từ lô SHP-261204”** (hoặc nội dung/tên tệp có mã lô) kèm PDF/ảnh vào hộp thư Gmail đã cấu hình.
+2. Trong vòng tối đa `GMAIL_POLL_SECONDS` giây (hoặc bấm **Đồng bộ hộp thư ngay**): tài liệu vào lô `SHP-261204`, OCR Tesseract chạy, workflow `lwf-doc-check` tạo task “Đối chiếu Invoice / Packing List / B/L cho lô SHP-261204” + thông báo SSE; xem tab **Tài liệu** của lô.
+3. Email không có mã lô → thông báo “Email chứng từ chưa gắn lô”; xem bảng **Email Gmail gần đây** (`status: unmatched`). Cách xử lý: gửi lại email có mã lô; hoặc đặt `GMAIL_DEFAULT_SHIPMENT` rồi gửi email mới (email cũ đã `unmatched` được dedupe theo Message-ID nên không tự nhập lại — cần gửi lại hoặc xử lý thủ công).
+4. Gửi email: dùng form **Gửi email thử** hoặc API `/email/send`; workflow đổi ETA (`lwf-prealert`) tự gửi tới `GMAIL_OPS_EMAIL` nếu đã cấu hình Gmail + email nhận.
+5. Gmail filter gợi ý (tuỳ chọn): tạo filter trong Gmail cho email từ khách có tiêu đề chứa `SHP-`/`IMP-` → áp label `TunForwarder/Chứng từ`; nếu muốn chỉ quét label này, đặt `GMAIL_INTAKE_FOLDER=TunForwarder/Chứng từ` (tên label IMAP phải khớp; mặc định `INBOX`).
+
+## 6. Bảo mật
+
+- Credentials chỉ nằm trong `backend/.env` (gitignored); không trả qua API/UI, không ghi log.
+- Nên dùng tài khoản Gmail chuyên dụng cho chứng từ (vd `docs@...`), bật 2FA; thu hồi App Password bất cứ lúc nào tại Google Account.
+- OAuth2 scope `https://mail.google.com/` là toàn quyền thư — cân nhắc; Workspace dùng Internal app nếu được.
+- Kết nối TLS: IMAP SSL 993, SMTP SSL 465 (có thể đổi host/port). Dữ liệu tài liệu lưu trong DB/storage của bạn; Gmail vẫn lưu bản gốc email.
+
+## 7. Kiểm thử & xử lý lỗi
+
+- **Test tự động:** `backend/tests/test_gmail.py` — 8 test: parse MIME tiếng Việt + tệp đính kèm; status/unauth/validation/unconfigured 503/403; status không lộ secret + chọn OAuth2; sync email có tệp → tạo tài liệu + OCR + workflow + thông báo + audit + dedupe theo Message-ID; `unmatched` + thông báo + `GMAIL_DEFAULT_SHIPMENT`; SMTP gửi + kiểm tra kết nối; payload OAuth2 XOAUTH2; workflow action `send_email` (success/failed/skipped). **Dùng fake IMAP/SMTP — chưa gọi Gmail thật** (môi trường không có credentials). Cần nghiệm thu thủ công với Gmail thật trên máy bạn: điền `.env`, bấm Kiểm tra kết nối, gửi thử 1 email có mã lô, 1 email không mã, bấm Đồng bộ, xem `/email/intake` + tab Tài liệu + thông báo; thử Gửi email thử.
+- **Lỗi thường gặp:**
+  - `503 Chưa cấu hình Gmail…`: thiếu `GMAIL_ADDRESS` + (`GMAIL_APP_PASSWORD` hoặc đủ bộ OAuth2) → sửa `.env`, **restart backend**.
+  - `LOGIN failed` / `Application-specific password required`: dùng App Password 16 ký tự (bật 2FA), không dùng mật khẩu thường; bật IMAP trong Gmail settings; kiểm tra Workspace admin có chặn App Password/IMAP không (→ dùng OAuth2).
+  - `IMAP lỗi` / timeout: mạng chặn outbound 993/465 (firewall/proxy); tăng `GMAIL_TIMEOUT_SECONDS`; kiểm tra host/port.
+  - `Không mở được thư mục Gmail 'X'`: tên label IMAP chưa đúng → để `INBOX`.
+  - Email không được nhập: phải UNSEEN; có mã `SHP-xxxxxx`/`IMP-xxxxxx` trong tiêu đề/nội dung/tên tệp hoặc đặt `GMAIL_DEFAULT_SHIPMENT`; tệp ≤ `MAX_UPLOAD_MB`; xem cột lỗi trong bảng Email Gmail gần đây; email đã `unmatched` được dedupe nên gửi email mới sau khi sửa.
+  - Gửi mail lỗi: kiểm tra địa chỉ người nhận/`GMAIL_OPS_EMAIL`, SMTP 465, tài khoản Gmail bị giới hạn gửi.
+- **Giới hạn POC:** chỉ Gmail (chưa có Outlook/Office 365/Microsoft Graph, Zalo OA); một hộp thư, quét UNSEEN theo poll (không IDLE push tức thời); cấu hình credentials qua `.env` + restart (chưa có UI lưu credential); chưa tự gán lại email `unmatched` (dedupe Message-ID); workflow `send_email` gửi tới `GMAIL_OPS_EMAIL`/`params.to` (chưa lấy email khách hàng từ danh bạ); tệp lớn hơn giới hạn bị bỏ qua.

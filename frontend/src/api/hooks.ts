@@ -12,6 +12,12 @@ import type {
   ContactImportResult,
   HsCodeInfo,
   RagAnswer,
+  GmailStatus,
+  EmailIntake,
+  GmailSyncResult,
+  GmailSendInput,
+  GmailSendResult,
+  GmailTestResult,
   ContactInput,
   CutOffDeadline,
   DebitNote,
@@ -64,6 +70,8 @@ export const queryKeys = {
   users: ["users"] as const,
   hsCodes: ["hs-codes"] as const,
   hsCode: (code: string) => ["hs-codes", code] as const,
+  gmailStatus: ["email", "status"] as const,
+  gmailIntake: ["email", "intake"] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -741,4 +749,48 @@ export function useNotificationStream(role?: string) {
       if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [role, qc]);
+}
+
+
+/* ---------------- Gmail: nhận chứng từ (IMAP) & gửi email (SMTP) ---------------- */
+
+export function useGmailStatus() {
+  return useQuery({
+    queryKey: queryKeys.gmailStatus,
+    queryFn: ({ signal }) => apiGet<GmailStatus>("/email/status", signal),
+    staleTime: 30_000,
+  });
+}
+
+export function useGmailIntake(limit = 20) {
+  return useQuery({
+    queryKey: [...queryKeys.gmailIntake, limit],
+    queryFn: ({ signal }) => apiGet<EmailIntake[]>(`/email/intake?limit=${limit}`, signal),
+    staleTime: 10_000,
+  });
+}
+
+export function useGmailSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<GmailSyncResult>("/email/sync", {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["email"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      void qc.invalidateQueries({ queryKey: ["shipment"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+    },
+  });
+}
+
+export function useGmailTestConnection() {
+  return useMutation({
+    mutationFn: () => apiPost<GmailTestResult>("/email/test-connection", {}),
+  });
+}
+
+export function useGmailSend() {
+  return useMutation({
+    mutationFn: (input: GmailSendInput) => apiPost<GmailSendResult>("/email/send", input),
+  });
 }

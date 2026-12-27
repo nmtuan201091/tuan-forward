@@ -117,6 +117,13 @@ WORKFLOW_DEFS: dict[str, dict] = {
                     "role": "all",
                 },
             },
+            {
+                "action": "send_email",
+                "params": {
+                    "subject": "Cập nhật ETA lô {shipmentId}: {oldEta} → {newEta}",
+                    "body": "Xin chào,\n\nETA lô {shipmentId} (khách {customer}) đã thay đổi: {oldEta} → {newEta}.\nVui lòng kiểm tra và phản hồi nếu cần.\n\nTunForwarder (tự động)",
+                },
+            },
             {"action": "log_history", "params": {"action": "Quy trình cảnh báo đổi lịch tàu", "detail": {}}},
         ],
     },

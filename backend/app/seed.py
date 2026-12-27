@@ -374,11 +374,12 @@ def ensure_workflow_defs(db: Session) -> None:
         definition = WORKFLOW_DEFS.get(wf.id)
         if not definition:
             continue
-        if not wf.steps:
+        # POC: chưa có editor steps — đồng bộ steps/event theo định nghĩa mới mỗi lần khởi động
+        if wf.steps != definition.get("steps", []):
             wf.steps = definition.get("steps", [])
             changed = True
         desired_event = definition.get("event", "manual")
-        if (not wf.event) or (wf.event == "manual" and desired_event != "manual"):
+        if wf.event != desired_event:
             wf.event = desired_event
             changed = True
     if changed:

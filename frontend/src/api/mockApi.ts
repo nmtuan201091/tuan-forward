@@ -59,6 +59,11 @@ import type {
   Workflow,
   WorkflowRunDetail,
   WorkflowRunResult,
+  EmailIntake,
+  GmailStatus,
+  GmailSyncResult,
+  GmailSendResult,
+  GmailTestResult,
 } from "./types";
 
 export class MockHttpError extends Error {
@@ -83,6 +88,34 @@ const state = {
   debitNotes: structuredClone(mockDebitNotes) as DebitNote[],
   workflows: structuredClone(mockWorkflows) as Workflow[],
   workflowRuns: [] as WorkflowRunDetail[],
+  emailIntake: [
+    {
+      id: "em-mock-1",
+      messageId: "<mock-gmail-1@example.com>",
+      sender: "Khách hàng <khach@example.com>",
+      subject: "Bộ chứng từ lô SHP-261204",
+      shipmentId: "SHP-261204",
+      status: "imported",
+      attachments: ["invoice-gmail.pdf"],
+      documents: ["doc-mock-gmail-1"],
+      error: "",
+      receivedAt: "27/12/2026 14:30",
+      processedAt: "27/12/2026 14:31",
+    },
+    {
+      id: "em-mock-2",
+      messageId: "<mock-gmail-2@example.com>",
+      sender: "Khách hàng <khach2@example.com>",
+      subject: "Hóa đơn tháng 12 (chưa có mã lô)",
+      shipmentId: "",
+      status: "unmatched",
+      attachments: ["hoa-don.pdf"],
+      documents: [],
+      error: "Không tìm thấy mã lô (SHP/IMP) trong tiêu đề/nội dung/tên tệp và chưa đặt GMAIL_DEFAULT_SHIPMENT.",
+      receivedAt: "27/12/2026 14:00",
+      processedAt: "27/12/2026 14:01",
+    },
+  ] as EmailIntake[],
   visionFeeds: structuredClone(mockVisionFeeds) as VisionFeed[],
   stages: structuredClone(mockStages) as { id: string; label: string }[],
   risks: structuredClone(mockRisks) as Risk[],
@@ -410,6 +443,29 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const role = currentDevRole();
       return state.notifications.filter((n) => n.role === "all" || n.role === role) as T;
     }
+    if (root === "email") {
+      if (id === "status") {
+        const mockStatus: GmailStatus = {
+          configured: true,
+          address: "docs.tunforwarder@gmail.com",
+          authMode: "app_password",
+          imapHost: "imap.gmail.com",
+          smtpHost: "smtp.gmail.com",
+          intakeFolder: "INBOX",
+          pollSeconds: 60,
+          intakeEnabled: true,
+          defaultShipment: "",
+          opsEmail: "ops@tunforwarder.dev",
+          maxMessages: 10,
+        };
+        return mockStatus as T;
+      }
+      if (id === "intake") {
+        const limit = Math.max(1, Math.min(100, Number(params.get("limit")) || 20));
+        return state.emailIntake.slice(0, limit) as T;
+      }
+      notFound(method, path);
+    }
     if (root === "workflow-runs") {
       const limit = Math.max(1, Math.min(100, Number(params.get("limit")) || 20));
       return state.workflowRuns.slice(0, limit) as T;
@@ -602,6 +658,61 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       };
       state.contacts.unshift(contact);
       return contact as T;
+    }
+    if (root === "email" && id === "sync" && !action) {
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const stamp = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const row: EmailIntake = {
+        id: `em-mock-${(++seq).toString(36)}`,
+        messageId: `<mock-sync-${Date.now()}@example.com>`,
+        sender: "Khách hàng <khach@example.com>",
+        subject: "Bộ chứng từ lô SHP-261204",
+        shipmentId: "SHP-261204",
+        status: "imported",
+        attachments: ["invoice-gmail.pdf"],
+        documents: [],
+        error: "",
+        receivedAt: stamp,
+        processedAt: stamp,
+      };
+      state.emailIntake.unshift(row);
+      const result: GmailSyncResult = {
+        configured: true,
+        processed: 1,
+        imported: 1,
+        unmatched: 0,
+        ignored: 0,
+        duplicates: 0,
+        failed: 0,
+        messages: [row],
+        message: "Đã quét 1 email: 1 nhập chứng từ, 0 chưa gắn lô, 0 bỏ qua, 0 trùng, 0 lỗi. (mock)",
+      };
+      return result as T;
+    }
+    if (root === "email" && id === "test-connection" && !action) {
+      const result: GmailTestResult = {
+        imap: "ok",
+        smtp: "ok",
+        authMode: "app_password",
+        address: "docs.tunforwarder@gmail.com",
+        message: "Kết nối Gmail IMAP/SMTP thành công. (mock)",
+      };
+      return result as T;
+    }
+    if (root === "email" && id === "send" && !action) {
+      const input = bodyOf<{ to?: string; subject?: string; body?: string; cc?: string }>(body);
+      const to = (input.to || "").trim();
+      if (!to) throw new MockHttpError(422, "Thiếu địa chỉ người nhận.");
+      const result: GmailSendResult = {
+        messageId: `<mock-mail-${Date.now()}@tunforwarder.local>`,
+        to,
+        cc: (input.cc || "").trim(),
+        subject: (input.subject || "Thông báo TunForwarder").trim(),
+        authMode: "app_password",
+        message: `Đã gửi email tới ${to}. (mock)`,
+      };
+      return result as T;
     }
     if (root === "knowledge" && id === "ask" && !action) {
       const input = bodyOf<{ question?: string; topK?: number; lang?: string }>(body);

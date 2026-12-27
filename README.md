@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2084%20%C2%B7%20E2E%2097%2F97-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2092%20%C2%B7%20E2E%2099%2F99-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -81,6 +81,14 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - **Kiểm thử:** backend `tests/test_workflow_engine.py` (5 test) + `tests/test_realtime.py` (4 test) → pytest **84 passed** SQLite & PostgreSQL (7 migration); E2E **97/97 PASS** (thêm 5 check: upload tài liệu tự trigger workflow run, chạy thử thật có steps/logs lưu DB, nhật ký thực thi hiển thị trên UI, SSE đẩy thông báo chuông ngay không refresh, nội dung thông báo SSE trong panel); mock probe OK.
 - **Giới hạn:** engine + SSE chạy in-process (1 worker — multi-worker cần Redis/pub-sub hoặc broker ngoài); chưa gửi email/Zalo/SMS/push thật, chỉ thông báo in-app + SSE; chưa có scheduler cron (quét cut-off chạy tay, sự kiện hiện có là upload tài liệu/đổi ETA/đối soát Debit Note).
 
+### Kết nối Gmail — nhận chứng từ (IMAP) & gửi email (SMTP)
+- **Gmail connector POC** (`app/gmail.py`, `app/document_ingest.py`, migration `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`): xác thực bằng **App Password** (bật 2FA) hoặc **OAuth2 XOAUTH2** (client id/secret/refresh token); chỉ dùng IMAP/SMTP SSL của Gmail (`imap.gmail.com:993`, `smtp.gmail.com:465`) — chạy trên Linux/macOS/Windows, **không cần Outlook**.
+- **Nhận chứng từ:** quét email UNSEEN (tự động mỗi `GMAIL_POLL_SECONDS` giây nếu > 0, hoặc bấm **Đồng bộ hộp thư ngay** / `POST /email/sync`); tìm mã lô `SHP-xxxxxx`/`IMP-xxxxxx` trong tiêu đề + nội dung + tên tệp (hoặc `GMAIL_DEFAULT_SHIPMENT`); tệp đính kèm → tài liệu lô + **OCR Tesseract** + audit (`source: gmail`) + kích hoạt workflow `document.uploaded`; chống trùng theo `Message-ID` trong bảng `email_intake`; email không khớp lô → `unmatched` + thông báo SSE (không nhập bừa); không có tệp → `ignored`; tệp > `MAX_UPLOAD_MB` bị bỏ qua.
+- **Gửi email:** `POST /email/send` (admin), nút **Gửi email thử** trong thẻ Gmail, workflow action `send_email` (quy trình `lwf-prealert` gửi tới `GMAIL_OPS_EMAIL` khi đổi ETA; chưa cấu hình Gmail → bước `skipped`). `GET /email/status` (không trả secret), `GET /email/intake`, `POST /email/test-connection` (admin); chưa cấu hình → API 503 với thông báo rõ, UI hiển thị hướng dẫn + nút disable.
+- **UI:** thẻ **Kết nối Gmail** trên trang `/workflows` (trạng thái, tài khoản, kiểu xác thực, chế độ quét, đồng bộ/kiểm tra/gửi thử, bảng Email Gmail gần đây); mock API có dữ liệu mẫu. Hướng dẫn tạo App Password/OAuth2 + xử lý lỗi: **[docs/GMAIL.md](docs/GMAIL.md)**.
+- **Kiểm thử:** `tests/test_gmail.py` (8 test, dùng fake IMAP/SMTP — chưa gọi Gmail thật) → pytest **92 passed** SQLite & PostgreSQL (9 migration, `alembic check` sạch); E2E **99/99 PASS** (thêm 2 check: Gmail card chưa cấu hình + docs hint/nút disable; API `/email/status` unconfigured + `/email/sync` 503 + `/email/intake` list); mock probe Gmail (đồng bộ/kiểm tra/gửi thử) OK; QA responsive 66/66 & contrast 22/22 ALL PASS (đã sửa tương phản badge `.notif-count` dark theme).
+- **Giới hạn:** chỉ Gmail (chưa Outlook/Office 365/Microsoft Graph, Zalo OA); poll UNSEEN (không IDLE push tức thời), 1 hộp thư; cấu hình qua `.env` + restart (chưa có UI lưu credential); email `unmatched` được dedupe theo Message-ID nên không tự nhập lại; chưa có test với tài khoản Gmail thật trong môi trường dev.
+
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
 - **Danh bạ:** CRUD khách hàng/hãng tàu/nhà xe/đại lý, validate Zod, **nhập/xuất CSV** (upsert theo email, báo lỗi từng dòng).
@@ -96,7 +104,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 | Tầng | Công nghệ |
 | --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (7 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (9 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
 | Frontend | React 19, Vite 6, TypeScript strict, TanStack Query v5, TanStack Table v8, TanStack Virtual v3, React Hook Form, Zod v4, React Router v7, oidc-client-ts |
 | Dữ liệu & hạ tầng | PostgreSQL 16 (production/test) · SQLite (dev nhanh) · Docker Compose (web nginx + api + db; profile `oidc` Keycloak, `s3` MinIO) |
 | Kiểm thử | pytest, FastAPI TestClient, E2E Chromium qua CDP (không phụ thuộc Playwright), QA responsive/contrast scripts |
@@ -154,17 +162,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 84 test (SQLite)
+# Backend — 92 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 84 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 92 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 97/97 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 99/99 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -176,7 +184,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (7), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), realtime.py (SSE), workflow_engine.py (engine thật), storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (9), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), realtime.py (SSE), workflow_engine.py (engine thật), gmail.py (Gmail IMAP/SMTP), document_ingest.py, storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
@@ -201,7 +209,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Nút VI/EN hiện mới áp dụng cho nội dung HS/chứng từ — **chưa có đổi ngôn ngữ toàn bộ giao diện** (i18n toàn app chưa làm).
 - **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
-- **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan thật; **thông báo** đã đẩy realtime SSE in-process + polling 30 giây fallback, **chưa gửi email/Zalo/push**; **workflow engine** chạy thật theo sự kiện/tay nhưng in-process (multi-worker cần Redis/pub-sub), **chưa có scheduler cron**, các bước giới hạn ở 8 action (audit/task/thông báo/OCR/cut-off/Debit Note/rate card); duyệt nhiều cấp dùng chung quyền admin.
+- **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan thật; **thông báo** đã đẩy realtime SSE in-process + polling 30 giây fallback; **gửi email** đã có qua Gmail connector (SMTP/API/action `send_email`) khi cấu hình Gmail, chưa gửi Zalo/SMS/push; **workflow engine** chạy thật theo sự kiện/tay nhưng in-process (multi-worker cần Redis/pub-sub), **chưa có scheduler cron**, 9 action POC (audit/task/thông báo/OCR/cut-off/Debit Note/rate card/email); duyệt nhiều cấp dùng chung quyền admin.
+- **Gmail connector:** chỉ Gmail IMAP/SMTP (chưa Outlook/365/Microsoft Graph, Zalo OA); test tự động dùng fake IMAP/SMTP, **chưa nghiệm thu với tài khoản Gmail thật**; poll UNSEEN theo `GMAIL_POLL_SECONDS` (không IDLE push); 1 hộp thư; cấu hình `.env` + restart; email `unmatched` dedupe Message-ID không tự nhập lại. Chi tiết giới hạn & việc còn tồn: [docs/GMAIL.md](docs/GMAIL.md), [docs/TIEP-TUC-WINDOWS.md](docs/TIEP-TUC-WINDOWS.md).
 - **Chưa nghiệm thu thật** `docker compose up`, Keycloak đăng nhập thật, S3/MinIO trên môi trường không có Docker daemon.
 - **CI** cần token có scope `workflow` (hoặc thêm thủ công) để đưa workflow vào `.github/workflows/`.
 - **Cross-browser:** mới chạy Chromium headless; chưa test Firefox/Safari/Edge thật hoặc screen reader.

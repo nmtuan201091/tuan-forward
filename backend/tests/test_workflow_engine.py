@@ -86,7 +86,7 @@ def test_all_seeded_workflows_manual_run_success(client, staff):
 
 
 def test_document_upload_event_triggers_workflow_and_inactive_skips(client, staff, admin):
-    before_runs = client.get("/workflows/lwf-doc-check/runs", headers=staff).json()
+    before_runs = client.get("/workflows/lwf-doc-check/runs", params={"limit": 50}, headers=staff).json()
     up = client.post(
         "/shipments/SHP-261204/documents",
         files={"file": ("workflow-invoice.txt", "Invoice No: INV-WF-001\nHS Code: 6201.92.00\nGross Weight: 7420 kg\n".encode(), "text/plain")},
@@ -94,7 +94,7 @@ def test_document_upload_event_triggers_workflow_and_inactive_skips(client, staf
     )
     assert up.status_code == 201, up.text
     doc_id = up.json()["id"]
-    runs = client.get("/workflows/lwf-doc-check/runs", headers=staff).json()
+    runs = client.get("/workflows/lwf-doc-check/runs", params={"limit": 50}, headers=staff).json()
     assert len(runs) == len(before_runs) + 1
     run = runs[0]
     assert run["triggerEvent"] == "document.uploaded" and run["entityId"] == "SHP-261204"
@@ -108,14 +108,14 @@ def test_document_upload_event_triggers_workflow_and_inactive_skips(client, staf
 
     # tắt workflow → upload không trigger thêm run
     assert client.patch("/workflows/lwf-doc-check", json={"active": False}, headers=admin).status_code == 200
-    runs_now = client.get("/workflows/lwf-doc-check/runs", headers=staff).json()
+    runs_now = client.get("/workflows/lwf-doc-check/runs", params={"limit": 50}, headers=staff).json()
     up2 = client.post(
         "/shipments/SHP-261204/documents",
         files={"file": ("workflow-invoice-2.txt", b"Invoice No: INV-WF-002\n", "text/plain")},
         headers=staff,
     )
     assert up2.status_code == 201
-    runs_after = client.get("/workflows/lwf-doc-check/runs", headers=staff).json()
+    runs_after = client.get("/workflows/lwf-doc-check/runs", params={"limit": 50}, headers=staff).json()
     assert len(runs_after) == len(runs_now)
 
     # bật lại & dọn tài liệu

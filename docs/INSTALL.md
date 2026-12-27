@@ -288,7 +288,7 @@ pdftoppm -v
 | `OCR_PDF_MAX_PAGES` / `OCR_PDF_DPI` | `3` / `200` | Giới hạn trang/DPI khi render PDF scan |
 | `OCR_TIMEOUT_SECONDS` | `30` | Timeout gọi Tesseract/poppler |
 
-- Biến tuỳ chọn khác: `TRAQO_API_KEY` (thiếu → sandbox/offline, không chặn), `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` + `RAG_LLM_API_KEY` (OpenAI-compatible/Ollama; thiếu → trả lời trích xuất), `AUTH_MODE=dev` (mặc định) / `oidc`.
+- Biến tuỳ chọn khác: `TRAQO_API_KEY` (thiếu → sandbox/offline, không chặn), `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` + `RAG_LLM_API_KEY` (OpenAI-compatible/Ollama; thiếu → trả lời trích xuất), **Gmail** `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD` (hoặc `GMAIL_OAUTH_*`) + `GMAIL_OPS_EMAIL` + `GMAIL_POLL_SECONDS` — xem **[GMAIL.md](GMAIL.md)** (không cần Outlook trên Linux), `AUTH_MODE=dev` (mặc định) / `oidc`.
 
 ---
 
@@ -344,4 +344,4 @@ frontend/.env.local       bật backend thật cho Vite — KHÔNG commit (đã 
 frontend/node_modules/    dependencies npm
 ```
 
-Xem thêm: [README.md](../README.md) (tổng quan, chạy nhanh), [backend/README.md](../backend/README.md) (API, env, PostgreSQL, test), [frontend/README.md](../frontend/README.md) (màn hình, E2E/QA, mock).
+Xem thêm: [README.md](../README.md) (tổng quan, chạy nhanh), [backend/README.md](../backend/README.md) (API, env, PostgreSQL, test), [frontend/README.md](../frontend/README.md) (màn hình, E2E/QA, mock), **[GMAIL.md](GMAIL.md)** (kết nối Gmail IMAP/SMTP trên mọi OS — không cần Outlook), **[TIEP-TUC-WINDOWS.md](TIEP-TUC-WINDOWS.md)** (trạng thái & việc còn tồn để tiếp tục trên Windows).

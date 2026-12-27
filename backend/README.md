@@ -42,8 +42,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **84 passed** (dialect `postgresql`, schema tạo bằng Alembic 7 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract, 4 test mã HS, 8 test POC RAG, 5 test workflow engine & 4 test realtime/SSE); SQLite vẫn **84 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (97/97)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **92 passed** (dialect `postgresql`, schema tạo bằng Alembic 9 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract, 4 test mã HS, 8 test POC RAG, 5 test workflow engine, 4 test realtime/SSE & 8 test Gmail); SQLite vẫn **92 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (99/99)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR Tesseract local (fallback mô phỏng), duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -79,7 +79,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (7 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (27/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (9 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs` + `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`); pytest **92 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (99/99)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -132,6 +132,17 @@ cd backend
 | `RAG_LLM_API_KEY` | rỗng | Bearer token cho LLM (nếu cần) |
 | `RAG_LLM_MODEL` | rỗng | Tên model LLM, vd `qwen2.5:3b` |
 | `RAG_LLM_TIMEOUT_SECONDS` | `20` | Timeout gọi LLM |
+| `GMAIL_ADDRESS` | rỗng | Địa chỉ Gmail dùng gửi/nhận (vd `docs@...`) — cần cùng App Password hoặc bộ OAuth2 |
+| `GMAIL_APP_PASSWORD` | rỗng | App Password 16 ký tự (bật 2FA Gmail); bỏ khoảng trắng khi nhập cũng được |
+| `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET` / `GMAIL_OAUTH_REFRESH_TOKEN` | rỗng | Bộ OAuth2 XOAUTH2 (Google Cloud + scope `https://mail.google.com/`); thay cho App Password |
+| `GMAIL_IMAP_HOST` / `GMAIL_IMAP_PORT` | `imap.gmail.com` / `993` | IMAP SSL |
+| `GMAIL_SMTP_HOST` / `GMAIL_SMTP_PORT` | `smtp.gmail.com` / `465` | SMTP SSL |
+| `GMAIL_INTAKE_FOLDER` | `INBOX` | Thư mục/label IMAP quét email UNSEEN |
+| `GMAIL_POLL_SECONDS` | `0` | `0` tắt poll; `>0` tự quét nền mỗi N giây (tối thiểu 10) |
+| `GMAIL_MAX_MESSAGES` | `10` | Số email UNSEEN tối đa mỗi lần quét |
+| `GMAIL_DEFAULT_SHIPMENT` | rỗng | Lô nhận email không có mã SHP/IMP |
+| `GMAIL_OPS_EMAIL` | rỗng | Email nhận cảnh báo từ workflow action `send_email` |
+| `GMAIL_TIMEOUT_SECONDS` | `20` | Timeout kết nối IMAP/SMTP/OAuth |
 
 ## Auth & phân quyền
 
@@ -200,6 +211,11 @@ cd backend
 | GET | `/workflow-runs?limit=` | user | Lịch sử thực thi thật toàn bộ workflow (mới nhất trước) |
 | GET | `/workflows/{id}/runs?limit=` | user | Lịch sử thực thi thật của một workflow |
 | GET | `/notifications/stream` | user | **SSE realtime** thông báo mới theo role (event `ready`/`notification`, heartbeat 15s) |
+| GET | `/email/status` | user | Trạng thái Gmail connector (configured, address, authMode, pollSeconds, intakeEnabled, defaultShipment, opsEmail…) — không trả mật khẩu/token |
+| GET | `/email/intake?limit=` | user | Danh sách email Gmail đã xử lý (imported/unmatched/ignored/failed, tệp, tài liệu, lỗi) |
+| POST | `/email/sync` | user | Quét email UNSEEN ngay qua IMAP → nhập tệp vào hồ sơ lô (mã SHP/IMP hoặc `GMAIL_DEFAULT_SHIPMENT`); trả thống kê; chưa cấu hình → 503 |
+| POST | `/email/test-connection` | **admin** | Kiểm tra kết nối IMAP (select) + SMTP (noop); chưa cấu hình → 503 |
+| POST | `/email/send` | **admin** | Gửi email qua Gmail SMTP `{to, cc?, subject, body}`; audit `Gửi email`; chưa cấu hình → 503 |
 | GET | `/vision-feeds` | user | 3 feed kiểm tra POD/container |
 
 Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng nhận camelCase (và snake_case nhờ `populate_by_name`).
@@ -281,21 +297,34 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - **Engine thật (in-process, không phụ thuộc dịch vụ ngoài):** `app/workflow_engine.py` + `app/workflow_defs.py`.
   - `Workflow.event` (`manual`, `document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`) + `Workflow.steps` JSON (migration `030e75729e31_workflow_engine_and_runs`; `ensure_workflow_defs` tự bổ sung cho DB cũ khi startup).
   - **Sự kiện thật từ API** (sau commit, lỗi workflow không làm lỗi thao tác chính): `upload_document` → `document.uploaded`; `PATCH /shipments/{id}` đổi `eta` → `shipment.eta_changed`; `POST /debit-notes/{id}/reconcile` → `debit_note.reconciled`. Chỉ workflow `active` được chạy tự động.
-  - **Actions thật:** `log_history` (audit log), `check_ocr_quality` (tạo task nếu OCR < ngưỡng/thiếu trường), `create_task` (ShipmentTask, chống trùng theo tiêu đề + chưa done), `check_shipment_docs` (task bổ sung POD/chứng từ nếu thiếu), `scan_cutoffs` (đếm cut-off `docs_updated=false` + ví dụ), `audit_debit_note` (chênh lệch ≥ ngưỡng → task trên lô liên kết), `notify` (Notification + SSE), `quote_from_rate_card` (báo giá tham khảo từ rate card khớp mode + task); template placeholder `{shipmentId}`, `{noteCode}`, `{discrepancyM}`, `{oldEta}`, `{newEta}`…
+  - **Actions thật (9):** `log_history` (audit log), `send_email` (Gmail SMTP nếu cấu hình), `check_ocr_quality` (tạo task nếu OCR < ngưỡng/thiếu trường), `create_task` (ShipmentTask, chống trùng theo tiêu đề + chưa done), `check_shipment_docs` (task bổ sung POD/chứng từ nếu thiếu), `scan_cutoffs` (đếm cut-off `docs_updated=false` + ví dụ), `audit_debit_note` (chênh lệch ≥ ngưỡng → task trên lô liên kết), `notify` (Notification + SSE), `quote_from_rate_card` (báo giá tham khảo từ rate card khớp mode + task); template placeholder `{shipmentId}`, `{noteCode}`, `{discrepancyM}`, `{oldEta}`, `{newEta}`…
   - Mỗi bước chạy trong savepoint; lỗi ghi `failed`, bước sau `skipped`; run vẫn lưu (`workflow_runs`: status, trigger_event, entity, triggered_by, started/finished, duration_ms, steps[], logs[], summary). Manual run: `POST /workflows/{id}/run` (body tùy chọn `{shipmentId}`; mặc định lô đầu tiên chưa xoá; context tự chọn tài liệu/Debit Note theo event) trả message `Đã chạy thử "…" — N lượt hôm nay (thực thi k bước, trạng thái …)` + `run`.
 - **Thông báo realtime SSE:** `app/realtime.py` (`NotificationBroker` in-memory) + `GET /notifications/stream` (StreamingResponse `text/event-stream`, headers `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
   - `queue_notification(db, …)` tạo Notification + xếp payload vào `db.info["pending_notifications"]`; hook SQLAlchemy `after_commit` publish tới subscriber cùng role (hoặc `all`), `after_rollback` xoá pending → không gửi thông báo chưa commit.
   - Broker an toàn luồng: publish từ thread khác dùng `loop.call_soon_threadsafe`. Subscriber nhận event `ready` khi kết nối, `notification` khi có thông báo, comment `: ping` mỗi 15s; `get_current_user` mở session ngắn để không giữ DB connection suốt stream.
   - Frontend dùng `fetch` + `ReadableStream` + Authorization Bearer (không dùng EventSource vì không gửi được header), auto reconnect backoff; polling 30s vẫn là fallback. Nginx cần `proxy_buffering off` (đã cấu hình ở `frontend/nginx.conf`).
 - **Test:** `tests/test_workflow_engine.py` 5 test (manual run thật + steps/logs/task/notify/audit/persist + dedupe + 404; chạy tay cả 6 workflow; event upload tài liệu + workflow tắt không trigger; event đổi ETA; event đối soát Debit Note); `tests/test_realtime.py` 4 test (broker lọc role + unsubscribe; queue_notification chỉ publish sau commit, rollback không gửi; tạo approval → admin nhận event qua loop nền; stream yêu cầu auth).
-- **Giới hạn:** in-process/single-worker (multi-worker cần Redis/pub-sub hoặc message broker); chưa gửi email/Zalo/SMS/push thật; chưa có scheduler cron/background job (quét cut-off chạy tay; sự kiện hiện có 3 loại trên); actions thuộc phạm vi POC (8 action), chưa có editor kéo-thả/bước điều kiện rẽ nhánh.
+- **Giới hạn:** in-process/single-worker (multi-worker cần Redis/pub-sub hoặc message broker); gửi email đã có qua Gmail SMTP khi cấu hình (chưa Zalo/SMS/push, chưa email hàng loạt/khách từ danh bạ); chưa có scheduler cron/background job (quét cut-off chạy tay; sự kiện hiện có 3 loại trên); actions thuộc phạm vi POC (9 action), chưa có editor kéo-thả/bước điều kiện rẽ nhánh.
+
+
+## Kết nối Gmail (IMAP intake + SMTP)
+
+- Module `app/gmail.py` (IMAP/SMTP Gmail) + `app/document_ingest.py` (tạo `ShipmentDocument` dùng chung cho upload web & Gmail: lưu storage, OCR Tesseract, audit `Tải lên tài liệu` với `source: gmail`).
+- **Xác thực:** App Password (`GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD`, cần bật 2FA + IMAP) hoặc OAuth2 XOAUTH2 (`GMAIL_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN`, token tự refresh qua `https://oauth2.googleapis.com/token`); mặc định `imap.gmail.com:993`, `smtp.gmail.com:465`.
+- **Intake:** quét `UNSEEN` trong `GMAIL_INTAKE_FOLDER` tối đa `GMAIL_MAX_MESSAGES`/lần; khớp mã lô `SHP-xxxxxx`/`IMP-xxxxxx` trong tiêu đề + nội dung + tên tệp (hoặc `GMAIL_DEFAULT_SHIPMENT`); mỗi tệp đính kèm (≤ `MAX_UPLOAD_MB`) → tài liệu lô + OCR + audit + workflow event `document.uploaded`; lưu bảng `email_intake` (migration `362823eb3ad6_gmail_email_intake`): message_id unique (chống trùng), sender, subject, shipment_id, status (`imported`/`unmatched`/`ignored`/`failed`), attachments[], documents[], error, received_at, processed_at. Email không khớp lô → `unmatched` + notification “Email chứng từ chưa gắn lô” (không nhập bừa); email đã xử lý được đánh dấu `\Seen`.
+- **Tự động:** lifespan tạo task nền khi `GMAIL_POLL_SECONDS > 0` và Gmail đã cấu hình (in-process, chạy `asyncio.to_thread` mỗi N giây, tối thiểu 10s). Quét tay: `POST /email/sync` hoặc nút trên UI.
+- **SMTP:** `send_email(to, subject, body, cc)` + API `POST /email/send` (admin) + workflow action `send_email` (9 action của engine; `lwf-prealert` thêm bước gửi email tới `GMAIL_OPS_EMAIL` khi đổi ETA — chưa cấu hình Gmail/thiếu địa chỉ → bước `skipped`).
+- **Lưu ý kỹ thuật:** `workflow_runs` thêm cột `created_epoch` (migration `de6984919532_workflow_run_ordering`) để xếp lịch sử chạy cùng giây ổn định; `ensure_workflow_defs` đồng bộ `steps/event` theo `WORKFLOW_DEFS` mỗi lần khởi động (POC chưa có editor step). Upload web dùng chung `document_ingest.create_shipment_document`.
+- **Hướng dẫn cấu hình Gmail (App Password/OAuth2, lọc, lỗi thường gặp):** [docs/GMAIL.md](../docs/GMAIL.md). **Việc còn tồn & tiếp tục trên Windows:** [docs/TIEP-TUC-WINDOWS.md](../docs/TIEP-TUC-WINDOWS.md).
+- **Test:** `tests/test_gmail.py` 8 test (parse MIME tiếng Việt + đính kèm; status/unauth/validation/unconfigured 503/403; status không lộ secret + OAuth2 mode; sync nhập tệp → OCR/workflow/notification/audit/dedupe; unmatched + thông báo + default shipment; SMTP gửi + test connection; OAuth2 XOAUTH2 payload; workflow `send_email` success/failed/skipped) — dùng fake IMAP/SMTP, **chưa gọi Gmail thật**.
+- **Giới hạn:** chỉ Gmail (chưa Outlook/365/Graph, Zalo); 1 hộp thư, poll UNSEEN (không IDLE push); cấu hình qua `.env` + restart; email `unmatched` dedupe theo Message-ID không tự nhập lại; chưa lấy email khách từ danh bạ cho `send_email`.
 
 
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 84 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, migrations
+.venv/bin/python -m pytest -q     # 92 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, Gmail IMAP/SMTP, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup

@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useRunWorkflow, useUpdateWorkflow, useWorkflowRuns, useWorkflows } from "../api/hooks";
 import type { Workflow } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
+import { GmailCard } from "../components/GmailCard";
 
 export function WorkflowsPage() {
   const { user } = useAuth();
@@ -65,6 +66,8 @@ export function WorkflowsPage() {
       {!isAdmin && (
         <Banner kind="info">Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.</Banner>
       )}
+
+      <GmailCard />
 
       <div className="wf-list">
         {workflows.map((wf) => (

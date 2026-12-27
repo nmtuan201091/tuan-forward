@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import Literal
 from urllib.parse import quote
@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, hs_catalog, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
+from . import auth, document_ingest, gmail, hs_catalog, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -26,6 +26,28 @@ from .seed import STAGE_DEFS, ensure_default_users, ensure_workflow_defs, seed_i
 
 
 logger = logging.getLogger("logiai.workflow")
+
+
+def _gmail_poll_once() -> None:
+    with SessionLocal() as db:
+        try:
+            gmail.sync_inbox(db)
+        except gmail.GmailNotConfigured:
+            return
+        except Exception:  # noqa: BLE001
+            logger.exception("Gmail poll lỗi")
+
+
+async def _gmail_poll_loop() -> None:
+    interval = max(10, int(settings.gmail_poll_seconds or 0))
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(_gmail_poll_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Gmail poll loop lỗi")
 
 
 @asynccontextmanager
@@ -41,7 +63,14 @@ async def lifespan(_app: FastAPI):
         seed_if_empty(db)
         ensure_default_users(db)
         ensure_workflow_defs(db)
+    poller: asyncio.Task | None = None
+    if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured():
+        poller = asyncio.create_task(_gmail_poll_loop())
     yield
+    if poller is not None:
+        poller.cancel()
+        with suppress(asyncio.CancelledError):
+            await poller
 
 
 app = FastAPI(title="TunForwarder API", version="0.3.0", lifespan=lifespan)
@@ -681,53 +710,13 @@ async def upload_document(
 
     original_name = ((file.filename or "tai-lieu").strip() or "tai-lieu")[:200]
     content_type = (file.content_type or "application/octet-stream").strip() or "application/octet-stream"
-    doc_id = f"doc-{uuid.uuid4().hex[:10]}"
-    safe = (re.sub(r"[^A-Za-z0-9._-]+", "-", original_name).strip("-._") or "file")[:80]
-    if "." in original_name:
-        ext = "." + original_name.rsplit(".", 1)[-1].lower()[:8]
-        if ext and not safe.lower().endswith(ext):
-            safe = f"{safe}{ext}"
-    storage_key = f"shipments/{ship_id}/{doc_id}-{safe}"
-    doc_kind = kind if kind in {"pdf", "img", "xls", "doc", "file"} else _doc_kind(original_name, content_type)
 
     try:
-        storage.save_bytes(storage_key, data, content_type)
+        doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
     except Exception as exc:
+        db.rollback()
         raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
 
-    ocr_result = ocr.run_ocr(original_name, content_type, data)
-    doc = models.ShipmentDocument(
-        id=doc_id,
-        shipment_id=ship_id,
-        name=original_name,
-        kind=doc_kind,
-        size=len(data),
-        content_type=content_type,
-        storage_key=storage_key,
-        uploaded_at=now_stamp(),
-        uploaded_by=user.name,
-        ocr_status=ocr_result["status"],
-        ocr_confidence=ocr_result["confidence"],
-        ocr_fields=ocr_result["fields"],
-        ocr_provider=ocr_result.get("provider", "mock"),
-    )
-    db.add(doc)
-    ship.updated_at = today()
-    log_audit(
-        db,
-        user,
-        "Tải lên tài liệu",
-        "shipment",
-        ship.id,
-        {
-            "documentId": doc_id,
-            "name": original_name,
-            "size": len(data),
-            "ocrStatus": doc.ocr_status,
-            "ocrConfidence": doc.ocr_confidence,
-            "ocrProvider": doc.ocr_provider,
-        },
-    )
     db.commit()
     db.refresh(doc)
     try:
@@ -1044,7 +1033,7 @@ def list_workflow_runs(
     _user=Depends(auth.get_current_user),
 ):
     return db.scalars(
-        select(models.WorkflowRun).order_by(models.WorkflowRun.started_at.desc(), models.WorkflowRun.id.desc()).limit(limit)
+        select(models.WorkflowRun).order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc()).limit(limit)
     ).all()
 
 
@@ -1059,9 +1048,60 @@ def list_runs_for_workflow(
     return db.scalars(
         select(models.WorkflowRun)
         .where(models.WorkflowRun.workflow_id == workflow_id)
-        .order_by(models.WorkflowRun.started_at.desc(), models.WorkflowRun.id.desc())
+        .order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc())
         .limit(limit)
     ).all()
+
+
+@app.get("/email/status", response_model=schemas.GmailStatusOut)
+def gmail_status(_user=Depends(auth.get_current_user)):
+    return gmail.status()
+
+
+@app.get("/email/intake", response_model=list[schemas.EmailIntakeOut])
+def gmail_intake(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _user=Depends(auth.get_current_user),
+):
+    return db.scalars(
+        select(models.EmailIntake).order_by(models.EmailIntake.processed_at.desc(), models.EmailIntake.id.desc()).limit(limit)
+    ).all()
+
+
+@app.post("/email/sync", response_model=schemas.GmailSyncOut)
+def gmail_sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    try:
+        return gmail.sync_inbox(db, actor=user)
+    except gmail.GmailNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không đồng bộ được Gmail: {exc}") from exc
+
+
+@app.post("/email/test-connection", response_model=schemas.GmailConnectionTestOut)
+def gmail_test_connection(_admin=Depends(auth.require_admin)):
+    try:
+        return gmail.test_connection()
+    except gmail.GmailNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Kiểm tra kết nối Gmail lỗi: {exc}") from exc
+
+
+@app.post("/email/send", response_model=schemas.GmailSendOut)
+def gmail_send(payload: schemas.GmailSendIn, admin=Depends(auth.require_admin), db: Session = Depends(get_db)):
+    try:
+        result = gmail.send_email(payload.to, payload.subject, payload.body, payload.cc)
+    except gmail.GmailNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Gửi email lỗi: {exc}") from exc
+    log_audit(db, admin, "Gửi email", "email", result.get("message_id", ""), {"to": payload.to, "subject": payload.subject[:200]})
+    db.commit()
+    return result
 
 
 @app.get("/vision-feeds", response_model=list[schemas.VisionFeedOut])

@@ -362,6 +362,70 @@ export interface WorkflowNode {
   sub: string;
 }
 
+export interface GmailStatus {
+  configured: boolean;
+  address: string;
+  authMode: string;
+  imapHost: string;
+  smtpHost: string;
+  intakeFolder: string;
+  pollSeconds: number;
+  intakeEnabled: boolean;
+  defaultShipment: string;
+  opsEmail: string;
+  maxMessages: number;
+}
+
+export interface EmailIntake {
+  id: string;
+  messageId: string;
+  sender: string;
+  subject: string;
+  shipmentId: string;
+  status: string;
+  attachments: string[];
+  documents: string[];
+  error: string;
+  receivedAt: string;
+  processedAt: string;
+}
+
+export interface GmailSyncResult {
+  configured: boolean;
+  processed: number;
+  imported: number;
+  unmatched: number;
+  ignored: number;
+  duplicates: number;
+  failed: number;
+  messages: EmailIntake[];
+  message: string;
+}
+
+export interface GmailSendInput {
+  to: string;
+  subject: string;
+  body: string;
+  cc?: string;
+}
+
+export interface GmailSendResult {
+  messageId: string;
+  to: string;
+  cc: string;
+  subject: string;
+  authMode: string;
+  message: string;
+}
+
+export interface GmailTestResult {
+  imap: string;
+  smtp: string;
+  authMode: string;
+  address: string;
+  message: string;
+}
+
 export interface WorkflowStepDef {
   action: string;
   params?: Record<string, unknown>;

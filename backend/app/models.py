@@ -221,9 +221,26 @@ class WorkflowRun(Base):
     started_at: Mapped[str] = mapped_column(String(30), default="")
     finished_at: Mapped[str] = mapped_column(String(30), default="")
     duration_ms: Mapped[float] = mapped_column(Float, default=0)
+    created_epoch: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     logs: Mapped[list[str]] = mapped_column(JSON, default=list)
     summary: Mapped[str] = mapped_column(Text, default="")
+
+
+class EmailIntake(Base):
+    __tablename__ = "email_intake"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(500), unique=True, index=True, default="")
+    sender: Mapped[str] = mapped_column(String(300), default="")
+    subject: Mapped[str] = mapped_column(String(500), default="")
+    shipment_id: Mapped[str] = mapped_column(String(60), default="")
+    status: Mapped[str] = mapped_column(String(30), default="imported")
+    attachments: Mapped[list[str]] = mapped_column(JSON, default=list)
+    documents: Mapped[list[str]] = mapped_column(JSON, default=list)
+    error: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[str] = mapped_column(String(40), default="")
+    processed_at: Mapped[str] = mapped_column(String(30), default="")
 
 
 class VisionFeed(Base):

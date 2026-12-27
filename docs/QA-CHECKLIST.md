@@ -1050,3 +1050,14 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend: WorkflowsPage nhật ký thực thi thật (badge, trigger, logs), toggle cập nhật cache ngay; `useNotificationStream` fetch stream + reconnect + cache update; mock workflowRuns + run chi tiết.
 - [x] Tests: `test_workflow_engine.py` 5, `test_realtime.py` 4 → pytest **84 passed** SQLite & PostgreSQL; E2E **97/97 PASS** (5 check mới); mock probe OK; typecheck + build PASS.
 - [ ] Giới hạn: in-process 1 worker (multi-worker cần Redis/pub-sub); chưa gửi email/Zalo/SMS/push thật; chưa có scheduler cron (quét cut-off chạy tay); 8 action POC, chưa có editor kéo-thả/kẽ nhánh.
+
+
+## 43. Gmail connector POC (IMAP intake + SMTP) & QA contrast dark badge (27/12/2026)
+
+- [x] `app/gmail.py`: App Password + OAuth2 XOAUTH2; IMAP SSL 993 quét UNSEEN, parse MIME VI + tệp đính kèm, đánh dấu Seen; khớp mã `SHP/IMP-xxxxxx` (subject/body/tên tệp) hoặc `GMAIL_DEFAULT_SHIPMENT`; bảng `email_intake` (migration `362823eb3ad6`) chống trùng Message-ID; trạng thái imported/unmatched/ignored/failed; unmatched → notification (không nhập bừa); tệp → tài liệu + OCR + audit source=gmail + workflow `document.uploaded`; SMTP `send_email` + `test_connection` + `status` không lộ secret; poll nền khi `GMAIL_POLL_SECONDS>0`.
+- [x] API `GET /email/status`, `GET /email/intake`, `POST /email/sync` (user), `POST /email/test-connection` (admin), `POST /email/send` (admin, audit Gửi email); chưa cấu hình → 503; `.env.example` + `docs/GMAIL.md`.
+- [x] Workflow action thứ 9 `send_email` (lwf-prealert gửi `GMAIL_OPS_EMAIL`; unconfigured → skipped; lỗi → step failed/run failed/bước sau skipped); `workflow_runs.created_epoch` (migration `de6984919532`) xếp lịch sử cùng giây ổn định; `ensure_workflow_defs` sync steps theo defs.
+- [x] Frontend `GmailCard` trên `/workflows`: trạng thái, hướng dẫn + docs link khi chưa cấu hình, nút disable, đồng bộ/kiểm tra/gửi thử (admin), bảng Email gần đây; hooks/types/mock; CSS responsive.
+- [x] Sửa tương phản `.notif-count` dark theme (nền `#b4231b` chữ trắng) — QA contrast 22/22 ALL PASS; `qa-responsive` 66/66 ALL PASS.
+- [x] Tests: `tests/test_gmail.py` 8 test (fake IMAP/SMTP) → pytest **92 passed** SQLite & PostgreSQL (9 migration, alembic check sạch); E2E **99/99 PASS** (2 check Gmail); mock probe Gmail OK; typecheck + build PASS.
+- [ ] Giới hạn: chỉ Gmail (chưa Outlook/365/Graph, Zalo); poll UNSEEN (không IDLE push), 1 hộp thư; cấu hình `.env` + restart; unmatched dedupe Message-ID; **chưa nghiệm thu tài khoản Gmail thật** — xem `docs/TIEP-TUC-WINDOWS.md` mục A.

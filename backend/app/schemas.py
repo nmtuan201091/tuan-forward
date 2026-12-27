@@ -925,3 +925,90 @@ class RagStatsOut(CamelModel):
     retrieval: str = "bm25"
     llm_configured: bool = False
     llm_model: str = ""
+
+
+# ---------------- Gmail: IMAP nhận chứng từ + SMTP gửi email ----------------
+
+
+class GmailStatusOut(CamelModel):
+    configured: bool
+    address: str = ""
+    auth_mode: str = ""
+    imap_host: str = ""
+    smtp_host: str = ""
+    intake_folder: str = "INBOX"
+    poll_seconds: int = 0
+    intake_enabled: bool = False
+    default_shipment: str = ""
+    ops_email: str = ""
+    max_messages: int = 10
+
+
+class EmailIntakeOut(CamelModel):
+    id: str
+    message_id: str = ""
+    sender: str = ""
+    subject: str = ""
+    shipment_id: str = ""
+    status: str = "imported"
+    attachments: list[str] = []
+    documents: list[str] = []
+    error: str = ""
+    received_at: str = ""
+    processed_at: str = ""
+
+
+class GmailSyncOut(CamelModel):
+    configured: bool = True
+    processed: int = 0
+    imported: int = 0
+    unmatched: int = 0
+    ignored: int = 0
+    duplicates: int = 0
+    failed: int = 0
+    messages: list[EmailIntakeOut] = []
+    message: str = ""
+
+
+class GmailSendIn(CamelModel):
+    to: str = Field(min_length=3, max_length=500)
+    subject: str = Field(min_length=1, max_length=300)
+    body: str = Field(min_length=1, max_length=10000)
+    cc: str = Field(default="", max_length=500)
+
+    @field_validator("to", "cc")
+    @classmethod
+    def _check_emails(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            return v
+        for part in v.split(","):
+            addr = part.strip()
+            if addr and not EMAIL_RE.match(addr):
+                raise ValueError(f"Địa chỉ email không hợp lệ: {addr}")
+        return ", ".join(p.strip() for p in v.split(",") if p.strip())
+
+    @field_validator("subject", "body")
+    @classmethod
+    def _strip_text(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("Không được để trống")
+        return v
+
+
+class GmailSendOut(CamelModel):
+    message_id: str = ""
+    to: str = ""
+    cc: str = ""
+    subject: str = ""
+    auth_mode: str = ""
+    message: str = ""
+
+
+class GmailConnectionTestOut(CamelModel):
+    imap: str = "ok"
+    smtp: str = "ok"
+    auth_mode: str = ""
+    address: str = ""
+    message: str = ""

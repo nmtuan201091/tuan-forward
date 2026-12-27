@@ -1,6 +1,8 @@
 # Tài liệu dự án
 
 - [INSTALL.md](INSTALL.md) — hướng dẫn cài đặt cho Windows (WSL2 + native), macOS, Linux, Docker, OCR local & xử lý lỗi.
+- [GMAIL.md](GMAIL.md) — kết nối Gmail IMAP/SMTP (App Password/OAuth2), nhận chứng từ & gửi email, xử lý lỗi.
+- [TIEP-TUC-WINDOWS.md](TIEP-TUC-WINDOWS.md) — trạng thái mới nhất, việc còn tồn & cách tiếp tục trên Windows.
 - [VIEC-CON-TON.md](VIEC-CON-TON.md) — danh sách việc còn tồn, trạng thái từng nhóm (ưu tiên cao, nâng chất lượng, tích hợp thật) & giới hạn đã biết.
 - [HANDOFF.md](HANDOFF.md) — lịch sử triển khai & ghi chú bàn giao kỹ thuật theo từng mốc.
 - [QA-CHECKLIST.md](QA-CHECKLIST.md) — checklist kiểm thử theo từng nhóm tính năng.

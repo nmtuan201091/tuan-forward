@@ -52,6 +52,22 @@ class Settings(BaseSettings):
     rag_llm_api_key: str = ""
     rag_llm_model: str = ""
     rag_llm_timeout_seconds: float = 20.0
+    # Kết nối Gmail: IMAP nhận chứng từ + SMTP gửi email. App Password (có 2FA) hoặc OAuth2 XOAUTH2.
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+    gmail_oauth_client_id: str = ""
+    gmail_oauth_client_secret: str = ""
+    gmail_oauth_refresh_token: str = ""
+    gmail_imap_host: str = "imap.gmail.com"
+    gmail_imap_port: int = 993
+    gmail_smtp_host: str = "smtp.gmail.com"
+    gmail_smtp_port: int = 465
+    gmail_intake_folder: str = "INBOX"
+    gmail_poll_seconds: int = 0  # 0 = tắt tự động poll; > 0 = poll mỗi N giây (tối thiểu 10)
+    gmail_max_messages: int = 10
+    gmail_default_shipment: str = ""
+    gmail_ops_email: str = ""
+    gmail_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

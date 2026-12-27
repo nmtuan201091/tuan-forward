@@ -668,6 +668,12 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
   line-height: 16px;
   text-align: center;
 }
+
+/* Dark theme: --ops-crit là màu sáng (dùng cho chữ/nền nhạt) — badge nền cần màu đậm để chữ trắng đủ tương phản AA */
+html[data-theme="dark"] .notif-count {
+  background: #b4231b;
+  color: #fff;
+}
 .notif-panel {
   position: absolute;
   right: 0;
@@ -1025,3 +1031,21 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
 .wf-run-summary { margin: 0; }
 .wf-run-logs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ops-text); }
 .wf-run-logs li { overflow-wrap: anywhere; }
+
+/* Gmail connector card */
+.gmail-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.gmail-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ops-text); }
+.gmail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gmail-send { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--ops-line-soft); padding-top: 10px; }
+.gmail-send .sub-title { margin: 0; font-size: 12.5px; }
+.gmail-send-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.gmail-send-grid .field { flex: 1 1 220px; min-width: 0; }
+.gmail-send-grid .gmail-body-field { flex: 1 1 320px; }
+.gmail-send-btn { min-height: 36px; }
+.gmail-intake { display: flex; flex-direction: column; gap: 6px; }
+.gmail-intake .sub-title { margin: 4px 0 0; font-size: 12.5px; }
+.gmail-table td { vertical-align: top; font-size: 12px; }
+.gmail-error { color: var(--ops-danger, #b42318); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .gmail-send-grid { flex-direction: column; align-items: stretch; }
+}
