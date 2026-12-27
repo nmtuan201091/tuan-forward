@@ -263,6 +263,7 @@ class ShipmentDocument(Base):
     ocr_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
     ocr_confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     ocr_fields: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+    ocr_provider: Mapped[str] = mapped_column(String(30), default="mock", server_default="mock")
 
 
 class AuditLog(Base):

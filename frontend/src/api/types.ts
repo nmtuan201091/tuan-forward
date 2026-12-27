@@ -195,6 +195,7 @@ export interface ShipmentDocument {
   ocrStatus: string;
   ocrConfidence: number | null;
   ocrFields: OcrField[];
+  ocrProvider: string;
 }
 
 export interface OcrField {

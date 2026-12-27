@@ -37,6 +37,10 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Install Tesseract OCR + poppler (real OCR tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils
       - name: pytest (SQLite)
         if: matrix.database == 'sqlite'
         run: python -m pytest -q
@@ -102,6 +106,10 @@ jobs:
           sudo ln -sf "$CHROME" /usr/local/bin/chromium
       - name: Install backend dependencies
         run: pip install -r backend/requirements-dev.txt
+      - name: Install Tesseract OCR + poppler (E2E OCR check)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils
       - name: Start backend (fresh SQLite, Alembic)
         run: |
           cd backend

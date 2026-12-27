@@ -332,6 +332,25 @@ const check = (name, ok, detail = "") => {
   fs.unlinkSync(uploadPath);
   check("detail: document deleted", true);
 
+  // OCR thật bằng Tesseract local: upload ảnh invoice PNG (fixture) → ép OCR → kiểm tra trường trích được
+  const ocrFixture = path.join(__dirname, "fixtures", "ocr-invoice.png");
+  const domDoc2 = await cdp.send("DOM.getDocument", { depth: -1 });
+  const fileInput2 = await cdp.send("DOM.querySelector", { nodeId: domDoc2.root.nodeId, selector: '#shipDetailCard input[type="file"]' });
+  await cdp.send("DOM.setFileInputFiles", { files: [ocrFixture], nodeId: fileInput2.nodeId });
+  await waitFor(`(document.querySelector('#shipDetailCard .doc-upload')?.innerText || '').includes('ocr-invoice.png')`, "ocr fixture selected");
+  await clickText("#shipDetailCard button", "Tải lên tài liệu");
+  await waitFor(`Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).some(r => r.innerText.includes('ocr-invoice.png'))`, "ocr fixture doc row");
+  const ocrRowInfo = await waitFor(`(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('ocr-invoice.png')); if (!row) return null; return { text: row.innerText.slice(0, 600), hasTess: row.innerText.includes('OCR Tesseract (local)'), hasInvoice: row.innerText.includes('INV-E2E-001') }; })()`, "OCR Tesseract row result", 30000);
+  const docApi2 = await apiJson(`/shipments/SHP-261201`);
+  const ocrDoc = (docApi2.body.documents || []).find((d) => d.name === "ocr-invoice.png");
+  const ocrFieldLabels = {};
+  if (ocrDoc) for (const f of ocrDoc.ocrFields || []) ocrFieldLabels[f.label] = f.value;
+  check("detail: OCR Tesseract local extracts invoice fields from image", !!ocrDoc && ocrDoc.ocrProvider === "tesseract" && ocrDoc.ocrStatus === "done" && ocrFieldLabels["Số hoá đơn"] === "INV-E2E-001" && ocrFieldLabels["HS Code"] === "6201.92.00" && !!ocrRowInfo && ocrRowInfo.hasTess && ocrRowInfo.hasInvoice, JSON.stringify({ provider: ocrDoc && ocrDoc.ocrProvider, fields: ocrFieldLabels, row: ocrRowInfo && { hasTess: ocrRowInfo.hasTess, hasInvoice: ocrRowInfo.hasInvoice } }));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('ocr-invoice.png')); row.querySelector('.btn-soft-danger').click(); return true; })()`);
+  await waitFor(`(document.querySelector('#shipDetailCard .banner-success')?.textContent || '').includes('Đã xoá tài liệu')`, "ocr fixture delete banner");
+  await waitFor(`!Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).some(r => r.innerText.includes('ocr-invoice.png'))`, "ocr fixture doc gone");
+  check("detail: OCR fixture document cleaned up", true);
+
   // Lịch sử
   await clickText("#shipDetailCard .tab-btn", "Lịch sử");
   await waitFor(`document.querySelectorAll('#shipDetailCard .history-row').length >= 5`, "history rows");

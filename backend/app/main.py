@@ -193,6 +193,7 @@ def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
         ocr_status=doc.ocr_status or "none",
         ocr_confidence=doc.ocr_confidence,
         ocr_fields=doc.ocr_fields or [],
+        ocr_provider=doc.ocr_provider or "mock",
     )
 
 
@@ -703,7 +704,7 @@ async def upload_document(
     except Exception as exc:
         raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
 
-    ocr_result = ocr.run_mock_ocr(original_name, content_type, data)
+    ocr_result = ocr.run_ocr(original_name, content_type, data)
     doc = models.ShipmentDocument(
         id=doc_id,
         shipment_id=ship_id,
@@ -717,6 +718,7 @@ async def upload_document(
         ocr_status=ocr_result["status"],
         ocr_confidence=ocr_result["confidence"],
         ocr_fields=ocr_result["fields"],
+        ocr_provider=ocr_result.get("provider", "mock"),
     )
     db.add(doc)
     ship.updated_at = today()
@@ -726,7 +728,14 @@ async def upload_document(
         "Tải lên tài liệu",
         "shipment",
         ship.id,
-        {"documentId": doc_id, "name": original_name, "size": len(data), "ocrStatus": doc.ocr_status, "ocrConfidence": doc.ocr_confidence},
+        {
+            "documentId": doc_id,
+            "name": original_name,
+            "size": len(data),
+            "ocrStatus": doc.ocr_status,
+            "ocrConfidence": doc.ocr_confidence,
+            "ocrProvider": doc.ocr_provider,
+        },
     )
     db.commit()
     db.refresh(doc)
@@ -745,11 +754,19 @@ def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db),
         raise HTTPException(404, "Không tìm thấy tệp lưu trữ.") from exc
     except Exception as exc:
         raise HTTPException(502, f"Không đọc được tệp: {exc}") from exc
-    result = ocr.run_mock_ocr(doc.name, doc.content_type, data)
+    result = ocr.run_ocr(doc.name, doc.content_type, data)
     doc.ocr_status = result["status"]
     doc.ocr_confidence = result["confidence"]
     doc.ocr_fields = result["fields"]
-    log_audit(db, user, "Chạy OCR tài liệu", "shipment", ship_id, {"documentId": doc.id, "confidence": doc.ocr_confidence})
+    doc.ocr_provider = result.get("provider", doc.ocr_provider or "mock")
+    log_audit(
+        db,
+        user,
+        "Chạy OCR tài liệu",
+        "shipment",
+        ship_id,
+        {"documentId": doc.id, "confidence": doc.ocr_confidence, "provider": doc.ocr_provider},
+    )
     db.commit()
     db.refresh(doc)
     return _doc_out(doc)

@@ -203,6 +203,7 @@ class ShipmentDocumentOut(CamelModel):
     ocr_status: str = "none"
     ocr_confidence: float | None = None
     ocr_fields: list[dict[str, Any]] = []
+    ocr_provider: str = "mock"
 
 
 class AuditLogOut(CamelModel):

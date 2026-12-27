@@ -767,6 +767,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         ocrStatus: "done",
         ocrConfidence: ocrRes.confidence,
         ocrFields: ocrRes.fields,
+        ocrProvider: "mock",
       };
       state.documents[id] = [doc, ...(state.documents[id] ?? [])];
       addHistory(id, "Tải lên tài liệu", { documentId: docId, name, size: doc.size, ocrConfidence: doc.ocrConfidence });
@@ -781,6 +782,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       doc.ocrStatus = "done";
       doc.ocrConfidence = ocrRes.confidence;
       doc.ocrFields = ocrRes.fields;
+      doc.ocrProvider = "mock";
       state.documents[id] = list;
       addHistory(id, "Chạy OCR tài liệu", { documentId: doc.id, confidence: doc.ocrConfidence });
       return doc as T;

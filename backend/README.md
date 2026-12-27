@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **52 passed** (dialect `postgresql`, schema tạo bằng Alembic 5 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking & 3 test quản lý người dùng); SQLite vẫn **52 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (82/82)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **63 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng & 11 test OCR Tesseract); SQLite vẫn **63 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (84/84)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (5 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (6 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -119,6 +119,13 @@ cd backend
 | `TRAQO_USE_SANDBOX` | `false` | `true` → buộc dùng sandbox dù có key |
 | `TRAQO_TIMEOUT_SECONDS` | `15` | Timeout gọi Traqo (giây) |
 | `TRAQO_CACHE_TTL_SECONDS` | `600` | TTL cache trong bộ nhớ cho kết quả tracking (giây) |
+| `OCR_PROVIDER` | `tesseract` | `tesseract` (local thật, fallback mock khi thiếu) hoặc `mock` |
+| `OCR_TESSERACT_CMD` | `tesseract` | Đường dẫn/tên binary tesseract |
+| `OCR_LANGS` | `vie+eng` | Ngôn ngữ Tesseract (thiếu bớt → dùng ngôn ngữ có sẵn + ghi chú) |
+| `OCR_TESSDATA_DIR` | rỗng | Thư mục `*.traineddata`; rỗng → tự dùng `backend/tessdata/` nếu có, không thì tessdata hệ thống |
+| `OCR_PSM` | `3` | Page segmentation mode của Tesseract |
+| `OCR_PDF_MAX_PAGES` / `OCR_PDF_DPI` | `3` / `200` | Giới hạn trang & DPI khi render PDF scan |
+| `OCR_TIMEOUT_SECONDS` | `30` | Timeout mỗi lần gọi Tesseract/pdftotext/pdftoppm |
 
 ## Auth & phân quyền
 
@@ -172,7 +179,7 @@ cd backend
 | GET | `/notifications` | user | Thông báo theo role (`all` + role của user) |
 | PATCH | `/notifications/{id}` | user | Đánh dấu `{read}` |
 | POST | `/notifications/read-all` | user | Đánh dấu tất cả đã đọc |
-| POST | `/shipments/{id}/documents/{docId}/ocr` | user | Chạy lại OCR mô phỏng cho tài liệu |
+| POST | `/shipments/{id}/documents/{docId}/ocr` | user | Chạy lại OCR cho tài liệu (Tesseract local; fallback mô phỏng nếu thiếu binary/ngôn ngữ/tệp lỗi) |
 | GET/POST/PATCH/DELETE | `/contacts[/:id]` | ... | (xem mục Contacts ở trên) |
 | POST | `/contacts/{id}/restore` | **admin** | Khôi phục liên hệ từ thùng rác |
 | GET | `/trash` | user | `{ shipments, contacts }` đã xoá mềm (kèm `deletedAt`) |
@@ -192,6 +199,22 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 - `seed_data.json` là dữ liệu mẫu tĩnh của backend (nguồn gốc: bộ dữ liệu demo cũ, đã chuyển thành seed backend): 3 mảng vận hành, 5 cảnh báo, 9 hàng chờ, 5 cut-off, **60 lô hàng** (5 lô gốc + 55 lô sinh tự động để thử bảng ảo hoá), 17 liên hệ, 7 hãng tàu, 4 claim, 3 Debit Note, 6 workflow, 3 vision feed.
 - `app/seed.py` nạp seed khi bảng `operations` trống. Muốn seed lại: xoá DB (`rm logiai.db`) rồi chạy lại.
+
+## OCR tài liệu — Tesseract local
+
+- **Miễn phí, offline, không gửi chứng từ ra ngoài** — module `app/ocr.py`, `OCR_PROVIDER=tesseract` (mặc định).
+  - Tệp text (`txt/csv/md…`): trích trực tiếp bằng regex (`provider: "text"`), không gọi OCR.
+  - Ảnh chứng từ (`png/jpg/tiff/webp/bmp`): gọi binary `tesseract` với `-c tessedit_create_tsv=1` (TSV) → dựng lại text theo dòng + tính confidence trung bình từng từ (`provider: "tesseract"`).
+  - PDF: thử `pdftotext -layout` trước — PDF có lớp text ≥ 25 ký tự → `provider: "pdf-text"` (confidence 0.97); PDF scan ít text → `pdftoppm -png -r OCR_PDF_DPI` tối đa `OCR_PDF_MAX_PAGES` trang → Tesseract từng trang (`provider: "tesseract"`).
+  - Trích trường: `Số hoá đơn` (Invoice No/Số hoá đơn), `HS Code`, `Trọng lượng gộp`, `Tổng giá trị`, `Số kiện`, `Số B/L`, `Số container`, thêm trường `Văn bản OCR (trích)` (180 ký tự đầu).
+  - **Fallback mock** (`provider: "mock"`, ghi chú rõ) khi: thiếu binary Tesseract, thiếu dữ liệu ngôn ngữ, PDF/ảnh lỗi/định dạng chưa hỗ trợ, hoặc `OCR_PROVIDER=mock`; không chặn upload. Thiếu `vie` nhưng có `eng` → dùng `eng` + ghi chú “thiếu ngôn ngữ”.
+- **Cài đặt:**
+  - Debian/Ubuntu: `sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie poppler-utils` (Dockerfile đã cài sẵn).
+  - Hoặc tải dữ liệu ngôn ngữ: `cd backend && .venv/bin/python scripts/setup_tesseract.py` — tải `vie.traineddata` (tessdata_fast) + copy `eng/osd` từ hệ thống vào `backend/tessdata/` (đã gitignore; app tự dùng thư mục này nếu có).
+- **Metadata & API:** `shipment_documents` thêm cột `ocr_provider` (migration `2d976952cefc_document_ocr_provider`, server_default `mock`); `DocumentOut` trả `ocrProvider`, `ocrConfidence`, `ocrFields`; audit `Tải lên tài liệu`/`Chạy OCR tài liệu` ghi `ocrProvider`/`provider`. Upload & `POST /documents/{docId}/ocr` dùng cùng pipeline `ocr.run_ocr`.
+- **Ghi chú:** Tesseract phù hợp chứng từ in/scan rõ, tiếng Việt có dấu + tiếng Anh; bảng phức tạp/ảnh nghiêng có thể cần tiền xử lý hoặc OCR chuyên dụng (PaddleOCR/Document AI) sau này. Kết quả luôn cần người kiểm tra (`human-in-the-loop`).
+- **Test:** `tests/test_ocr_tesseract.py` (11 test: regex trường VI/EN, chọn ngôn ngữ, OCR ảnh thật, ảnh trắng → confidence 0, PDF scan thật, PDF text mock pdftotext, provider text, fallback thiếu Tesseract/PDF lỗi, provider mock, upload API với PNG thật) — test real tự skip nếu môi trường thiếu Tesseract/eng; Pillow nằm trong `requirements-dev.txt` để tạo ảnh test.
+
 
 ## Container tracking (Traqo Ocean)
 
@@ -224,7 +247,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 52 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR, Traqo container tracking, quản lý người dùng, migrations
+.venv/bin/python -m pytest -q     # 63 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -248,7 +271,7 @@ cd backend
 
 - **Container tracking (Traqo Ocean)** là dịch vụ bên thứ ba: gói Free 4 slot/30 ngày, 30 req/phút, dữ liệu refresh ~12h/4h; sandbox/mock/offline chỉ để demo/test; key live lưu local trong `backend/.env` (không commit).
 
-- Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log, thông báo (lưu DB, poll), OCR mô phỏng, Debit Note/rate card CRUD, CSV danh bạ, duyệt 2 cấp đã có; **OCR mới mô phỏng** (text trích regex; PDF/ảnh trả trường mẫu, cần người kiểm tra), chưa nối dịch vụ OCR thật; chưa tích hợp thật hãng tàu/hải quan/email/Zalo/push; import CSV tối đa 2 MB; duyệt nhiều cấp dùng chung quyền admin cho mọi cấp (chưa gán người duyệt riêng từng cấp).
+- Upload tài liệu đã có (local storage đã test; S3/MinIO code sẵn nhưng **chưa chạy thực tế**); audit log, thông báo (lưu DB, poll), OCR Tesseract local (fallback mô phỏng), Debit Note/rate card CRUD, CSV danh bạ, duyệt 2 cấp đã có; **OCR đã chạy Tesseract local thật** (miễn phí, offline; ảnh + PDF scan + PDF text; fallback mô phỏng khi thiếu binary/ngôn ngữ); chưa dùng OCR thương mại/LLM cho bảng biểu phức tạp; chưa tích hợp thật hãng tàu/hải quan/email/Zalo/push; import CSV tối đa 2 MB; duyệt nhiều cấp dùng chung quyền admin cho mọi cấp (chưa gán người duyệt riêng từng cấp).
 - OIDC xác minh JWT/JWKS + RBAC đã test bằng RSA key tự sinh; **chưa chạy Keycloak/IdP thật** trong môi trường không Docker (realm + compose profile `oidc` + hướng dẫn đã sẵn).
 - Xoá lô/liên hệ là **xoá mềm** → `GET /trash`, khôi phục bằng `POST .../restore` (admin); chưa có xoá vĩnh viễn/tự dọn thùng rác.
 - Rate limit trong bộ nhớ 1 tiến trình (multi-worker cần Redis/API gateway); backup/restore JSON mức ứng dụng (không thay `pg_dump`/PITR); NĐ 13/2023 mới ở mức tài liệu; chưa test trình duyệt khác Chromium.

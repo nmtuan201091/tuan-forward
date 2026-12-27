@@ -66,3 +66,6 @@ backend/tests/_storage/
 # File .env chứa secret local (API key Traqo...) — chỉ commit .env.example
 .env
 backend/.env
+
+# Dữ liệu ngôn ngữ Tesseract local (tải bằng backend/scripts/setup_tesseract.py)
+backend/tessdata/

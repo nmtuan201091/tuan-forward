@@ -1013,3 +1013,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Trang `/users` (menu chỉ admin): danh sách + thống kê, tạo, sửa, cấp vai trò, khoá/mở khoá, xoá, ma trận phân quyền; staff thấy “Không có quyền truy cập”; AuthContext lưu profile user mới.
 - [x] `tests/test_users_admin.py` (3 test) + cập nhật test_auth_login → pytest **52 passed** SQLite & PostgreSQL; E2E **82/82 PASS**; mock probe OK; `qa-responsive` **66/66**, `qa-contrast` **22/22**; typecheck + build PASS; ảnh `users-light.png`, `trash-light.png`.
 - [ ] Giới hạn: user cục bộ chỉ AUTH_MODE=dev (OIDC quản lý trên IdP); RBAC theo vai trò admin/staff; token dev chưa có session store (đổi mật khẩu không thu hồi token cũ).
+
+
+## 39. OCR thật bằng Tesseract local (27/12/2026)
+
+- [x] `app/ocr.py` provider `tesseract`: ảnh qua Tesseract TSV (`-c tessedit_create_tsv=1`) → text + confidence; PDF text qua `pdftotext -layout`; PDF scan qua `pdftoppm` + Tesseract (max pages/DPI); text file trích regex; fallback mock minh bạch khi thiếu binary/ngôn ngữ/tệp lỗi; trích trường VI/EN + `Văn bản OCR (trích)`.
+- [x] Cài đặt: `backend/tessdata/` (vie+eng+osd, gitignored) + `scripts/setup_tesseract.py`; Dockerfile cài `tesseract-ocr`, `tesseract-ocr-eng`, `tesseract-ocr-vie`, `poppler-utils`; CI cài Tesseract+poppler; env `OCR_*`; Pillow vào requirements-dev.
+- [x] `shipment_documents.ocr_provider` (migration `2d976952cefc`), `DocumentOut.ocrProvider`, audit provider; frontend badge theo provider (`OCR Tesseract (local)`, `OCR PDF text (local)`, `OCR văn bản (text)`, `OCR mô phỏng`); mock `ocrProvider: mock`.
+- [x] `tests/test_ocr_tesseract.py` 11 test → pytest **63 passed** SQLite & PostgreSQL; E2E **84/84 PASS** (fixture PNG `ocr-invoice.png` → provider tesseract, trích `INV-E2E-001`, HS Code, xoá tài liệu); typecheck + build PASS; ảnh `shipment-detail-light.png` cập nhật.
+- [ ] Giới hạn: Tesseract local chưa xử lý tốt bảng biểu/ảnh nghiêng phức tạp (chưa nối OCR thương mại/LLM); fallback mock khi thiếu binary/ngôn ngữ; huấn luyện/tiền xử lý ảnh nâng cao chưa làm.

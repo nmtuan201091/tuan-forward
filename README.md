@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2052%20%C2%B7%20E2E%2082%2F82-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2063%20%C2%B7%20E2E%2084%2F84-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -56,7 +56,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Dashboard KPI, trục giờ cut-off, cảnh báo rủi ro, hàng chờ xử lý.
 - Danh sách lô: bảng ảo hoá 60+ lô, phân trang/lọc/sort **phía server**, tìm kiếm debounce, điều hướng bàn phím ↑/↓/Home/End.
 - Hồ sơ lô 8 tab: Tổng quan, Booking, Báo giá, Hải quan, Hoá đơn, **Công việc & Duyệt**, **Tài liệu**, Lịch sử.
-- Công việc (thêm/tick/xoá), thanh toán, **duyệt nhiều cấp** (tiến độ `x/y`, lịch sử quyết định, nút `Duyệt cấp x/y`), tải lên/tải xuống/xoá tài liệu + **OCR mô phỏng** kèm độ tin cậy và nhãn “cần người kiểm tra”.
+- Công việc (thêm/tick/xoá), thanh toán, **duyệt nhiều cấp** (tiến độ `x/y`, lịch sử quyết định, nút `Duyệt cấp x/y`), tải lên/tải xuống/xoá tài liệu + **OCR thật bằng Tesseract local** (ảnh & PDF scan qua Tesseract, PDF có lớp text qua `pdftotext`, hỗ trợ `vie+eng`; hiển thị provider + độ tin cậy + nhãn “cần người kiểm tra”; thiếu Tesseract/ngôn ngữ hoặc tệp lỗi → tự fallback mô phỏng).
 - **Thùng rác**: xoá mềm lô hàng & liên hệ, khôi phục (admin), giữ nguyên dữ liệu con.
 
 ### Theo dõi container ngoài (Traqo Ocean)
@@ -79,7 +79,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 | Tầng | Công nghệ |
 | --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic, PyJWT, httpx, boto3, psycopg, pgserver (PostgreSQL nhúng khi test) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (6 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
 | Frontend | React 19, Vite 6, TypeScript strict, TanStack Query v5, TanStack Table v8, TanStack Virtual v3, React Hook Form, Zod v4, React Router v7, oidc-client-ts |
 | Dữ liệu & hạ tầng | PostgreSQL 16 (production/test) · SQLite (dev nhanh) · Docker Compose (web nginx + api + db; profile `oidc` Keycloak, `s3` MinIO) |
 | Kiểm thử | pytest, FastAPI TestClient, E2E Chromium qua CDP (không phụ thuộc Playwright), QA responsive/contrast scripts |
@@ -99,6 +99,7 @@ uvicorn app.main:app --reload --port 8000
 
 - **PostgreSQL:** đặt `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/tunforwarder` rồi chạy `.venv/bin/alembic upgrade head` (xem [backend/README.md](backend/README.md)).
 - **Không có PostgreSQL server?** Dùng cluster nhúng cho test/dev: `.venv/bin/python scripts/with_pg.py --fresh -- .venv/bin/python -m pytest -q`.
+- **OCR local (Tesseract, miễn phí):** cài `tesseract-ocr` + `poppler-utils` (Debian/Ubuntu: `sudo apt-get install tesseract-ocr poppler-utils`) rồi chạy `.venv/bin/python scripts/setup_tesseract.py` để tải `vie.traineddata` + copy `eng/osd` vào `backend/tessdata/` (đã gitignore). Docker image đã cài sẵn Tesseract + tiếng Việt + poppler.
 
 ### 2) Frontend (React + Vite)
 
@@ -134,17 +135,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 52 test (SQLite)
+# Backend — 63 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 52 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 63 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 82/82 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 84/84 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -156,7 +157,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (5), seed, tests, scripts (backup, with_pg), storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (6), seed, tests, scripts (backup, with_pg), storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
@@ -177,7 +178,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 ## Giới hạn đã biết
 
-- **OCR mô phỏng** (tệp text trích bằng regex, PDF/ảnh trả trường mẫu) — chưa nối dịch vụ OCR thật.
+- **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
 - **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan/email/Zalo thật; **thông báo** poll 30 giây, chưa realtime/email/push; duyệt nhiều cấp dùng chung quyền admin.
 - **Chưa nghiệm thu thật** `docker compose up`, Keycloak đăng nhập thật, S3/MinIO trên môi trường không có Docker daemon.

@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     traqo_use_sandbox: bool = False
     traqo_timeout_seconds: float = 15.0
     traqo_cache_ttl_seconds: int = 600
+    # OCR tài liệu: tesseract (local thật; fallback mock nếu thiếu binary/ngôn ngữ/tệp lỗi) hoặc mock
+    ocr_provider: str = "tesseract"
+    ocr_tesseract_cmd: str = "tesseract"
+    ocr_langs: str = "vie+eng"
+    ocr_tessdata_dir: str = ""
+    ocr_psm: int = 3
+    ocr_pdf_max_pages: int = 3
+    ocr_pdf_dpi: int = 200
+    ocr_timeout_seconds: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

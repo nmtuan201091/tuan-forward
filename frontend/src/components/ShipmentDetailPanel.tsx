@@ -37,6 +37,14 @@ function todayVi(): string {
   return new Date().toLocaleDateString("vi-VN");
 }
 
+function ocrProviderLabel(provider: string, confidence: number | null): string {
+  const pct = Math.round((confidence ?? 0) * 100);
+  if (provider === "tesseract") return `OCR Tesseract (local) · ${pct}%`;
+  if (provider === "pdf-text") return `OCR PDF text (local) · ${pct}%`;
+  if (provider === "text") return `OCR văn bản (text) · ${pct}%`;
+  return `OCR mô phỏng · ${pct}%`;
+}
+
 function approvalStatus(s: ApprovalStatus): { cls: string; label: string } {
   switch (s) {
     case "approved":
@@ -675,7 +683,7 @@ export function ShipmentDetailPanel({
                       {doc.ocrStatus === "done" && doc.ocrFields.length > 0 && (
                         <div className="ocr-box">
                           <div className="ocr-head">
-                            <span className="badge badge-info">OCR mô phỏng · {Math.round((doc.ocrConfidence ?? 0) * 100)}%</span>
+                            <span className="badge badge-info">{ocrProviderLabel(doc.ocrProvider ?? "mock", doc.ocrConfidence)}</span>
                             <span className="cell-sub">Cần người kiểm tra trước khi dùng</span>
                           </div>
                           <ul className="ocr-fields">
