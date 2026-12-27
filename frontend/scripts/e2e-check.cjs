@@ -249,6 +249,41 @@ const check = (name, ok, detail = "") => {
   await waitFor(`(document.querySelector('#shipDetailCard')?.innerText || '').includes('306123456789')`, "customs tab");
   check("detail: customs tab shows declaration no", true);
 
+  // Mã HS: mô tả hàng hoá + chính sách + danh mục chứng từ, VI/EN toggle, tra cứu mã khác, mã chưa có dữ liệu, validate
+  await waitFor(`!!document.querySelector('.hs-card .hs-result') && (document.querySelector('.hs-card')?.innerText || '').includes('Dây điện có đầu nối') && (document.querySelector('.hs-card')?.innerText || '').includes('Chính sách mặt hàng') && document.querySelectorAll('.hs-card .hs-doc-item').length >= 5`, "HS card auto lookup", 15000);
+  const hsAuto = await evaluate(cdp, `(() => { const c = document.querySelector('.hs-card'); return c ? { text: c.innerText, docs: c.querySelectorAll('.hs-doc-item').length, requiredDocs: Array.from(c.querySelectorAll('.hs-doc-item')).filter(x => x.innerText.includes('Bắt buộc')).length } : null; })()`);
+  check("hs: customs tab auto-loads HS 8544.42.00 description, policy & document checklist", !!hsAuto && hsAuto.text.includes("HS 8544.42.00") && hsAuto.text.includes("Dây điện có đầu nối") && hsAuto.docs >= 5 && hsAuto.requiredDocs >= 4, JSON.stringify({ docs: hsAuto && hsAuto.docs, required: hsAuto && hsAuto.requiredDocs }));
+
+  // Toggle VI → EN lưu localStorage
+  await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'EN').click(); return true; })()`);
+  await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Electric conductors') && (document.querySelector('.hs-card')?.innerText || '').includes('Goods policy') && (document.querySelector('.hs-card')?.innerText || '').includes('Required documents')`, "HS EN content");
+  const hsEn = await evaluate(cdp, `({ lang: localStorage.getItem('logiai-frontend-lang'), htmlLang: document.documentElement.lang, hasEnDesc: (document.querySelector('.hs-card')?.innerText || '').includes('Electric conductors') })`);
+  check("hs: VI/EN toggle shows English description & policy (persisted + html lang)", hsEn.lang === "en" && hsEn.htmlLang === "en" && hsEn.hasEnDesc, JSON.stringify(hsEn));
+  await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'VI').click(); return true; })()`);
+  await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Dây điện có đầu nối')`, "HS back to VI");
+
+  // Tra cứu mã khác: 6201.92.00
+  await setVal('#hs-lookup-input', "6201.92.00");
+  await clickText(".hs-card button", "Tra cứu HS");
+  await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Áo khoác nam giới') && (document.querySelector('.hs-card')?.innerText || '').includes('HS 6201.92.00')`, "HS 6201.92.00 lookup");
+  const hs6201 = await evaluate(cdp, `(() => { const c = document.querySelector('.hs-card'); return c ? { text: c.innerText, docs: c.querySelectorAll('.hs-doc-item').length } : null; })()`);
+  check("hs: lookup 6201.92.00 returns description, policy & matching documents", !!hs6201 && hs6201.text.includes("Áo khoác nam giới, bằng bông") && hs6201.text.includes("Giấy chứng nhận xuất xứ") && hs6201.docs >= 5, JSON.stringify({ docs: hs6201 && hs6201.docs }));
+
+  // Mã chưa có dữ liệu → generic docs + thông báo
+  await setVal('#hs-lookup-input', "9999.99.99");
+  await clickText(".hs-card button", "Tra cứu HS");
+  await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Chưa có dữ liệu chi tiết') && (document.querySelector('.hs-card')?.innerText || '').includes('HS 9999.99.99')`, "HS unknown code");
+  const hsUnknown = await evaluate(cdp, `(() => { const c = document.querySelector('.hs-card'); return { docs: c.querySelectorAll('.hs-doc-item').length, hasGeneric: c.innerText.includes('Tờ khai hải quan') }; })()`);
+  check("hs: unknown HS code shows fallback message + generic document checklist", hsUnknown.docs >= 5 && hsUnknown.hasGeneric, JSON.stringify(hsUnknown));
+
+  // Mã sai định dạng → lỗi validate phía client
+  await setVal('#hs-lookup-input', "ABC");
+  await clickText(".hs-card button", "Tra cứu HS");
+  await waitFor(`(document.querySelector('.hs-card .form-error')?.textContent || '').includes('Mã HS phải gồm 6–8 chữ số')`, "HS invalid format error");
+  check("hs: invalid HS code shows validation error", true);
+  // để lại input theo mã HS của lô (không bắt buộc)
+  await setVal('#hs-lookup-input', "8544.42.00");
+
   await clickText("#shipDetailCard .tab-btn", "Công việc & Duyệt");
   await waitFor(`document.querySelectorAll('#shipDetailCard .task-row').length === 3 && document.querySelectorAll('#shipDetailCard .approval-row').length === 2`, "tasks & approvals tab");
   const pendingApproval = await evaluate(cdp, `({ approveBtns: Array.from(document.querySelectorAll('#shipDetailCard .approval-row .btn-primary')).length })`);

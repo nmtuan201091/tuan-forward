@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **63 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng & 11 test OCR Tesseract); SQLite vẫn **63 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (84/84)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **67 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract & 4 test mã HS); SQLite vẫn **67 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (89/89)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -243,11 +243,22 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - Khi `AUTH_MODE=oidc`: `/auth/login` trả 400; tài khoản/roles quản lý trên Keycloak/IdP, trang `/users` chỉ quản lý tài khoản cục bộ (dev).
 
 
+## Tra cứu mã HS (mô tả hàng hoá, chính sách, danh mục chứng từ)
+
+- Module `app/hs_catalog.py` (dữ liệu song ngữ VI/EN) + endpoints `GET /hs-codes`, `GET /hs-codes/{hs_code}` (cần đăng nhập, mọi role).
+- Chuẩn hoá mã: nhận `6201.92.00`, `62019200`, `6201 92 00`, `6201.92`… (6 hoặc 8 chữ số; 6 số khớp duy nhất với 1 mã 8 số); sai định dạng → 422 `"Mã HS phải gồm 6–8 chữ số…"`.
+- Mỗi mã trả: `code, found, descriptionVi/En, policyVi/En, notesVi/En, documents[{code,nameVi,nameEn,required,noteVi,noteEn}], source, sourceUrl`.
+- **Danh mục mẫu 12 mã:** 5 mã đang dùng trong seed (`8544.42.00` dây điện có đầu nối, `6201.92.00` áo khoác bông nam, `9403.60.00` nội thất gỗ, `5208.12.00` vải bông nhuộm, `8708.99.00` bộ phận ô tô) + 7 mã minh hoạ chính sách đặc thù (`4407.10.00` gỗ xẻ — hồ sơ nguồn gốc gỗ, `9503.00.00` đồ chơi trẻ em — hợp quy QCVN, `2402.20.00` thuốc lá — giấy phép nhập khẩu, `3004.90.00` thuốc — đăng ký lưu hành, `8471.30.00` laptop, `6109.10.00` áo phông bông, `8703.23.00` xe ô tô — kiểm tra chất lượng + nhãn năng lượng).
+- Mã chưa có trong danh mục → `200` với `found: false`, chính sách hướng dẫn tra cứu ECUS và **danh mục chứng từ cơ bản** (hoá đơn, packing list, vận đơn, tờ khai hải quan, C/O khi ưu đãi).
+- **Nguồn tham khảo:** Biểu thuế XNK 2026 trên https://help.ecus.net.vn/BieuThueXNK/index.htm (trang tĩnh, không có API công khai — chưa đồng bộ tự động; danh mục là dữ liệu mẫu, **cần đối chiếu quy định hiện hành trước khi khai hải quan**).
+- **Test:** `tests/test_hs_codes.py` (4 test: auth + list 12 mã song ngữ, lookup 5 mã seed + định dạng 6/8 số + policy đặc thù, mã lạ/sai định dạng, tài liệu song ngữ cho mọi mã).
+
+
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 63 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, migrations
+.venv/bin/python -m pytest -q     # 67 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -266,6 +277,8 @@ cd backend
 
 
 ## Giới hạn hiện tại / việc tiếp theo
+
+- **Tra cứu mã HS:** danh mục mẫu 12 mã (curated), không phải toàn bộ Biểu thuế XNK; ECUS help page tĩnh không có API nên chưa tự đồng bộ; cần đối chiếu quy định hiện hành; chưa có i18n toàn app (chỉ nội dung HS song ngữ VI/EN ở frontend).
 
 - **Người dùng & phân quyền:** tài khoản bảng `users` chỉ dùng cho `AUTH_MODE=dev`; phân quyền theo vai trò admin/staff (chưa có quyền chi tiết từng user); token `dev-{id}` không có danh sách thu hồi nên đổi mật khẩu không vô hiệu token cũ (khoá/xoá thì có).
 

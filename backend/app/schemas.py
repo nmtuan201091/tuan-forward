@@ -819,3 +819,29 @@ class UserUpdate(CamelModel):
         if len(v) < 6:
             raise ValueError("Mật khẩu phải có ít nhất 6 ký tự")
         return v
+
+
+# ---------------- Tra cứu mã HS (mô tả hàng hoá, chính sách, chứng từ) ----------------
+
+
+class HsDocumentOut(CamelModel):
+    code: str
+    name_vi: str
+    name_en: str
+    required: bool = True
+    note_vi: str = ""
+    note_en: str = ""
+
+
+class HsCodeOut(CamelModel):
+    code: str
+    found: bool = True
+    description_vi: str = ""
+    description_en: str = ""
+    policy_vi: str = ""
+    policy_en: str = ""
+    notes_vi: str = ""
+    notes_en: str = ""
+    documents: list[HsDocumentOut] = []
+    source: str = ""
+    source_url: str = ""

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, models, ocr, schemas, storage, tracking
+from . import auth, hs_catalog, models, ocr, schemas, storage, tracking
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
@@ -1383,3 +1383,18 @@ def delete_user(user_id: str, db: Session = Depends(get_db), admin=Depends(auth.
     db.delete(user)
     db.commit()
     return Response(status_code=204)
+
+
+# ---------------- Tra cứu mã HS (mô tả, chính sách, danh mục chứng từ) ----------------
+
+
+@app.get("/hs-codes", response_model=list[schemas.HsCodeOut])
+def list_hs_codes(_user=Depends(auth.get_current_user)):
+    return hs_catalog.list_entries()
+
+
+@app.get("/hs-codes/{hs_code}", response_model=schemas.HsCodeOut)
+def lookup_hs_code(hs_code: str, _user=Depends(auth.get_current_user)):
+    if not hs_catalog.is_valid_hs_code(hs_code):
+        raise HTTPException(422, "Mã HS phải gồm 6–8 chữ số (vd 6201.92.00 hoặc 62019200).")
+    return hs_catalog.lookup(hs_code)

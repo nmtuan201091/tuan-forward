@@ -9,6 +9,7 @@ import type {
   ContainerTracking,
   Contact,
   ContactImportResult,
+  HsCodeInfo,
   ContactInput,
   CutOffDeadline,
   DebitNote,
@@ -57,6 +58,8 @@ export const queryKeys = {
   rateCards: ["rate-cards"] as const,
   notifications: (role?: string) => ["notifications", role ?? ""] as const,
   users: ["users"] as const,
+  hsCodes: ["hs-codes"] as const,
+  hsCode: (code: string) => ["hs-codes", code] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -613,5 +616,26 @@ export function useDeleteUser() {
   return useMutation({
     mutationFn: (id: string) => apiDelete(`/users/${id}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
+
+/* ---------------- Tra cứu mã HS ---------------- */
+
+export function useHsCatalog() {
+  return useQuery({
+    queryKey: queryKeys.hsCodes,
+    queryFn: ({ signal }) => apiGet<HsCodeInfo[]>("/hs-codes", signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useHsLookup(code: string) {
+  return useQuery({
+    queryKey: queryKeys.hsCode(code),
+    queryFn: ({ signal }) => apiGet<HsCodeInfo>(`/hs-codes/${encodeURIComponent(code)}`, signal),
+    enabled: code.trim().length > 0,
+    retry: false,
+    staleTime: 5 * 60_000,
   });
 }

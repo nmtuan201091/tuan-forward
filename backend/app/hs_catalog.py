@@ -1,0 +1,262 @@
+"""Danh mục mã HS mẫu (mô tả hàng hoá, chính sách mặt hàng, danh mục chứng từ) — song ngữ VI/EN.
+
+Nguồn tham khảo: Biểu thuế XNK 2026 trên https://help.ecus.net.vn/BieuThueXNK/index.htm
+(trang công cụ tra cứu tĩnh, không có API công khai — dữ liệu dưới đây là danh mục mẫu/curated
+cho các mã HS dùng trong app + một số mã minh hoạ chính sách đặc thù). Luôn cần đối chiếu lại
+Biểu thuế XNK / văn bản pháp luật hiện hành trước khi khai hải quan.
+"""
+import re
+
+SOURCE_URL = "https://help.ecus.net.vn/BieuThueXNK/index.htm"
+SOURCE_VI = "Tham khảo Biểu thuế XNK 2026 (ECUS — help.ecus.net.vn); chính sách & chứng từ theo quy định hiện hành, cần đối chiếu trước khi khai hải quan."
+SOURCE_EN = "Reference: 2026 Import-Export Tariff (ECUS — help.ecus.net.vn); policies and documents follow current regulations — verify before customs declaration."
+
+
+def _doc(code, name_vi, name_en, required=True, note_vi="", note_en=""):
+    return {
+        "code": code,
+        "name_vi": name_vi,
+        "name_en": name_en,
+        "required": required,
+        "note_vi": note_vi,
+        "note_en": note_en,
+    }
+
+
+_STANDARD_DOCS = [
+    _doc("commercial_invoice", "Hoá đơn thương mại", "Commercial Invoice"),
+    _doc("packing_list", "Danh sách đóng gói (Packing List)", "Packing List"),
+    _doc("transport_doc", "Vận đơn (B/L hoặc AWB)", "Bill of Lading / Air Waybill"),
+    _doc("customs_declaration", "Tờ khai hải quan xuất/nhập khẩu", "Customs declaration"),
+    _doc(
+        "certificate_of_origin",
+        "Giấy chứng nhận xuất xứ (C/O)",
+        "Certificate of Origin (C/O)",
+        required=False,
+        note_vi="Bắt buộc nếu hưởng thuế suất ưu đãi theo FTA",
+        note_en="Required only for preferential duty under an FTA",
+    ),
+]
+
+
+def _docs(*extra: dict) -> list[dict]:
+    return [dict(d) for d in _STANDARD_DOCS] + list(extra)
+
+
+_CATALOG: list[dict] = [
+    {
+        "code": "8544.42.00",
+        "description_vi": "Dây điện có đầu nối, dùng cho điện áp ≤ 1.000 V (cáp kết nối / linh kiện điện tử)",
+        "description_en": "Electric conductors, fitted with connectors, for a voltage not exceeding 1,000 V",
+        "policy_vi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu. Linh kiện điện tử có thể cần kiểm tra chất lượng nếu hợp đồng/khách hàng yêu cầu; C/O cần cho ưu đãi thuế.",
+        "policy_en": "Regular goods — no export/import licence required. Electronic components may need quality testing if required by contract/buyer; C/O is required for preferential duty.",
+        "notes_vi": "Kiểm tra nhãn, thông số kỹ thuật và tiêu chuẩn an toàn điện theo yêu cầu hợp đồng.",
+        "notes_en": "Check labels, technical specs and electrical-safety standards per contract requirements.",
+        "documents": _docs(
+            _doc("quality_cert", "Chứng nhận chất lượng / chỉ tiêu kỹ thuật", "Quality certificate / technical datasheet", required=False, note_vi="Khi hợp đồng hoặc bên mua yêu cầu", note_en="When required by contract or buyer"),
+        ),
+    },
+    {
+        "code": "6201.92.00",
+        "description_vi": "Áo khoác nam giới, bằng bông (áo jacket / áo dạ cotton)",
+        "description_en": "Men's or boys' overcoats, car coats, capes, cloaks, anoraks and similar articles of cotton",
+        "policy_vi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu. Hưởng thuế suất ưu đãi cần C/O hợp lệ theo quy tắc xuất xứ FTA.",
+        "policy_en": "Regular goods — no export/import licence required. Preferential duty requires a valid C/O under FTA rules of origin.",
+        "notes_vi": "Kiểm tra nhãn hàng hoá (thành phần, xuất xứ), quy tắc xuất xứ ưu đãi; có thể cần kết quả thử nghiệm nếu khách yêu cầu.",
+        "notes_en": "Check product labels (composition, origin) and preferential rules of origin; test reports may be requested by the buyer.",
+        "documents": _docs(
+            _doc("test_report", "Kết quả thử nghiệm chất lượng hàng dệt may", "Textile quality test report", required=False, note_vi="Nếu khách hàng yêu cầu (formaldehyde, AZO…)", note_en="If requested by buyer (formaldehyde, AZO tests, etc.)"),
+        ),
+    },
+    {
+        "code": "9403.60.00",
+        "description_vi": "Đồ nội thất bằng gỗ khác (bàn, tủ, kệ, giường…)",
+        "description_en": "Other wooden furniture (tables, cabinets, shelves, beds, etc.)",
+        "policy_vi": "Hàng thông thường nhưng sản phẩm gỗ phải có hồ sơ chứng minh nguồn gốc gỗ hợp pháp theo quy định hiện hành về quản lý nguồn gỗ; C/O cần cho ưu đãi thuế.",
+        "policy_en": "Regular goods, but wooden products must have documentation proving legal wood origin under current timber-origin regulations; C/O is required for preferential duty.",
+        "notes_vi": "Chuẩn bị hồ sơ nguồn gốc gỗ (bản kê, hoá đơn/chứng từ nguồn gỗ) trước khi làm thủ tục hải quan.",
+        "notes_en": "Prepare wood-origin documentation (wood statement, invoices/source documents) before customs clearance.",
+        "documents": _docs(
+            _doc("wood_origin", "Hồ sơ chứng minh nguồn gốc gỗ hợp pháp", "Legal wood-origin documentation", required=True, note_vi="Bản kê/hoá đơn/chứng từ chứng minh nguồn gỗ theo quy định", note_en="Wood statement/invoices proving timber source as required"),
+        ),
+    },
+    {
+        "code": "5208.12.00",
+        "description_vi": "Vải dệt thoi từ bông, đã nhuộm, khổ ≤ 165 cm, trọng lượng ≤ 200 g/m²",
+        "description_en": "Woven fabrics of cotton, dyed, width ≤ 165 cm, weight ≤ 200 g/m²",
+        "policy_vi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu; C/O cần cho ưu đãi thuế.",
+        "policy_en": "Regular goods — no export/import licence required; C/O is required for preferential duty.",
+        "notes_vi": "Kiểm tra mô tả kỹ thuật (khổ vải, trọng lượng, nhuộm) khớp hợp đồng; kết quả thử nghiệm chất lượng nếu khách yêu cầu.",
+        "notes_en": "Ensure technical specs (width, weight, dyed) match the contract; quality test report if requested by buyer.",
+        "documents": _docs(
+            _doc("test_report", "Kết quả thử nghiệm chất lượng hàng dệt may", "Textile quality test report", required=False, note_vi="Nếu khách hàng yêu cầu", note_en="If requested by buyer"),
+        ),
+    },
+    {
+        "code": "8708.99.00",
+        "description_vi": "Bộ phận khác của xe ô tô (chi tiết, linh kiện khác)",
+        "description_en": "Other parts and accessories of motor vehicles",
+        "policy_vi": "Hàng thông thường; linh kiện ô tô có thể thuộc diện kiểm tra chất lượng / chứng nhận hợp quy theo quy định chuyên ngành.",
+        "policy_en": "Regular goods; automotive parts may be subject to quality inspection/conformity certification under specialised regulations.",
+        "notes_vi": "Đối chiếu danh mục kiểm tra chất lượng linh kiện ô tô theo quy định hiện hành; C/O cho ưu đãi thuế.",
+        "notes_en": "Check the current list of automotive parts subject to quality inspection; C/O for preferential duty.",
+        "documents": _docs(
+            _doc("quality_cert", "Giấy chứng nhận chất lượng / kiểm tra linh kiện ô tô", "Automotive parts quality/conformity certificate", required=False, note_vi="Khi thuộc diện hoặc hợp đồng yêu cầu", note_en="When subject to inspection or required by contract"),
+        ),
+    },
+    {
+        "code": "4407.10.00",
+        "description_vi": "Gỗ xẻ từ cây lá kim (đã cưa/chẻ theo chiều dọc, dày > 6 mm)",
+        "description_en": "Coniferous wood sawn or chipped lengthwise, thickness > 6 mm",
+        "policy_vi": "Quản lý nguồn gỗ hợp pháp; gỗ tròn xuất khẩu bị hạn chế/chịu quản lý theo quy định — cần hồ sơ nguồn gốc gỗ và văn bản theo quy định xuất khẩu gỗ.",
+        "policy_en": "Legal timber-origin management; export of logs is restricted/regulated — wood-origin documentation and required timber-export documents are needed.",
+        "notes_vi": "Kiểm tra kỹ chủng loại gỗ, nguồn gốc và quy định xuất khẩu hiện hành trước khi ký hợp đồng.",
+        "notes_en": "Verify wood species, origin and current export rules before signing the contract.",
+        "documents": _docs(
+            _doc("wood_origin", "Hồ sơ chứng minh nguồn gốc gỗ hợp pháp", "Legal wood-origin documentation", required=True),
+            _doc("export_permit", "Văn bản/giấy phép theo quy định xuất khẩu gỗ (nếu thuộc diện)", "Timber export permit/document (if applicable)", required=False, note_vi="Khi thuộc diện quản lý theo quy định", note_en="When subject to export regulation"),
+        ),
+    },
+    {
+        "code": "9503.00.00",
+        "description_vi": "Đồ chơi trẻ em các loại (búp bê, mô hình, trò chơi, xe đạp trẻ em…)",
+        "description_en": "Tricycles, scooters, dolls, puzzles and other toys for children",
+        "policy_vi": "Đồ chơi trẻ em thuộc danh mục kiểm tra chất lượng khi nhập khẩu (QCVN hiện hành) — cần chứng nhận hợp quy/đăng ký kiểm tra chất lượng.",
+        "policy_en": "Children's toys are subject to import quality inspection (current QCVN) — conformity certification/quality inspection registration required.",
+        "notes_vi": "Kiểm tra hợp quy theo QCVN hiện hành; nhãn hàng hoá đầy đủ; C/O cho ưu đãi thuế.",
+        "notes_en": "Check conformity with current QCVN; full product labelling; C/O for preferential duty.",
+        "documents": _docs(
+            _doc("conformity", "Giấy chứng nhận hợp quy / đăng ký kiểm tra chất lượng đồ chơi trẻ em", "Conformity certificate / quality inspection registration (toys)", required=True, note_vi="Theo QCVN hiện hành khi nhập khẩu", note_en="Per current QCVN for imports"),
+        ),
+    },
+    {
+        "code": "2402.20.00",
+        "description_vi": "Thuốc lá điếu có chứa thuốc lá",
+        "description_en": "Cigarettes containing tobacco",
+        "policy_vi": "Mặt hàng hạn chế kinh doanh/nhập khẩu — cần giấy phép nhập khẩu thuốc lá do cơ quan có thẩm quyền cấp.",
+        "policy_en": "Restricted/conditional business and import item — an import licence for cigarettes from the competent authority is required.",
+        "notes_vi": "Kiểm tra kỹ điều kiện kinh doanh, giấy phép nhập khẩu và quy định tiêu thụ đặc biệt trước khi giao dịch.",
+        "notes_en": "Verify business eligibility, import licence and excise rules before trading.",
+        "documents": _docs(
+            _doc("import_license", "Giấy phép nhập khẩu thuốc lá", "Cigarette import licence", required=True, note_vi="Do cơ quan có thẩm quyền cấp", note_en="Issued by competent authority"),
+        ),
+    },
+    {
+        "code": "3004.90.00",
+        "description_vi": "Thuốc thành phẩm khác, đóng gói để bán lẻ",
+        "description_en": "Other medicaments consisting of mixed products, in retail packaging",
+        "policy_vi": "Quản lý chuyên ngành Y tế — cần giấy chứng nhận đăng ký lưu hành thuốc/hồ sơ đăng ký theo quy định.",
+        "policy_en": "Under Ministry of Health specialised management — a drug marketing authorisation/registration dossier is required.",
+        "notes_vi": "Kiểm tra số đăng ký lưu hành, hạn dùng, điều kiện bảo quản; C/O cho ưu đãi thuế.",
+        "notes_en": "Check marketing authorisation number, expiry and storage conditions; C/O for preferential duty.",
+        "documents": _docs(
+            _doc("marketing_authorization", "Giấy chứng nhận đăng ký lưu hành thuốc / hồ sơ đăng ký", "Drug marketing authorisation / registration dossier", required=True),
+        ),
+    },
+    {
+        "code": "8471.30.00",
+        "description_vi": "Máy tính xách tay (laptop) và máy tính di động trọng lượng ≤ 10 kg",
+        "description_en": "Portable automatic data processing machines (laptops), weight ≤ 10 kg",
+        "policy_vi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu; kiểm tra chất lượng/tiêu chuẩn kỹ thuật nếu hợp đồng yêu cầu; C/O cho ưu đãi thuế.",
+        "policy_en": "Regular goods — no export/import licence required; quality/technical standard checks if required by contract; C/O for preferential duty.",
+        "notes_vi": "Kiểm tra cấu hình, xuất xứ và nhãn năng lượng/điện từ nếu có yêu cầu.",
+        "notes_en": "Check configuration, origin and energy/EMC labels if required.",
+        "documents": _docs(
+            _doc("quality_cert", "Chứng nhận chất lượng / kiểm tra thiết bị điện tử", "Electronics quality/compliance certificate", required=False, note_vi="Nếu hợp đồng yêu cầu", note_en="If required by contract"),
+        ),
+    },
+    {
+        "code": "6109.10.00",
+        "description_vi": "Áo phông (T-shirt), áo may-ô và áo ba lỗ bằng bông",
+        "description_en": "T-shirts, singlets and other vests of cotton",
+        "policy_vi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu; C/O cho ưu đãi thuế.",
+        "policy_en": "Regular goods — no export/import licence required; C/O for preferential duty.",
+        "notes_vi": "Kiểm tra nhãn thành phần/xuất xứ và quy tắc xuất xứ ưu đãi.",
+        "notes_en": "Check composition/origin labels and preferential rules of origin.",
+        "documents": _docs(),
+    },
+    {
+        "code": "8703.23.00",
+        "description_vi": "Xe ô tô chở người, dung tích xi-lanh 1.500–3.000 cm³",
+        "description_en": "Motor cars with petrol engine capacity 1,500–3,000 cc",
+        "policy_vi": "Quản lý chuyên ngành Giao thông vận tải — cần giấy chứng nhận kiểm tra chất lượng xe cơ giới nhập khẩu, nhãn năng lượng; chịu thuế tiêu thụ đặc biệt (nếu NK).",
+        "policy_en": "Under Ministry of Transport specialised management — imported vehicle quality inspection certificate and energy label required; subject to excise tax (imports).",
+        "notes_vi": "Kiểm tra tiêu chuẩn khí thải, nhãn năng lượng và giấy chứng nhận kiểm tra chất lượng trước khi thông quan.",
+        "notes_en": "Verify emission standards, energy label and quality inspection certificate before clearance.",
+        "documents": _docs(
+            _doc("vehicle_quality", "Giấy chứng nhận kiểm tra chất lượng xe cơ giới nhập khẩu", "Imported motor vehicle quality inspection certificate", required=True),
+            _doc("energy_label", "Nhãn năng lượng xe", "Vehicle energy label", required=False, note_vi="Theo quy định dán nhãn năng lượng", note_en="Per energy labelling rules"),
+        ),
+    },
+]
+
+
+def normalize_hs_code(raw: str) -> str:
+    digits = re.sub(r"[^0-9]", "", raw or "")
+    if len(digits) == 8:
+        return f"{digits[:4]}.{digits[4:6]}.{digits[6:]}"
+    if len(digits) == 6:
+        return f"{digits[:4]}.{digits[4:]}"
+    return digits
+
+
+def is_valid_hs_code(raw: str) -> bool:
+    digits = re.sub(r"[^0-9]", "", raw or "")
+    if len(digits) not in (6, 8):
+        return False
+    # không cho ký tự lạ ngoài chữ số, dấu chấm, khoảng trắng, gạch nối
+    return bool(re.fullmatch(r"[0-9.\s-]+", (raw or "").strip()))
+
+
+def _by_code() -> dict[str, dict]:
+    return {e["code"]: e for e in _CATALOG}
+
+
+def _with_meta(entry: dict) -> dict:
+    out = dict(entry)
+    out.setdefault("found", True)
+    out.setdefault("source", SOURCE_VI)
+    out.setdefault("source_url", SOURCE_URL)
+    return out
+
+
+def list_entries() -> list[dict]:
+    return [_with_meta(e) for e in sorted(_CATALOG, key=lambda x: x["code"])]
+
+
+def _generic(code: str) -> dict:
+    return {
+        "code": code,
+        "found": False,
+        "description_vi": "",
+        "description_en": "",
+        "policy_vi": (
+            "Chưa có dữ liệu chi tiết cho mã HS này trong danh mục mẫu của TunForwarder. "
+            "Cần tra cứu Biểu thuế XNK (ECUS) hoặc văn bản pháp luật hiện hành để xác định mô tả hàng hoá, "
+            "chính sách mặt hàng và giấy phép/chứng từ chuyên ngành."
+        ),
+        "policy_en": (
+            "No detailed data for this HS code in TunForwarder's sample catalogue. "
+            "Look up the Import-Export Tariff (ECUS) or current regulations to determine goods description, "
+            "policy measures and specialised licences/documents."
+        ),
+        "notes_vi": "Danh mục chứng từ dưới đây chỉ là bộ cơ bản — bổ sung chứng từ chuyên ngành theo chính sách thực tế của mã HS.",
+        "notes_en": "The document list below is the basic set — add specialised documents required by the actual policy for this HS code.",
+        "documents": _docs(),
+        "source": SOURCE_VI,
+        "source_url": SOURCE_URL,
+    }
+
+
+def lookup(raw_code: str) -> dict:
+    norm = normalize_hs_code(raw_code)
+    catalog = _by_code()
+    if norm in catalog:
+        return _with_meta(catalog[norm])
+    digits = re.sub(r"[^0-9]", "", raw_code or "")
+    # Cho phép tra 6 số nếu khớp duy nhất một mã 8 số trong danh mục
+    if len(digits) == 6:
+        matches = [e for code, e in catalog.items() if code.replace(".", "").startswith(digits)]
+        if len(matches) == 1:
+            return _with_meta(matches[0])
+    return _generic(norm)

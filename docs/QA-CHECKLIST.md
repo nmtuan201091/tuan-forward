@@ -1022,3 +1022,12 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] `shipment_documents.ocr_provider` (migration `2d976952cefc`), `DocumentOut.ocrProvider`, audit provider; frontend badge theo provider (`OCR Tesseract (local)`, `OCR PDF text (local)`, `OCR văn bản (text)`, `OCR mô phỏng`); mock `ocrProvider: mock`.
 - [x] `tests/test_ocr_tesseract.py` 11 test → pytest **63 passed** SQLite & PostgreSQL; E2E **84/84 PASS** (fixture PNG `ocr-invoice.png` → provider tesseract, trích `INV-E2E-001`, HS Code, xoá tài liệu); typecheck + build PASS; ảnh `shipment-detail-light.png` cập nhật.
 - [ ] Giới hạn: Tesseract local chưa xử lý tốt bảng biểu/ảnh nghiêng phức tạp (chưa nối OCR thương mại/LLM); fallback mock khi thiếu binary/ngôn ngữ; huấn luyện/tiền xử lý ảnh nâng cao chưa làm.
+
+
+## 40. Tra cứu mã HS + song ngữ nội dung HS VI/EN (27/12/2026)
+
+- [x] `app/hs_catalog.py` 12 mã mẫu song ngữ VI/EN (mô tả, chính sách, ghi chú, chứng từ bắt buộc/khi cần, nguồn ECUS); mã lạ → `found: false` + danh mục cơ bản; validate 6–8 số.
+- [x] API `GET /hs-codes`, `GET /hs-codes/{hs_code}` (cần đăng nhập; 422 sai định dạng; hỗ trợ 6201.92.00/62019200/620192…).
+- [x] Frontend `HsCodeCard` trong tab Hải quan: auto-load mã HS của lô, tra mã khác (datalist), hiển thị mô tả/chính sách/chứng từ, link ECUS; toggle VI/EN lưu `logiai-frontend-lang` + `<html lang>`; mock API + `hsCatalog.ts`.
+- [x] `tests/test_hs_codes.py` 4 test → pytest **67 passed** SQLite & PostgreSQL; E2E **89/89 PASS** (5 check HS); mock probe OK; typecheck + build PASS.
+- [ ] Giới hạn: danh mục mẫu 12 mã (không phải full biểu thuế; ECUS không API → chưa đồng bộ tự động); **chưa có i18n toàn bộ giao diện** (chỉ nội dung HS/chứng từ song ngữ).

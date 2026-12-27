@@ -529,6 +529,29 @@ export type UserUpdateInput = Partial<{
   active: boolean;
 }>;
 
+export interface HsDocument {
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  required: boolean;
+  noteVi: string;
+  noteEn: string;
+}
+
+export interface HsCodeInfo {
+  code: string;
+  found: boolean;
+  descriptionVi: string;
+  descriptionEn: string;
+  policyVi: string;
+  policyEn: string;
+  notesVi: string;
+  notesEn: string;
+  documents: HsDocument[];
+  source: string;
+  sourceUrl: string;
+}
+
 export interface Me {
   name: string;
   email: string;

@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2063%20%C2%B7%20E2E%2084%2F84-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2067%20%C2%B7%20E2E%2089%2F89-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -63,6 +63,11 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Ô **“Theo dõi container”** trên Dashboard: nhập số container ISO 6346 (vd `MRSU6859427`) + hãng tàu SCAC (tuỳ chọn, vd `MAEU`) → gọi backend `GET /tracking/containers/{number}?sealine=...` → hiển thị trạng thái, tuyến, ETA/ATA, tổng/còn lại ngày, container, địa điểm, voyage plan.
 - Backend gọi **Traqo Ocean API** (`traqocontainer.com`): có `TRAQO_API_KEY` → **live** (gói Free của Traqo: 4 shipment slot/30 ngày, 30 req/phút); không có key → **sandbox không cần key** (60 req/phút/IP, dữ liệu mẫu cùng schema); sandbox lỗi mạng → fallback dữ liệu mô phỏng cục bộ (`mode: offline`, minh bạch). Cache kết quả 10 phút trong bộ nhớ để tiết kiệm quota.
 - Key thật chỉ nằm trong `backend/.env` (đã gitignore) — mẫu cấu hình trong `backend/.env.example`.
+
+### Tra cứu mã HS — mô tả hàng hoá, chính sách & chứng từ
+- Trong tab **Hải quan** của hồ sơ lô: tự động tra mã HS của lô (hoặc nhập mã 6–8 chữ số để tra mã khác) → hiển thị **mô tả hàng hoá**, **chính sách mặt hàng** và **danh mục chứng từ phù hợp** (phân biệt *Bắt buộc* / *Khi cần* — vd C/O khi hưởng ưu đãi FTA, hồ sơ nguồn gốc gỗ, giấy phép nhập khẩu thuốc lá, chứng nhận hợp quy đồ chơi trẻ em…).
+- Nguồn tham khảo **Biểu thuế XNK 2026 (ECUS — help.ecus.net.vn)** kèm link tra cứu; danh mục mẫu 12 mã HS (5 mã của dữ liệu seed + 7 mã minh hoạ chính sách). Mã chưa có trong danh mục → hiển thị thông báo + danh mục chứng từ cơ bản (hoá đơn, packing list, vận đơn, tờ khai, C/O) và link ECUS. Luôn cần đối chiếu quy định hiện hành trước khi khai hải quan.
+- **Song ngữ VI/EN cho nội dung HS & chứng từ:** nút `VI | EN` trong mục HS (lưu `logiai-frontend-lang`, đổi `<html lang>`). Lưu ý: toàn bộ giao diện hiện vẫn là tiếng Việt — chưa có i18n toàn app (nút đổi ngôn ngữ toàn giao diện chưa làm).
 
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
@@ -135,17 +140,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 63 test (SQLite)
+# Backend — 67 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 63 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 67 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 84/84 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 89/89 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -178,6 +183,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 ## Giới hạn đã biết
 
+- **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Nút VI/EN hiện mới áp dụng cho nội dung HS/chứng từ — **chưa có đổi ngôn ngữ toàn bộ giao diện** (i18n toàn app chưa làm).
 - **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
 - **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan/email/Zalo thật; **thông báo** poll 30 giây, chưa realtime/email/push; duyệt nhiều cấp dùng chung quyền admin.

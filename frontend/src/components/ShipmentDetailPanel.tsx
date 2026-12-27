@@ -16,6 +16,7 @@ import type { Approval, ApprovalStatus, Shipment, ShipmentDocument } from "../ap
 import { useAuth } from "../auth/AuthContext";
 import { formatMoneyM, formatVnd } from "../lib/format";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
+import { HsCodeCard } from "./HsCodeCard";
 import { Banner, errorText } from "./ui";
 
 type TabId = "overview" | "booking" | "quote" | "customs" | "invoice" | "tasks" | "documents" | "history";
@@ -452,6 +453,7 @@ export function ShipmentDetailPanel({
               <Info label="Cập nhật gần nhất">{d.updatedAt}</Info>
             </div>
             {!d.customsDecl && <p className="empty-note">Chưa có tờ khai hải quan cho lô này.</p>}
+            <HsCodeCard initialCode={d.hsCode} />
           </>
         )}
 

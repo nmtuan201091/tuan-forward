@@ -21,6 +21,7 @@ import {
   mockVisionFeeds,
   mockWorkflows,
 } from "../data/mockData";
+import { isValidHsCode, lookupMockHs, MOCK_HS_CATALOG } from "../data/hsCatalog";
 import type {
   AdminUser,
   Approval,
@@ -318,6 +319,13 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           { port: "Port of Los Angeles", locode: "USLAX", vessel: "MAERSK SAMPLE", voyage: "000E", atd: fmt(eta), leg: "pod", date: fmt(eta) },
         ],
       } as T;
+    }
+    if (root === "hs-codes") {
+      if (!id) return MOCK_HS_CATALOG as T;
+      if (!isValidHsCode(id)) {
+        throw new MockHttpError(422, "Mã HS phải gồm 6–8 chữ số (vd 6201.92.00 hoặc 62019200).");
+      }
+      return lookupMockHs(id) as T;
     }
     if (root === "cutoffs") return state.cutoffs as T;
     if (root === "shipments") {
