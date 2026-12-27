@@ -130,3 +130,13 @@ export async function apiDownload(path: string): Promise<DownloadedFile> {
 export function isMockMode(): boolean {
   return USE_MOCK;
 }
+
+
+/** Token hiện tại (dùng cho SSE fetch stream cần Authorization header). */
+export function getAuthTokenValue(): string | null {
+  return getAuthToken?.() ?? null;
+}
+
+export function apiBaseUrl(): string {
+  return BASE_URL;
+}

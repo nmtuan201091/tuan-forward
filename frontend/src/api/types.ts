@@ -362,6 +362,11 @@ export interface WorkflowNode {
   sub: string;
 }
 
+export interface WorkflowStepDef {
+  action: string;
+  params?: Record<string, unknown>;
+}
+
 export interface Workflow {
   id: string;
   name: string;
@@ -372,11 +377,40 @@ export interface Workflow {
   timeSaved: string;
   nodes: WorkflowNode[];
   sampleLogs: string[];
+  event?: string;
+  steps?: WorkflowStepDef[];
+}
+
+export interface WorkflowRunStep {
+  index: number;
+  action: string;
+  status: string;
+  message: string;
+  detail?: Record<string, unknown>;
+  durationMs: number;
+}
+
+export interface WorkflowRunDetail {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  triggerEvent: string;
+  entityType: string;
+  entityId: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  steps: WorkflowRunStep[];
+  logs: string[];
+  summary: string;
 }
 
 export interface WorkflowRunResult {
   workflow: Workflow;
   message: string;
+  run?: WorkflowRunDetail | null;
 }
 
 export interface VisionZone {

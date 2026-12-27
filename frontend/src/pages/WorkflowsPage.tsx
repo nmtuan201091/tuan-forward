@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { useRunWorkflow, useUpdateWorkflow, useWorkflows } from "../api/hooks";
+import { useRunWorkflow, useUpdateWorkflow, useWorkflowRuns, useWorkflows } from "../api/hooks";
 import type { Workflow } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 
@@ -8,6 +8,7 @@ export function WorkflowsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const workflowsQuery = useWorkflows();
+  const runsQuery = useWorkflowRuns(30);
   const updateWorkflow = useUpdateWorkflow();
   const runWorkflow = useRunWorkflow();
   const [messages, setMessages] = useState<Record<string, string>>({});
@@ -27,6 +28,7 @@ export function WorkflowsPage() {
   }
 
   const workflows = workflowsQuery.data ?? [];
+  const runs = runsQuery.data ?? [];
   const activeCount = workflows.filter((w) => w.active).length;
 
   const toggle = async (wf: Workflow) => {
@@ -56,7 +58,7 @@ export function WorkflowsPage() {
     <div className="page">
       <PageHeader
         title="Quy trình tự động hóa Logistics & XNK"
-        subtitle="Bật/tắt quy trình và chạy thử (mô phỏng). Tắt/bật yêu cầu vai trò Quản trị."
+        subtitle="Bật/tắt quy trình và chạy thử thật (tạo task, thông báo, audit). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note. Tắt/bật yêu cầu Quản trị."
         badge={<span className="badge badge-info">{activeCount}/{workflows.length} đang bật</span>}
       />
 
@@ -115,6 +117,9 @@ export function WorkflowsPage() {
                 <span>
                   Tiết kiệm: <strong>{wf.timeSaved}</strong>
                 </span>
+                <span>
+                  Sự kiện: <strong>{(wf.event ?? "manual") === "manual" ? "Chạy tay" : wf.event}</strong>
+                </span>
               </div>
 
               <ol className="wf-nodes">
@@ -146,6 +151,40 @@ export function WorkflowsPage() {
                   )}
                 </>
               )}
+
+              {(() => {
+                const wfRuns = runs.filter((r) => r.workflowId === wf.id);
+                if (wfRuns.length === 0) return null;
+                return (
+                  <div className="wf-runs">
+                    <h3 className="sub-title">
+                      Nhật ký thực thi thật <span className="badge badge-neutral">{wfRuns.length}</span>
+                    </h3>
+                    {wfRuns.slice(0, 3).map((run) => (
+                      <div key={run.id} className="wf-run" data-run-id={run.id}>
+                        <div className="wf-run-head">
+                          <span className={`badge ${run.status === "success" ? "badge-success" : "badge-danger"}`}>
+                            {run.status === "success" ? "Thành công" : "Lỗi"}
+                          </span>
+                          <span className="badge badge-neutral">
+                            {run.triggerEvent === "manual" ? "Chạy thử" : `Tự động · ${run.triggerEvent}`}
+                          </span>
+                          <span className="cell-sub">
+                            {run.startedAt} · {Math.round(run.durationMs)} ms · {run.triggeredBy}
+                            {run.entityId ? ` · ${run.entityId}` : ""}
+                          </span>
+                        </div>
+                        <p className="cell-sub wf-run-summary">{run.summary}</p>
+                        <ul className="wf-run-logs">
+                          {run.logs.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </article>
         ))}
@@ -153,7 +192,8 @@ export function WorkflowsPage() {
 
       <p className="page-footnote">
         <code>GET /workflows</code>, <code>PATCH /workflows/:id</code> (bật/tắt — admin), <code>POST /workflows/:id/run</code>{" "}
-        (chạy thử mô phỏng). Không gửi email/Zalo thật.
+        (chạy thật các bước: task/thông báo/audit), <code>GET /workflow-runs</code> (lịch sử thực thi). Sự kiện thật: upload
+        tài liệu, đổi ETA, đối soát Debit Note; thông báo đẩy realtime qua SSE (không gửi email/Zalo thật).
       </p>
     </div>
   );

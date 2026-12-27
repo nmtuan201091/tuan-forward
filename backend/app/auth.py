@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .config import settings
-from .database import get_db
+from .database import SessionLocal
 from .passwords import verify_password
 
 _bearer = HTTPBearer(auto_error=False)
@@ -106,15 +106,14 @@ def _resolve_dev_user(token: str, db: Session) -> CurrentUser | None:
     return CurrentUser(name=user.name, email=user.email, role=user.role, mode="dev", user_id=user.id)
 
 
-def get_current_user(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    db: Session = Depends(get_db),
-) -> CurrentUser:
+def get_current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> CurrentUser:
     if cred is None or not cred.credentials:
         raise HTTPException(401, "Thiếu Authorization: Bearer <token>.", headers={"WWW-Authenticate": "Bearer"})
     token = cred.credentials
     if settings.auth_mode == "dev":
-        dev_user = _resolve_dev_user(token, db)
+        # Mở session ngắn và đóng ngay — không giữ DB connection suốt SSE stream
+        with SessionLocal() as db:
+            dev_user = _resolve_dev_user(token, db)
         if dev_user is None:
             raise HTTPException(401, "Token dev không hợp lệ hoặc tài khoản đã bị khoá.")
         return dev_user

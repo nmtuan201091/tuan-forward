@@ -1,5 +1,8 @@
+import asyncio
 import csv
 import io
+import json
+import logging
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -7,17 +10,22 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, hs_catalog, models, ocr, rag, schemas, storage, tracking
+from . import auth, hs_catalog, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
+from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
 from .passwords import hash_password
-from .seed import STAGE_DEFS, ensure_default_users, seed_if_empty
+from .seed import STAGE_DEFS, ensure_default_users, ensure_workflow_defs, seed_if_empty
+
+
+logger = logging.getLogger("logiai.workflow")
 
 
 @asynccontextmanager
@@ -32,6 +40,7 @@ async def lifespan(_app: FastAPI):
     with SessionLocal() as db:
         seed_if_empty(db)
         ensure_default_users(db)
+        ensure_workflow_defs(db)
     yield
 
 
@@ -97,27 +106,6 @@ def next_id(db: Session, model: type, prefix: str, start: int) -> str:
         seq += 1
 
 
-def log_audit(
-    db: Session,
-    user: auth.CurrentUser,
-    action: str,
-    entity_type: str,
-    entity_id: str,
-    detail: dict | None = None,
-) -> None:
-    db.add(
-        models.AuditLog(
-            time=now_stamp(),
-            user_name=user.name,
-            user_role=user.role,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            detail=detail or {},
-        )
-    )
-
-
 def _doc_kind(filename: str, content_type: str) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext == "pdf" or content_type == "application/pdf":
@@ -132,17 +120,7 @@ def _doc_kind(filename: str, content_type: str) -> str:
 
 
 def _notify(db: Session, title: str, detail: str, kind: str = "info", role: str = "all") -> None:
-    db.add(
-        models.Notification(
-            id=f"ntf-{uuid.uuid4().hex[:8]}",
-            time=now_stamp(),
-            title=title[:300],
-            detail=detail,
-            kind=kind,
-            read=False,
-            role=role,
-        )
-    )
+    realtime.queue_notification(db, title, detail, kind, role)
 
 
 def _split_multi(value: str | None) -> list[str]:
@@ -434,6 +412,7 @@ def update_shipment(
     user=Depends(auth.get_current_user),
 ):
     ship = get_ship(db, ship_id)
+    old_eta = ship.eta
     data = payload.model_dump(exclude_unset=True)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
@@ -443,6 +422,18 @@ def update_shipment(
     log_audit(db, user, "Cập nhật lô hàng", "shipment", ship.id, {"fields": sorted(data.keys())})
     db.commit()
     db.refresh(ship)
+    if old_eta != ship.eta:
+        try:
+            workflow_engine.emit_event(
+                db,
+                "shipment.eta_changed",
+                "shipment",
+                ship.id,
+                {"shipmentId": ship.id, "oldEta": old_eta or "—", "newEta": ship.eta or "—"},
+                actor=user,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Không chạy được workflow cho sự kiện shipment.eta_changed")
     return ship
 
 
@@ -739,6 +730,17 @@ async def upload_document(
     )
     db.commit()
     db.refresh(doc)
+    try:
+        workflow_engine.emit_event(
+            db,
+            "document.uploaded",
+            "shipment",
+            ship.id,
+            {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
+            actor=user,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Không chạy được workflow cho sự kiện document.uploaded")
     return _doc_out(doc)
 
 
@@ -978,6 +980,17 @@ def reconcile_debit_note(
         message = f"{note.code} đã được đối soát trước đó."
     else:
         message = f"Đã đối soát {note.code} — phát hiện chênh lệch {note.discrepancy_m:g} Tr cần điều chỉnh."
+    try:
+        workflow_engine.emit_event(
+            db,
+            "debit_note.reconciled",
+            "debit_note",
+            note.id,
+            {"noteId": note.id, "noteCode": note.code, "discrepancyM": float(note.discrepancy_m or 0), "shipment": note.shipment},
+            actor=user,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Không chạy được workflow cho sự kiện debit_note.reconciled")
     return schemas.DebitNoteReconcileOut(note=schemas.DebitNoteOut.model_validate(note), message=message)
 
 
@@ -1002,16 +1015,53 @@ def update_workflow(
 
 
 @app.post("/workflows/{workflow_id}/run", response_model=schemas.WorkflowRunOut)
-def run_workflow(workflow_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+def run_workflow(
+    workflow_id: str,
+    payload: schemas.WorkflowRunIn | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
     wf = get_or_404(db, models.Workflow, workflow_id, "quy trình")
-    wf.runs_today += 1
-    log_audit(db, user, "Chạy thử quy trình", "workflow", wf.id, {"runsToday": wf.runs_today})
-    db.commit()
+    try:
+        context = workflow_engine.build_manual_context(db, wf, payload.shipment_id if payload else None)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    run = workflow_engine.run_workflow(db, wf, "manual", context, user)
     db.refresh(wf)
+    log_audit(db, user, "Chạy thử quy trình", "workflow", wf.id, {"runId": run.id, "status": run.status, "steps": len(run.steps)})
+    db.commit()
     return schemas.WorkflowRunOut(
         workflow=schemas.WorkflowOut.model_validate(wf),
-        message=f'Đã chạy thử "{wf.name}" — {wf.runs_today} lượt hôm nay (mô phỏng, chưa gửi thật).',
+        message=f'Đã chạy thử "{wf.name}" — {wf.runs_today} lượt hôm nay (thực thi {len(run.steps)} bước, trạng thái {run.status}).',
+        run=schemas.WorkflowRunDetailOut.model_validate(run),
     )
+
+
+@app.get("/workflow-runs", response_model=list[schemas.WorkflowRunDetailOut])
+def list_workflow_runs(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _user=Depends(auth.get_current_user),
+):
+    return db.scalars(
+        select(models.WorkflowRun).order_by(models.WorkflowRun.started_at.desc(), models.WorkflowRun.id.desc()).limit(limit)
+    ).all()
+
+
+@app.get("/workflows/{workflow_id}/runs", response_model=list[schemas.WorkflowRunDetailOut])
+def list_runs_for_workflow(
+    workflow_id: str,
+    limit: int = Query(default=10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    _user=Depends(auth.get_current_user),
+):
+    get_or_404(db, models.Workflow, workflow_id, "quy trình")
+    return db.scalars(
+        select(models.WorkflowRun)
+        .where(models.WorkflowRun.workflow_id == workflow_id)
+        .order_by(models.WorkflowRun.started_at.desc(), models.WorkflowRun.id.desc())
+        .limit(limit)
+    ).all()
 
 
 @app.get("/vision-feeds", response_model=list[schemas.VisionFeedOut])
@@ -1216,6 +1266,33 @@ def list_notifications(db: Session = Depends(get_db), user=Depends(auth.get_curr
         .where(or_(models.Notification.role == "all", models.Notification.role == user.role))
         .order_by(models.Notification.time.desc(), models.Notification.id.desc())
     ).all()
+
+
+@app.get("/notifications/stream")
+async def notifications_stream(request: Request, user=Depends(auth.get_current_user)):
+    """SSE: đẩy thông báo mới realtime theo role (fallback polling phía frontend vẫn giữ)."""
+    loop = asyncio.get_running_loop()
+    queue = realtime.broker.subscribe(user.role, loop)
+
+    async def event_generator():
+        try:
+            yield "event: ready\ndata: " + json.dumps({"ok": True, "role": user.role}) + "\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield "event: notification\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            realtime.broker.unsubscribe(loop, queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
 
 
 @app.patch("/notifications/{notif_id}", response_model=schemas.NotificationOut)

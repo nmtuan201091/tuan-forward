@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./client";
+import { apiBaseUrl, apiDelete, apiGet, apiPatch, apiPost, apiUpload, getAuthTokenValue, isMockMode } from "./client";
 import type {
   AdminUser,
   Approval,
@@ -37,6 +38,7 @@ import type {
   TrashResponse,
   VisionFeed,
   Workflow,
+  WorkflowRunDetail,
   WorkflowRunResult,
 } from "./types";
 
@@ -54,6 +56,7 @@ export const queryKeys = {
   claims: ["claims"] as const,
   debitNotes: ["debit-notes"] as const,
   workflows: ["workflows"] as const,
+  workflowRuns: ["workflow-runs"] as const,
   visionFeeds: ["vision-feeds"] as const,
   trash: ["trash"] as const,
   rateCards: ["rate-cards"] as const,
@@ -448,7 +451,8 @@ export function useUpdateWorkflow() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) => apiPatch<Workflow>(`/workflows/${id}`, { active }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      qc.setQueryData<Workflow[]>(queryKeys.workflows, (old) => old?.map((w) => (w.id === updated.id ? updated : w)));
       void qc.invalidateQueries({ queryKey: queryKeys.workflows });
     },
   });
@@ -460,7 +464,18 @@ export function useRunWorkflow() {
     mutationFn: (id: string) => apiPost<WorkflowRunResult>(`/workflows/${id}/run`, {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.workflows });
+      void qc.invalidateQueries({ queryKey: queryKeys.workflowRuns });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      void qc.invalidateQueries({ queryKey: ["shipment"] });
     },
+  });
+}
+
+export function useWorkflowRuns(limit = 30) {
+  return useQuery({
+    queryKey: [...queryKeys.workflowRuns, limit],
+    queryFn: ({ signal }) => apiGet<WorkflowRunDetail[]>(`/workflow-runs?limit=${limit}`, signal),
+    staleTime: 5_000,
   });
 }
 
@@ -649,4 +664,81 @@ export function useRagAsk() {
     mutationFn: ({ question, lang }: { question: string; lang: "vi" | "en" }) =>
       apiPost<RagAnswer>("/knowledge/ask", { question, topK: 4, lang }),
   });
+}
+
+
+/* ---------------- Thông báo realtime (SSE) ---------------- */
+
+/**
+ * Kết nối SSE `/notifications/stream` bằng fetch + ReadableStream (gửi được Authorization header).
+ * Thông báo mới được chèn ngay vào React Query cache → bell/panel cập nhật không cần refresh.
+ * Tự reconnect với backoff; polling 30s trong useNotifications vẫn là fallback. Mock mode bỏ qua.
+ */
+export function useNotificationStream(role?: string) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!role || isMockMode()) return;
+    let aborted = false;
+    let controller: AbortController | null = null;
+    let retryTimer: number | undefined;
+    let attempt = 0;
+
+    const connect = async () => {
+      const token = getAuthTokenValue();
+      if (!token) return;
+      controller = new AbortController();
+      try {
+        const res = await fetch(`${apiBaseUrl()}/notifications/stream`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+        attempt = 0;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sep: number;
+          while ((sep = buffer.indexOf("\n\n")) >= 0) {
+            const raw = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            let event = "message";
+            const dataLines: string[] = [];
+            for (const line of raw.split("\n")) {
+              if (line.startsWith("event:")) event = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+            }
+            if (event === "notification" && dataLines.length > 0) {
+              try {
+                const n = JSON.parse(dataLines.join("\n")) as NotificationItem;
+                qc.setQueryData<NotificationItem[]>(queryKeys.notifications(role), (old) => {
+                  const list = old ?? [];
+                  if (list.some((x) => x.id === n.id)) return list;
+                  return [n, ...list];
+                });
+                void qc.invalidateQueries({ queryKey: ["notifications"] });
+              } catch {
+                // bỏ qua payload lỗi
+              }
+            }
+          }
+        }
+      } catch (err) {
+        if (aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+      }
+      if (!aborted) {
+        attempt += 1;
+        retryTimer = window.setTimeout(() => void connect(), Math.min(15000, 1000 * 2 ** Math.min(attempt, 4)));
+      }
+    };
+    void connect();
+    return () => {
+      aborted = true;
+      controller?.abort();
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [role, qc]);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications, useOperations } from "../api/hooks";
+import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationStream, useNotifications, useOperations } from "../api/hooks";
 import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -33,6 +33,7 @@ export function AppLayout() {
 
   const { user, isDev, switchDevUser, logout } = useAuth();
   const notificationsQuery = useNotifications(user?.role);
+  useNotificationStream(user?.role);
   const markNotification = useMarkNotificationRead();
   const markAllNotifications = useMarkAllNotificationsRead();
   const [notifOpen, setNotifOpen] = useState(false);

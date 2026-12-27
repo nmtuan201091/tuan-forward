@@ -256,6 +256,9 @@ def test_workflows_toggle_rbac_and_run(client, admin, staff):
     assert ran.status_code == 200
     assert ran.json()["workflow"]["runsToday"] == runs_before + 1
     assert "Đã chạy thử" in ran.json()["message"]
+    assert ran.json()["run"]["status"] == "success"
+    # bật lại workflow để các test sau không bị ảnh hưởng
+    assert client.patch(f"/workflows/{wf['id']}", json={"active": True}, headers=admin).status_code == 200
 
     assert client.patch("/workflows/khong-co", json={"active": True}, headers=admin).status_code == 404
 

@@ -67,7 +67,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | `/audit` | Kiểm soát cước & Debit | Chọn Debit Note, bảng đối soát items, chạy đối soát (`POST /debit-notes/:id/reconcile`) |
 | `/carriers` | Đánh giá Nhà vận chuyển | 7 hãng tàu, điểm AI/OTIF, thanh điểm chi tiết + chẩn đoán |
 | `/contacts` | Danh bạ | Tìm kiếm/lọc nhóm, thêm/sửa/xoá (RHF + Zod); xoá chỉ admin (RBAC) |
-| `/workflows` | Quy trình tự động hóa | 6 quy trình, bật/tắt (admin), chạy thử, xem nhật ký mẫu |
+| `/workflows` | Quy trình tự động hóa | 6 quy trình, bật/tắt (admin), chạy thử thật (task/thông báo/audit), nhật ký thực thi thật + nhật ký mẫu |
 | `/trash` | **Thùng rác** | Lô hàng & liên hệ đã xoá mềm (kèm thời điểm xoá); **Khôi phục** chỉ admin (staff chỉ xem); link ở sidebar |
 
 ## Hợp đồng API đã dùng
@@ -89,7 +89,7 @@ Hoặc chạy toàn bộ stack bằng `docker compose up --build` ở thư mục
 | GET | `/carriers`, `/vision-feeds` | |
 | GET/PATCH | `/claims[/:id]` | `{ status }` |
 | GET | `/debit-notes`; POST `/debit-notes/:id/reconcile` | |
-| GET | `/workflows`; PATCH `/workflows/:id` (admin); POST `/workflows/:id/run` | |
+| GET | `/workflows`; PATCH `/workflows/:id` (admin); POST `/workflows/:id/run`; GET `/workflow-runs`; GET `/workflows/:id/runs`; GET `/notifications/stream` (SSE) | |
 | GET | `/stages` | Danh sách 8 chặng |
 
 Types: `src/api/types.ts`; hooks & query keys: `src/api/hooks.ts`; mock: `src/api/mockApi.ts` + `src/data/mockData.ts`.
@@ -121,13 +121,13 @@ frontend/
 
 ## Kiểm thử
 
-- `npm run typecheck` / `npm run build` — PASS (**92/92 E2E PASS**; trang đăng nhập /login, **quản lý người dùng `/users`**, CSV danh bạ, Debit Note/rate card CRUD, **OCR Tesseract local (fixture ảnh invoice PNG)**, thông báo + duyệt 2 cấp, Traqo tracking).
-- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: **trang /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu → 401, hiện/ẩn mật khẩu, tài khoản demo admin/123456, đăng xuất → form trống, đăng nhập user/123456), dashboard (KPI, **ô Theo dõi container Traqo**, cut-off), bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, OCR mô phỏng + chạy lại, **OCR Tesseract local với ảnh invoice PNG (fixture `scripts/fixtures/ocr-invoice.png` → provider `tesseract`, trích `INV-E2E-001`, `HS Code` rồi xoá tài liệu)**, duyệt 2 cấp, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, Debit Note/rate card CRUD, chẩn đoán hãng tàu, liên hệ CRUD + nhập/xuất CSV, RBAC admin/staff (UI + API 403), workflow, chuông thông báo + đọc tất cả, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (92/92)**.
+- `npm run typecheck` / `npm run build` — PASS (**97/97 E2E PASS**; trang đăng nhập /login, **quản lý người dùng `/users`**, CSV danh bạ, Debit Note/rate card CRUD, **OCR Tesseract local (fixture ảnh invoice PNG)**, thông báo + duyệt 2 cấp + **SSE realtime**, **workflow engine thật (event upload + manual run + nhật ký UI)**, Traqo tracking).
+- **E2E full-stack** (`scripts/e2e-check.cjs`) chạy Chromium thật với backend FastAPI + DB sạch: **trang /login** (chuyển hướng khi chưa đăng nhập, validate rỗng, sai mật khẩu → 401, hiện/ẩn mật khẩu, tài khoản demo admin/123456, đăng xuất → form trống, đăng nhập user/123456), dashboard (KPI, **ô Theo dõi container Traqo**, cut-off), bảng ảo hoá + phân trang server, tìm kiếm server, sort customer asc, validate Zod, tạo/sửa/xoá lô, 8 tab hồ sơ, upload/download/xoá tài liệu, OCR mô phỏng + chạy lại, **OCR Tesseract local với ảnh invoice PNG (fixture `scripts/fixtures/ocr-invoice.png` → provider `tesseract`, trích `INV-E2E-001`, `HS Code` rồi xoá tài liệu)**, duyệt 2 cấp, thanh toán, lịch sử, thùng rác/khôi phục, toggle cut-off, đóng claim, đối soát Debit Note, Debit Note/rate card CRUD, chẩn đoán hãng tàu, liên hệ CRUD + nhập/xuất CSV, RBAC admin/staff (UI + API 403), workflow, chuông thông báo + đọc tất cả, **focus trap modal**, **điều hướng bảng bằng bàn phím**, theme tối, mobile 390 không tràn ngang, **0 lỗi console** → **ALL PASS (97/97)**.
 - Kiểm tra riêng: chế độ mock (`vite preview`, build mặc định) chạy được dashboard, shipments 60/36 lô, tạo liên hệ, toggle workflow; chế độ OIDC (đặt `VITE_OIDC_AUTHORITY`) hiển thị màn đăng nhập và chặn app shell.
 - **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): (10 route gồm `/users` + trang `/login`) × 2 theme × 3 viewport (1440/1280/390) → **66/66 PASS**, không tràn ngang cấp trang.
 - **Contrast QA** (`node scripts/qa-contrast.cjs`): (10 route gồm `/users` + trang `/login`) × 2 theme (light/dark) → **0 phần tử dưới AA** (**22/22** lượt PASS) (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
 - **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
-- Backend pytest: xem `../backend/README.md` (**75 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, quản lý người dùng `/users`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications, OCR Tesseract local, duyệt nhiều cấp, Traqo container tracking, tra cứu mã HS, POC RAG).
+- Backend pytest: xem `../backend/README.md` (**84 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, quản lý người dùng `/users`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications + SSE realtime, OCR Tesseract local, duyệt nhiều cấp, Traqo container tracking, tra cứu mã HS, POC RAG, workflow engine thật).
 
 ### Chạy E2E
 

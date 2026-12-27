@@ -379,6 +379,11 @@ const check = (name, ok, detail = "") => {
   const docApi = await apiJson(`/shipments/SHP-261201`);
   const upDoc = (docApi.body.documents || []).find((d) => d.name === "_e2e_upload.pdf");
   check("detail: document uploaded (multipart) with metadata", !!upDoc && upDoc.kind === "pdf" && upDoc.size > 0, JSON.stringify({ upDoc: upDoc && { name: upDoc.name, kind: upDoc.kind, size: upDoc.size } }));
+
+  // Workflow engine thật: upload tài liệu tự động chạy lwf-doc-check (event document.uploaded)
+  const wfUploadRuns = await apiJson(`/workflow-runs?limit=20`);
+  const uploadWfRun = (wfUploadRuns.body || []).find((r) => r.workflowId === "lwf-doc-check" && r.triggerEvent === "document.uploaded" && r.entityId === "SHP-261201" && r.status === "success");
+  check("workflows: document upload auto-triggers doc-check workflow run (event + steps)", !!uploadWfRun && (uploadWfRun.steps || []).some((s) => s.action === "notify" && s.status === "success") && (uploadWfRun.logs || []).length >= 3, JSON.stringify({ status: uploadWfRun && uploadWfRun.status, steps: uploadWfRun && (uploadWfRun.steps || []).map((s) => s.action + ":" + s.status) }));
   const ocrRow = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); return row ? { hasOcr: row.innerText.includes('OCR mô phỏng'), hasBtn: Array.from(row.querySelectorAll('button')).some(b => b.textContent.includes('Chạy lại OCR')) } : null; })()`);
   check("detail: OCR simulated fields shown on uploaded doc", !!upDoc && upDoc.ocrStatus === "done" && Array.isArray(upDoc.ocrFields) && upDoc.ocrFields.length > 0 && !!ocrRow && ocrRow.hasOcr && ocrRow.hasBtn, JSON.stringify({ ocrRow, ocrStatus: upDoc && upDoc.ocrStatus }));
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .doc-row')).find(r => r.innerText.includes('_e2e_upload.pdf')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.includes('Chạy lại OCR')).click(); return true; })()`);
@@ -642,11 +647,18 @@ const check = (name, ok, detail = "") => {
   const beforeToggle = await evaluate(cdp, `document.querySelector('.wf-card .switch').getAttribute('aria-checked')`);
   await click('.wf-card .switch');
   await waitFor(`(() => { const b = document.querySelector('.wf-card .banner-success'); return b && b.textContent.includes('quy trình'); })()`, "workflow toggle banner");
+  await waitFor(`document.querySelector('.wf-card .switch').getAttribute('aria-checked') !== ${JSON.stringify(beforeToggle)}`, "workflow switch flips");
   const afterToggle = await evaluate(cdp, `document.querySelector('.wf-card .switch').getAttribute('aria-checked')`);
   check("workflows: toggle mutation (admin) flips active", beforeToggle !== afterToggle, `${beforeToggle} → ${afterToggle}`);
   await clickText(".wf-card:first-child button", "Chạy thử");
   const runMsg = await waitFor(`(() => { const b = document.querySelector('.wf-card .banner-success'); return b && b.textContent.includes('Đã chạy thử') ? b.textContent : null; })()`, "workflow run banner");
   check("workflows: run-test mutation", runMsg.includes("lượt hôm nay"), runMsg);
+
+  const wfRuns = await apiJson(`/workflow-runs?limit=10`);
+  const manualRun = (wfRuns.body || []).find((r) => r.triggerEvent === "manual" && r.status === "success" && (r.steps || []).length >= 3 && (r.logs || []).length >= 3);
+  check("workflows: manual run executes real steps & persists run history", !!manualRun && (manualRun.steps || []).some((s) => s.action === "notify" && s.status === "success") && manualRun.triggeredBy, JSON.stringify({ id: manualRun && manualRun.id, workflow: manualRun && manualRun.workflowId, steps: manualRun && (manualRun.steps || []).map((s) => s.action + ":" + s.status) }));
+  await waitFor(`!!document.querySelector('.wf-card .wf-run') && (document.querySelector('.wf-card .wf-run')?.innerText || '').includes('Chạy thử')`, "workflow real run history UI", 12000);
+  check("workflows: real run history rendered in workflow card", true);
   await shot("workflows-light");
 
   // Staff: switch disabled
@@ -716,6 +728,19 @@ const check = (name, ok, detail = "") => {
   await shot("notifications-light");
   await click(".notif-btn");
   await waitFor(`!document.querySelector('.notif-panel')`, "notif panel closed");
+
+  // Thông báo realtime SSE: tạo yêu cầu duyệt bằng token staff → admin nhận thông báo ngay không cần refresh
+  const sseTrigger = await evaluate(cdp, `fetch('/api/shipments/SHP-261204/approvals', { method: 'POST', headers: { Authorization: 'Bearer dev-staff', 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Duyệt realtime SSE', level: 1 }) }).then((r) => r.status)`);
+  await waitFor(`!!document.querySelector('.notif-count') && Number(document.querySelector('.notif-count').textContent) >= 1`, "SSE realtime unread badge", 4000);
+  const sseInfo = await evaluate(cdp, `({ count: document.querySelector('.notif-count')?.textContent || '' })`);
+  check("notifications: SSE pushes new notification in realtime (bell updates without refresh)", sseTrigger === 201 && Number(sseInfo.count) >= 1, JSON.stringify({ triggerStatus: sseTrigger, count: sseInfo.count }));
+  await click(".notif-btn");
+  await waitFor(`!!document.querySelector('.notif-panel') && Array.from(document.querySelectorAll('.notif-item')).some((n) => (n.innerText || '').includes('Yêu cầu duyệt mới') && (n.innerText || '').includes('Duyệt realtime SSE'))`, "SSE notif in panel", 5000);
+  check("notifications: SSE notification content shown in panel", true);
+  await clickText(".notif-head button", "Đọc tất cả");
+  await waitFor(`!document.querySelector('.notif-count')`, "SSE notif marked read");
+  await click(".notif-btn");
+  await waitFor(`!document.querySelector('.notif-panel')`, "notif panel closed after SSE");
 
   // Đăng xuất → /login → đăng nhập lại bằng staff (gõ tay)
   await clickText(".auth-box button", "Đăng xuất");

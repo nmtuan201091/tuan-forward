@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2075%20%C2%B7%20E2E%2092%2F92-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%2084%20%C2%B7%20E2E%2097%2F97-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
 
 </div>
@@ -74,6 +74,13 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Backend: `POST /knowledge/ask` (`{question, topK, lang}`), `GET /knowledge/search?q=&limit=`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin) — `app/rag.py`; hỗ trợ tiếng Việt không dấu nhờ fold dấu; boost khớp chính xác mã HS.
 - **LLM tuỳ chọn:** chưa cấu hình → trả lời trích xuất (`mode: extractive`, ghi chú “POC RAG … chưa cấu hình LLM”); nếu đặt `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` (OpenAI-compatible `/chat/completions`, vd Ollama `http://localhost:11434/v1` + `qwen2.5:3b`) → gọi LLM với ngữ cảnh + citations, lỗi thì fallback trích xuất. Luôn có disclaimer cần đối chiếu ECUS/quy định & người kiểm tra.
 
+### Quy trình tự động hoá — engine thật & thông báo realtime (SSE)
+- **Engine thật (in-process, miễn phí):** 6 quy trình mẫu có `event` + `steps` khai báo (migration `030e75729e31_workflow_engine_and_runs` + bảng `workflow_runs`). Khi sự kiện thật xảy ra trong API — **upload tài liệu** (`document.uploaded`), **đổi ETA lô hàng** (`shipment.eta_changed`), **đối soát Debit Note** (`debit_note.reconciled`) — các workflow đang bật sẽ thực thi thật: ghi audit, kiểm tra chất lượng OCR (tạo task nếu OCR thấp/thiếu trường), tạo task có chống trùng, quét cut-off chưa cập nhật chứng từ, đối soát chênh lệch Debit Note theo ngưỡng, tính báo giá tham khảo từ rate card, gửi thông báo thật. Nút **Chạy thử** cũng chạy thật các bước đó và lưu lịch sử (`GET /workflow-runs`, `GET /workflows/{id}/runs`).
+- **UI Quy trình tự động hoá:** mỗi thẻ hiển thị **Nhật ký thực thi thật** (trạng thái, nguồn kích hoạt *Chạy thử* / *Tự động · sự kiện*, thời gian, thời lượng, người chạy, từng bước + log), bật/tắt cập nhật ngay; nhãn sự kiện & mô tả rõ không còn “mô phỏng”.
+- **Thông báo realtime SSE:** `GET /notifications/stream` (text/event-stream, lọc theo role `all`/`admin`/`staff`, heartbeat 15s); thông báo tạo trong transaction chỉ được đẩy **sau khi commit** (SQLAlchemy `after_commit`), rollback không gửi; frontend kết nối bằng `fetch` + `ReadableStream` (gửi được Bearer token), tự reconnect backoff, chèn thông báo vào React Query cache → chuông/số chưa đọc cập nhật **không cần refresh**; polling 30s vẫn giữ làm fallback. Nginx cấu hình `proxy_buffering off` cho SSE.
+- **Kiểm thử:** backend `tests/test_workflow_engine.py` (5 test) + `tests/test_realtime.py` (4 test) → pytest **84 passed** SQLite & PostgreSQL (7 migration); E2E **97/97 PASS** (thêm 5 check: upload tài liệu tự trigger workflow run, chạy thử thật có steps/logs lưu DB, nhật ký thực thi hiển thị trên UI, SSE đẩy thông báo chuông ngay không refresh, nội dung thông báo SSE trong panel); mock probe OK.
+- **Giới hạn:** engine + SSE chạy in-process (1 worker — multi-worker cần Redis/pub-sub hoặc broker ngoài); chưa gửi email/Zalo/SMS/push thật, chỉ thông báo in-app + SSE; chưa có scheduler cron (quét cut-off chạy tay, sự kiện hiện có là upload tài liệu/đổi ETA/đối soát Debit Note).
+
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
 - **Danh bạ:** CRUD khách hàng/hãng tàu/nhà xe/đại lý, validate Zod, **nhập/xuất CSV** (upsert theo email, báo lỗi từng dòng).
@@ -89,7 +96,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 | Tầng | Công nghệ |
 | --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (6 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (7 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
 | Frontend | React 19, Vite 6, TypeScript strict, TanStack Query v5, TanStack Table v8, TanStack Virtual v3, React Hook Form, Zod v4, React Router v7, oidc-client-ts |
 | Dữ liệu & hạ tầng | PostgreSQL 16 (production/test) · SQLite (dev nhanh) · Docker Compose (web nginx + api + db; profile `oidc` Keycloak, `s3` MinIO) |
 | Kiểm thử | pytest, FastAPI TestClient, E2E Chromium qua CDP (không phụ thuộc Playwright), QA responsive/contrast scripts |
@@ -145,17 +152,17 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 75 test (SQLite)
+# Backend — 84 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 75 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 84 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
 # Frontend
 cd frontend && npm run typecheck && npm run build
 
-# E2E full-stack (backend + vite đang chạy, DB sạch): 92/92 PASS
+# E2E full-stack (backend + vite đang chạy, DB sạch): 97/97 PASS
 node scripts/e2e-check.cjs
 # QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
@@ -167,7 +174,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (6), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (7), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), realtime.py (SSE), workflow_engine.py (engine thật), storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 deploy/ci/            GitHub Actions workflow (chờ token scope `workflow` để đưa vào .github/workflows)
@@ -192,7 +199,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Nút VI/EN hiện mới áp dụng cho nội dung HS/chứng từ — **chưa có đổi ngôn ngữ toàn bộ giao diện** (i18n toàn app chưa làm).
 - **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
-- **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan/email/Zalo thật; **thông báo** poll 30 giây, chưa realtime/email/push; duyệt nhiều cấp dùng chung quyền admin.
+- **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan thật; **thông báo** đã đẩy realtime SSE in-process + polling 30 giây fallback, **chưa gửi email/Zalo/push**; **workflow engine** chạy thật theo sự kiện/tay nhưng in-process (multi-worker cần Redis/pub-sub), **chưa có scheduler cron**, các bước giới hạn ở 8 action (audit/task/thông báo/OCR/cut-off/Debit Note/rate card); duyệt nhiều cấp dùng chung quyền admin.
 - **Chưa nghiệm thu thật** `docker compose up`, Keycloak đăng nhập thật, S3/MinIO trên môi trường không có Docker daemon.
 - **CI** cần token có scope `workflow` (hoặc thêm thủ công) để đưa workflow vào `.github/workflows/`.
 - **Cross-browser:** mới chạy Chromium headless; chưa test Firefox/Safari/Edge thật hoặc screen reader.

@@ -1,0 +1,405 @@
+"""Workflow engine thật (POC, in-process): thực thi các bước khai báo → task/notification/audit/rate card.
+
+- Sự kiện thật từ API: `document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`.
+- Chạy tay: `POST /workflows/{id}/run` (chạy thật các bước, ghi `workflow_runs`).
+- Mỗi bước chạy trong savepoint; lỗi bước nào ghi failed & dừng (bước sau skipped) nhưng run vẫn được lưu.
+- Thông báo tạo qua `realtime.queue_notification` → commit xong tự publish SSE.
+"""
+import logging
+import re
+import time
+import uuid
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import models, realtime
+from .audit import log_audit
+from .workflow_defs import DEFAULT_STEPS, WORKFLOW_DEFS
+
+logger = logging.getLogger("logiai.workflow")
+
+_PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
+
+
+def _render(template: str, ctx: dict, state: dict) -> str:
+    def repl(m: re.Match) -> str:
+        key = m.group(1)
+        value = state.get(key, ctx.get(key, ""))
+        return str(value if value is not None else "")
+
+    return _PLACEHOLDER_RE.sub(repl, template or "")
+
+
+def _pct(conf) -> str:
+    try:
+        return f"{round(float(conf) * 100)}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _create_task(db: Session, ship_id: str, title: str, assignee: str, due_days: int, actor, dedupe: bool = True):
+    title = (title or "").strip()[:300]
+    if dedupe:
+        existing = db.scalars(
+            select(models.ShipmentTask).where(
+                models.ShipmentTask.shipment_id == ship_id,
+                models.ShipmentTask.title == title,
+                models.ShipmentTask.done.is_(False),
+            )
+        ).first()
+        if existing is not None:
+            return existing, False
+    due = (datetime.now() + timedelta(days=max(0, int(due_days)))).strftime("%d/%m/%Y")
+    task = models.ShipmentTask(
+        id=f"task-wf-{uuid.uuid4().hex[:8]}",
+        shipment_id=ship_id,
+        title=title,
+        assignee=assignee or "",
+        due=due,
+        done=False,
+        created_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
+        created_by=actor.name if actor else "Hệ thống",
+    )
+    db.add(task)
+    db.flush()
+    return task, True
+
+
+# ---------------- Actions ----------------
+
+
+def act_log_history(db, ctx, state, params, actor):
+    entity_type = ctx.get("entityType") or ("shipment" if ctx.get("shipmentId") else "workflow")
+    entity_id = ctx.get("entityId") or ctx.get("shipmentId") or ctx.get("workflowId") or ""
+    action = _render(params.get("action", "Quy trình tự động hoá"), ctx, state)
+    detail = {
+        "workflowId": ctx.get("workflowId"),
+        "workflowName": ctx.get("workflowName"),
+        "trigger": ctx.get("triggerEvent"),
+    }
+    extra = params.get("detail") or {}
+    if isinstance(extra, dict):
+        detail.update({k: (_render(str(v), ctx, state) if isinstance(v, str) else v) for k, v in extra.items()})
+    log_audit(db, actor, action, entity_type, entity_id, detail)
+    return "success", f"Đã ghi lịch sử: {action}", {"action": action, "entityType": entity_type, "entityId": entity_id}
+
+
+def act_check_ocr_quality(db, ctx, state, params, actor):
+    doc_id = ctx.get("documentId")
+    doc = db.get(models.ShipmentDocument, doc_id) if doc_id else None
+    if doc is None:
+        return "skipped", "Không có tài liệu trong ngữ cảnh để kiểm tra OCR", {}
+    conf = doc.ocr_confidence
+    fields = doc.ocr_fields or []
+    min_conf = float(params.get("minConfidence", 0.8))
+    pct = _pct(conf)
+    state.update({"documentName": doc.name, "ocrProvider": doc.ocr_provider or "mock", "ocrConfidence": pct})
+    low = conf is None or float(conf) < min_conf or len(fields) == 0
+    detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(fields), "lowQuality": low}
+    if not low:
+        return "success", f"OCR đạt ngưỡng ({pct} · {doc.ocr_provider or 'mock'})", detail
+    if params.get("createTaskOnLow", True) and ctx.get("shipmentId"):
+        title = _render(params.get("taskTitle", "Kiểm tra OCR tài liệu {documentName}"), ctx, state)
+        task, created = _create_task(db, ctx["shipmentId"], title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 1)), actor, dedupe=True)
+        detail.update({"taskId": task.id, "taskCreated": created})
+    return "success", f"OCR thấp/thiếu trường ({pct} · {doc.ocr_provider or 'mock'}) → tạo task kiểm tra", detail
+
+
+def act_create_task(db, ctx, state, params, actor):
+    ship_id = ctx.get("shipmentId")
+    if not ship_id:
+        return "skipped", "Không có lô hàng trong ngữ cảnh", {}
+    title = _render(params.get("title", ""), ctx, state).strip()
+    if not title:
+        return "skipped", "Thiếu tiêu đề task", {}
+    assignee = _render(params.get("assignee", ctx.get("owner", "Nguyễn Thu Hà")), ctx, state)
+    task, created = _create_task(db, ship_id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=bool(params.get("dedupe", True)))
+    if not created:
+        return "skipped", f"Task đã tồn tại (chưa hoàn thành): {title}", {"taskId": task.id, "existing": True}
+    state.update({"taskId": task.id, "taskTitle": task.title})
+    return "success", f"Đã tạo task: {title} (phụ trách {task.assignee}, hạn {task.due})", {"taskId": task.id, "title": task.title, "assignee": task.assignee, "due": task.due}
+
+
+def act_check_shipment_docs(db, ctx, state, params, actor):
+    ship_id = ctx.get("shipmentId")
+    if not ship_id:
+        return "skipped", "Không có lô hàng trong ngữ cảnh", {}
+    count = db.scalar(select(func.count()).select_from(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship_id)) or 0
+    min_docs = int(params.get("minDocs", 1))
+    state["docCount"] = count
+    detail = {"shipmentId": ship_id, "docCount": count, "minDocs": min_docs}
+    if count >= min_docs:
+        return "success", f"Hồ sơ có {count} tài liệu (đủ tối thiểu {min_docs})", detail
+    if params.get("createTaskOnMissing", True):
+        title = _render(params.get("taskTitle", "Bổ sung ảnh POD / chứng từ cho lô {shipmentId}"), ctx, state)
+        task, created = _create_task(db, ship_id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 2)), actor, dedupe=True)
+        detail.update({"taskId": task.id, "taskCreated": created})
+    return "success", f"Thiếu tài liệu ({count}/{min_docs}) → tạo task bổ sung POD/chứng từ", detail
+
+
+def act_scan_cutoffs(db, ctx, state, params, actor):
+    total = db.scalar(select(func.count()).select_from(models.CutOffDeadline).where(models.CutOffDeadline.docs_updated.is_(False))) or 0
+    limit = max(1, int(params.get("limit", 3)))
+    rows = db.scalars(
+        select(models.CutOffDeadline).where(models.CutOffDeadline.docs_updated.is_(False)).order_by(models.CutOffDeadline.id).limit(limit)
+    ).all()
+    samples = ", ".join(f"{r.shipment_id} ({r.customer})" for r in rows) or "—"
+    state.update({"cutoffCount": total, "cutoffSamples": samples})
+    return "success", f"{total} lô chưa cập nhật chứng từ cut-off", {"count": total, "samples": [r.shipment_id for r in rows]}
+
+
+def act_audit_debit_note(db, ctx, state, params, actor):
+    note_id = ctx.get("noteId")
+    note = db.get(models.DebitNote, note_id) if note_id else None
+    if note is None:
+        return "skipped", "Không có Debit Note trong ngữ cảnh", {}
+    threshold = float(params.get("thresholdM", 10))
+    disc = float(note.discrepancy_m or 0)
+    state.update({"noteCode": note.code, "discrepancyM": f"{disc:g}"})
+    detail = {"noteId": note.id, "code": note.code, "discrepancyM": disc, "thresholdM": threshold}
+    if disc < threshold:
+        summary = f"Debit Note {note.code} lệch {disc:g} Tr — dưới ngưỡng {threshold:g} Tr, chưa cần tạo task."
+        state["noteSummary"] = summary
+        return "success", summary, detail
+    match = re.search(r"[A-Z]{3}-\d{6}", note.shipment or "")
+    ship = db.get(models.Shipment, match.group(0)) if match else None
+    if ship is not None and ship.deleted_at is not None:
+        ship = None
+    if params.get("createTask", True) and ship is not None:
+        title = _render(params.get("taskTitle", "Xử lý chênh lệch Debit Note {noteCode} ({discrepancyM} Tr)"), ctx, state)
+        task, created = _create_task(db, ship.id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 2)), actor, dedupe=True)
+        detail.update({"shipmentId": ship.id, "taskId": task.id, "taskCreated": created})
+        summary = f"Debit Note {note.code} lệch {disc:g} Tr (ngưỡng {threshold:g} Tr) — đã tạo task xử lý cho lô {ship.id}."
+    else:
+        summary = f"Debit Note {note.code} lệch {disc:g} Tr nhưng không tìm thấy lô liên kết trong hệ thống — cần kiểm tra thủ công."
+    state["noteSummary"] = summary
+    return "success", summary, detail
+
+
+def act_notify(db, ctx, state, params, actor):
+    title = _render(params.get("title", "Quy trình tự động hoá"), ctx, state)
+    detail_text = _render(params.get("detail", ""), ctx, state)
+    notif = realtime.queue_notification(db, title, detail_text, params.get("kind", "workflow"), params.get("role", "all"))
+    return "success", f"Đã gửi thông báo: {title}", {"notificationId": notif.id, "role": notif.role}
+
+
+def act_quote_from_rate_card(db, ctx, state, params, actor):
+    ship_id = ctx.get("shipmentId")
+    ship = db.get(models.Shipment, ship_id) if ship_id else None
+    if ship is None or ship.deleted_at is not None:
+        return "skipped", "Không có lô hàng trong ngữ cảnh", {}
+    cards = db.scalars(select(models.RateCard).order_by(models.RateCard.id)).all()
+    if not cards:
+        return "skipped", "Chưa có rate card trong hệ thống", {}
+
+    def norm(v: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", (v or "").lower())
+
+    card = next((c for c in cards if norm(c.mode) and norm(c.mode) in norm(ship.mode)), cards[0])
+    total = (float(card.ocean_unit_price) + float(card.thc_unit_price) + float(card.cfs_unit_price)) * max(1, int(card.containers or 1)) + float(card.docs_fee)
+    quote = f"{total:,.0f}".replace(",", ".") + " ₫"
+    state.update({"rateCard": card.mode, "quoteTotal": quote, "shipmentMode": ship.mode})
+    detail = {"rateCardId": card.id, "rateCardMode": card.mode, "quoteTotal": total, "shipmentMode": ship.mode}
+    if params.get("createTask", True):
+        title = _render(params.get("taskTitle", "Gửi báo giá cho lô {shipmentId}"), ctx, state)
+        task, created = _create_task(db, ship.id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 1)), actor, dedupe=True)
+        detail.update({"taskId": task.id, "taskCreated": created})
+    return "success", f"Rate card {card.mode}: {quote} (lô {ship.mode})", detail
+
+
+_ACTIONS = {
+    "log_history": act_log_history,
+    "check_ocr_quality": act_check_ocr_quality,
+    "create_task": act_create_task,
+    "check_shipment_docs": act_check_shipment_docs,
+    "scan_cutoffs": act_scan_cutoffs,
+    "audit_debit_note": act_audit_debit_note,
+    "notify": act_notify,
+    "quote_from_rate_card": act_quote_from_rate_card,
+}
+
+
+# ---------------- Context & execution ----------------
+
+
+def _base_context(db: Session, wf: models.Workflow, trigger_event: str, context: dict | None, actor) -> dict:
+    ctx = {
+        "workflowId": wf.id,
+        "workflowName": wf.name,
+        "triggerEvent": trigger_event,
+        "triggeredBy": getattr(actor, "name", "Hệ thống"),
+        "oldEta": "—",
+        "newEta": "—",
+        "documentName": "—",
+        "ocrProvider": "—",
+        "ocrConfidence": "—",
+        "noteCode": "—",
+        "discrepancyM": "0",
+        "noteSummary": "Không có Debit Note trong ngữ cảnh.",
+    }
+    ctx.update({k: v for k, v in (context or {}).items() if v is not None})
+
+    ship_id = ctx.get("shipmentId")
+    if isinstance(ship_id, str) and ship_id:
+        ship = db.get(models.Shipment, ship_id)
+        if ship is not None and ship.deleted_at is None:
+            ctx.update({"shipmentId": ship.id, "customer": ship.customer, "shipmentMode": ship.mode, "owner": ship.owner, "hsCode": ship.hs_code, "eta": ship.eta})
+            if ctx.get("newEta") in (None, "", "—"):
+                ctx["newEta"] = ship.eta
+            if ctx.get("oldEta") in (None, "", "—") and trigger_event != "shipment.eta_changed":
+                ctx["oldEta"] = ship.eta
+            if not ctx.get("entityType"):
+                ctx["entityType"] = "shipment"
+                ctx["entityId"] = ship.id
+        else:
+            ctx.pop("shipmentId", None)
+
+    doc_id = ctx.get("documentId")
+    if doc_id:
+        doc = db.get(models.ShipmentDocument, doc_id)
+        if doc is not None:
+            ctx.update(
+                {
+                    "documentId": doc.id,
+                    "documentName": doc.name,
+                    "ocrProvider": doc.ocr_provider or "mock",
+                    "ocrConfidence": _pct(doc.ocr_confidence),
+                    "ocrStatus": doc.ocr_status or "none",
+                }
+            )
+
+    note_id = ctx.get("noteId")
+    if note_id:
+        note = db.get(models.DebitNote, note_id)
+        if note is not None:
+            ctx.update(
+                {
+                    "noteId": note.id,
+                    "noteCode": note.code,
+                    "discrepancyM": f"{float(note.discrepancy_m or 0):g}",
+                    "shipmentRef": note.shipment,
+                    "vendor": note.vendor,
+                }
+            )
+    return ctx
+
+
+def build_manual_context(db: Session, wf: models.Workflow, shipment_id: str | None = None) -> dict:
+    ctx: dict = {}
+    ship = None
+    if shipment_id:
+        ship = db.get(models.Shipment, shipment_id)
+        if ship is None or ship.deleted_at is not None:
+            raise LookupError("Không tìm thấy lô hàng.")
+    else:
+        ship = db.scalars(select(models.Shipment).where(models.Shipment.deleted_at.is_(None)).order_by(models.Shipment.id)).first()
+    if ship is not None:
+        ctx.update({"shipmentId": ship.id, "entityType": "shipment", "entityId": ship.id, "oldEta": "—", "newEta": ship.eta})
+        if wf.event == "document.uploaded":
+            doc = db.scalars(
+                select(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship.id).order_by(models.ShipmentDocument.id.desc())
+            ).first()
+            if doc is not None:
+                ctx.update({"documentId": doc.id, "documentName": doc.name, "ocrProvider": doc.ocr_provider or "mock", "ocrConfidence": _pct(doc.ocr_confidence), "ocrStatus": doc.ocr_status or "none"})
+    if wf.event == "debit_note.reconciled":
+        notes = db.scalars(select(models.DebitNote).order_by(models.DebitNote.id)).all()
+        note = None
+        if notes:
+            note = next((n for n in notes if ship is not None and ship.id in (n.shipment or "")), notes[0])
+        if note is not None:
+            ctx.update(
+                {
+                    "noteId": note.id,
+                    "noteCode": note.code,
+                    "discrepancyM": f"{float(note.discrepancy_m or 0):g}",
+                    "shipmentRef": note.shipment,
+                    "vendor": note.vendor,
+                    "entityType": "debit_note",
+                    "entityId": note.id,
+                }
+            )
+    return ctx
+
+
+def run_workflow(db: Session, wf: models.Workflow, trigger_event: str, context: dict | None, actor) -> models.WorkflowRun:
+    steps = wf.steps or WORKFLOW_DEFS.get(wf.id, {}).get("steps") or DEFAULT_STEPS
+    ctx = _base_context(db, wf, trigger_event, context, actor)
+    started = datetime.now()
+    state: dict = {}
+    results: list[dict] = []
+    logs: list[str] = []
+    failed = False
+
+    for idx, step in enumerate(steps, start=1):
+        action = str(step.get("action", ""))
+        params = step.get("params") or {}
+        if failed:
+            results.append({"index": idx, "action": action, "status": "skipped", "message": "Bỏ qua do bước trước lỗi", "detail": {}, "durationMs": 0})
+            continue
+        t0 = time.perf_counter()
+        pending_len = len(db.info.get("pending_notifications", []))
+        try:
+            handler = _ACTIONS.get(action)
+            if handler is None:
+                raise ValueError(f"Hành động không hỗ trợ: {action}")
+            with db.begin_nested():
+                status, message, detail = handler(db, ctx, state, params, actor)
+            status = status or "success"
+        except Exception as exc:  # noqa: BLE001
+            failed = True
+            status = "failed"
+            message = f"Lỗi: {exc}"[:400]
+            detail = {}
+            pending = db.info.get("pending_notifications")
+            if pending is not None and len(pending) > pending_len:
+                del pending[pending_len:]
+            logger.exception("Workflow %s step %s (%s) failed", wf.id, idx, action)
+        dur = round((time.perf_counter() - t0) * 1000, 1)
+        results.append({"index": idx, "action": action, "status": status, "message": message, "detail": detail or {}, "durationMs": dur})
+        logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] Bước {idx} ({action}) — {status}: {message}")
+
+    finished = datetime.now()
+    wf.runs_today = int(wf.runs_today or 0) + 1
+    ok = sum(1 for r in results if r["status"] == "success")
+    skipped = sum(1 for r in results if r["status"] == "skipped")
+    errors = sum(1 for r in results if r["status"] == "failed")
+    run = models.WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:10]}",
+        workflow_id=wf.id,
+        workflow_name=wf.name,
+        trigger_event=trigger_event,
+        entity_type=ctx.get("entityType") or "",
+        entity_id=ctx.get("entityId") or "",
+        status="failed" if failed else "success",
+        triggered_by=getattr(actor, "name", "Hệ thống"),
+        started_at=started.strftime("%d/%m/%Y %H:%M:%S"),
+        finished_at=finished.strftime("%d/%m/%Y %H:%M:%S"),
+        duration_ms=round((finished - started).total_seconds() * 1000, 1),
+        steps=results,
+        logs=logs,
+        summary=f"{len(results)} bước: {ok} thành công, {skipped} bỏ qua, {errors} lỗi",
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+def emit_event(db: Session, event: str, entity_type: str, entity_id: str, context: dict | None, actor) -> list[models.WorkflowRun]:
+    workflows = db.scalars(
+        select(models.Workflow).where(models.Workflow.active.is_(True), models.Workflow.event == event).order_by(models.Workflow.id)
+    ).all()
+    runs: list[models.WorkflowRun] = []
+    for wf in workflows:
+        payload = {**(context or {}), "entityType": entity_type, "entityId": entity_id}
+        try:
+            runs.append(run_workflow(db, wf, event, payload, actor))
+        except Exception:  # noqa: BLE001
+            logger.exception("Workflow %s failed on event %s", wf.id, event)
+            try:
+                db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+    return runs

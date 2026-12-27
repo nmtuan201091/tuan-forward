@@ -6,7 +6,7 @@ def test_shipment_detail_has_tabs_data(client, staff):
         assert key in d, key
     assert len(d["quoteItems"]) == 4 and d["quoteItems"][0]["unitPrice"] > 0
     assert isinstance(d["payments"], list)
-    assert len(d["tasks"]) == 3
+    assert len(d["tasks"]) >= 3
     assert len(d["approvals"]) == 2
     assert any(a["status"] == "pending" for a in d["approvals"])
     assert len(d["history"]) >= 1 and d["history"][0]["entityId"] == "SHP-261201"

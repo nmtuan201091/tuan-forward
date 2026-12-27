@@ -57,6 +57,7 @@ import type {
   ShipmentTaskInput,
   VisionFeed,
   Workflow,
+  WorkflowRunDetail,
   WorkflowRunResult,
 } from "./types";
 
@@ -81,6 +82,7 @@ const state = {
   claims: structuredClone(mockClaims) as Claim[],
   debitNotes: structuredClone(mockDebitNotes) as DebitNote[],
   workflows: structuredClone(mockWorkflows) as Workflow[],
+  workflowRuns: [] as WorkflowRunDetail[],
   visionFeeds: structuredClone(mockVisionFeeds) as VisionFeed[],
   stages: structuredClone(mockStages) as { id: string; label: string }[],
   risks: structuredClone(mockRisks) as Risk[],
@@ -408,7 +410,20 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const role = currentDevRole();
       return state.notifications.filter((n) => n.role === "all" || n.role === role) as T;
     }
-    if (root === "workflows") return state.workflows as T;
+    if (root === "workflow-runs") {
+      const limit = Math.max(1, Math.min(100, Number(params.get("limit")) || 20));
+      return state.workflowRuns.slice(0, limit) as T;
+    }
+    if (root === "workflows") {
+      if (!id) {
+        return state.workflows.map((w) => ({ ...w, event: w.event || "manual", steps: w.steps || [] })) as T;
+      }
+      if (action === "runs") {
+        const limit = Math.max(1, Math.min(50, Number(params.get("limit")) || 10));
+        return state.workflowRuns.filter((r) => r.workflowId === id).slice(0, limit) as T;
+      }
+      notFound(method, path);
+    }
     if (root === "vision-feeds") return state.visionFeeds as T;
     if (root === "stages") return state.stages as T;
     if (root === "trash") {
@@ -697,9 +712,42 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const wf = state.workflows.find((w) => w.id === id);
       if (!wf) notFound(method, path);
       wf.runsToday += 1;
+      const stepsDef = wf.steps && wf.steps.length ? wf.steps : [{ action: "log_history" }, { action: "create_task" }, { action: "notify" }];
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const stamp = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const steps = stepsDef.map((step, i) => ({
+        index: i + 1,
+        action: step.action,
+        status: "success",
+        message: `Đã thực thi ${step.action} (mock)`,
+        detail: {},
+        durationMs: 3 + i,
+      }));
+      const logs = steps.map(
+        (st) => `[${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}] Bước ${st.index} (${st.action}) — success: ${st.message}`,
+      );
+      const run: WorkflowRunDetail = {
+        id: `wfr-mock-${(++seq).toString(36)}${Date.now().toString(36).slice(-4)}`,
+        workflowId: wf.id,
+        workflowName: wf.name,
+        triggerEvent: "manual",
+        entityType: "shipment",
+        entityId: "SHP-261204",
+        status: "success",
+        triggeredBy: "Demo (mock)",
+        startedAt: stamp,
+        finishedAt: stamp,
+        durationMs: 12,
+        steps,
+        logs,
+        summary: `${steps.length} bước: ${steps.length} thành công, 0 bỏ qua, 0 lỗi`,
+      };
+      state.workflowRuns.unshift(run);
       const result: WorkflowRunResult = {
-        workflow: wf,
-        message: `Đã chạy thử "${wf.name}" — ${wf.runsToday} lượt hôm nay (mô phỏng, chưa gửi thật).`,
+        workflow: { ...wf, event: wf.event || "manual", steps: wf.steps || [] },
+        message: `Đã chạy thử "${wf.name}" — ${wf.runsToday} lượt hôm nay (thực thi ${steps.length} bước, trạng thái success) (mock).`,
+        run,
       };
       return result as T;
     }

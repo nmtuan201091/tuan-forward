@@ -203,6 +203,27 @@ class Workflow(Base):
     time_saved: Mapped[str] = mapped_column(String(80), default="")
     nodes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     sample_logs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    event: Mapped[str] = mapped_column(String(60), default="manual", server_default="manual")
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+
+
+class WorkflowRun(Base):
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(String(60), index=True)
+    workflow_name: Mapped[str] = mapped_column(String(300), default="")
+    trigger_event: Mapped[str] = mapped_column(String(60), default="manual")
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(60), default="")
+    status: Mapped[str] = mapped_column(String(20), default="success")
+    triggered_by: Mapped[str] = mapped_column(String(120), default="")
+    started_at: Mapped[str] = mapped_column(String(30), default="")
+    finished_at: Mapped[str] = mapped_column(String(30), default="")
+    duration_ms: Mapped[float] = mapped_column(Float, default=0)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    logs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    summary: Mapped[str] = mapped_column(Text, default="")
 
 
 class VisionFeed(Base):

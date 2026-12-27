@@ -40,8 +40,8 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **75 passed** (dialect `postgresql`, schema tạo bằng Alembic 6 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract, 4 test mã HS & 8 test POC RAG); SQLite vẫn **75 passed**.
-- Backend + frontend E2E trên PostgreSQL: **ALL PASS (92/92)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
+- pytest full suite trên PostgreSQL: **84 passed** (dialect `postgresql`, schema tạo bằng Alembic 7 migration, gồm 8 test OIDC, hardening, backup, parity, 4 test đăng nhập dev, 12 test Traqo tracking, 3 test quản lý người dùng, 11 test OCR Tesseract, 4 test mã HS, 8 test POC RAG, 5 test workflow engine & 4 test realtime/SSE); SQLite vẫn **84 passed**.
+- Backend + frontend E2E trên PostgreSQL: **ALL PASS (97/97)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR mô phỏng, duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
 ### Test với PostgreSQL thật không cần cài PostgreSQL/Docker (embedded pgserver)
@@ -77,7 +77,7 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (6 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
+- **Đã kiểm chứng (26/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (7 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs`); pytest **25 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (49/49)**.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -194,7 +194,10 @@ cd backend
 | POST | `/debit-notes/{id}/reconcile` | user | Đối soát → status `audited` |
 | GET | `/workflows` | user | 6 quy trình |
 | PATCH | `/workflows/{id}` | **admin** | `{ active: bool }` |
-| POST | `/workflows/{id}/run` | user | Chạy thử (tăng `runsToday`) |
+| POST | `/workflows/{id}/run` | user | Chạy thật các bước (task/thông báo/audit/OCR/cut-off/Debit Note/rate card), tăng `runsToday`, trả `run` chi tiết (steps/logs/summary); body tùy chọn `{shipmentId}`; lô không tồn tại → 404 |
+| GET | `/workflow-runs?limit=` | user | Lịch sử thực thi thật toàn bộ workflow (mới nhất trước) |
+| GET | `/workflows/{id}/runs?limit=` | user | Lịch sử thực thi thật của một workflow |
+| GET | `/notifications/stream` | user | **SSE realtime** thông báo mới theo role (event `ready`/`notification`, heartbeat 15s) |
 | GET | `/vision-feeds` | user | 3 feed kiểm tra POD/container |
 
 Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng nhận camelCase (và snake_case nhờ `populate_by_name`).
@@ -271,11 +274,26 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - **Giới hạn POC:** BM25 lexical (chưa embedding mô hình ngôn ngữ / vector DB Chroma-FAISS-pgvector / rerank); kho tri thức mẫu nhỏ (chưa ingest toàn bộ ECUS, chưa dùng lịch sử lô/chứng từ); chưa cấu hình LLM mặc định; luôn là hỗ trợ tham khảo — không thay thế văn bản pháp luật/tư vấn hải quan.
 
 
+## Workflow engine thật & thông báo realtime (SSE)
+
+- **Engine thật (in-process, không phụ thuộc dịch vụ ngoài):** `app/workflow_engine.py` + `app/workflow_defs.py`.
+  - `Workflow.event` (`manual`, `document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`) + `Workflow.steps` JSON (migration `030e75729e31_workflow_engine_and_runs`; `ensure_workflow_defs` tự bổ sung cho DB cũ khi startup).
+  - **Sự kiện thật từ API** (sau commit, lỗi workflow không làm lỗi thao tác chính): `upload_document` → `document.uploaded`; `PATCH /shipments/{id}` đổi `eta` → `shipment.eta_changed`; `POST /debit-notes/{id}/reconcile` → `debit_note.reconciled`. Chỉ workflow `active` được chạy tự động.
+  - **Actions thật:** `log_history` (audit log), `check_ocr_quality` (tạo task nếu OCR < ngưỡng/thiếu trường), `create_task` (ShipmentTask, chống trùng theo tiêu đề + chưa done), `check_shipment_docs` (task bổ sung POD/chứng từ nếu thiếu), `scan_cutoffs` (đếm cut-off `docs_updated=false` + ví dụ), `audit_debit_note` (chênh lệch ≥ ngưỡng → task trên lô liên kết), `notify` (Notification + SSE), `quote_from_rate_card` (báo giá tham khảo từ rate card khớp mode + task); template placeholder `{shipmentId}`, `{noteCode}`, `{discrepancyM}`, `{oldEta}`, `{newEta}`…
+  - Mỗi bước chạy trong savepoint; lỗi ghi `failed`, bước sau `skipped`; run vẫn lưu (`workflow_runs`: status, trigger_event, entity, triggered_by, started/finished, duration_ms, steps[], logs[], summary). Manual run: `POST /workflows/{id}/run` (body tùy chọn `{shipmentId}`; mặc định lô đầu tiên chưa xoá; context tự chọn tài liệu/Debit Note theo event) trả message `Đã chạy thử "…" — N lượt hôm nay (thực thi k bước, trạng thái …)` + `run`.
+- **Thông báo realtime SSE:** `app/realtime.py` (`NotificationBroker` in-memory) + `GET /notifications/stream` (StreamingResponse `text/event-stream`, headers `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
+  - `queue_notification(db, …)` tạo Notification + xếp payload vào `db.info["pending_notifications"]`; hook SQLAlchemy `after_commit` publish tới subscriber cùng role (hoặc `all`), `after_rollback` xoá pending → không gửi thông báo chưa commit.
+  - Broker an toàn luồng: publish từ thread khác dùng `loop.call_soon_threadsafe`. Subscriber nhận event `ready` khi kết nối, `notification` khi có thông báo, comment `: ping` mỗi 15s; `get_current_user` mở session ngắn để không giữ DB connection suốt stream.
+  - Frontend dùng `fetch` + `ReadableStream` + Authorization Bearer (không dùng EventSource vì không gửi được header), auto reconnect backoff; polling 30s vẫn là fallback. Nginx cần `proxy_buffering off` (đã cấu hình ở `frontend/nginx.conf`).
+- **Test:** `tests/test_workflow_engine.py` 5 test (manual run thật + steps/logs/task/notify/audit/persist + dedupe + 404; chạy tay cả 6 workflow; event upload tài liệu + workflow tắt không trigger; event đổi ETA; event đối soát Debit Note); `tests/test_realtime.py` 4 test (broker lọc role + unsubscribe; queue_notification chỉ publish sau commit, rollback không gửi; tạo approval → admin nhận event qua loop nền; stream yêu cầu auth).
+- **Giới hạn:** in-process/single-worker (multi-worker cần Redis/pub-sub hoặc message broker); chưa gửi email/Zalo/SMS/push thật; chưa có scheduler cron/background job (quét cut-off chạy tay; sự kiện hiện có 3 loại trên); actions thuộc phạm vi POC (8 action), chưa có editor kéo-thả/bước điều kiện rẽ nhánh.
+
+
 ## Test
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 75 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, migrations
+.venv/bin/python -m pytest -q     # 84 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows, soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup

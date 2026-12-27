@@ -521,15 +521,39 @@ class WorkflowOut(CamelModel):
     time_saved: str
     nodes: list[WorkflowNodeOut] = []
     sample_logs: list[str] = []
+    event: str = "manual"
+    steps: list[dict[str, Any]] = []
 
 
 class WorkflowUpdate(CamelModel):
     active: bool
 
 
+class WorkflowRunIn(CamelModel):
+    shipment_id: str | None = None
+
+
+class WorkflowRunDetailOut(CamelModel):
+    id: str
+    workflow_id: str
+    workflow_name: str = ""
+    trigger_event: str = "manual"
+    entity_type: str = ""
+    entity_id: str = ""
+    status: str = "success"
+    triggered_by: str = ""
+    started_at: str = ""
+    finished_at: str = ""
+    duration_ms: float = 0
+    steps: list[dict[str, Any]] = []
+    logs: list[str] = []
+    summary: str = ""
+
+
 class WorkflowRunOut(CamelModel):
     workflow: WorkflowOut
     message: str
+    run: WorkflowRunDetailOut | None = None
 
 
 class VisionZoneOut(CamelModel):

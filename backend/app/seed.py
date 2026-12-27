@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .passwords import hash_password
+from .workflow_defs import WORKFLOW_DEFS
 
 SEED_FILE = Path(__file__).resolve().parent.parent / "seed_data.json"
 
@@ -225,6 +226,8 @@ def seed_if_empty(db: Session) -> None:
                 time_saved=w.get("timeSaved", ""),
                 nodes=w.get("nodes", []),
                 sample_logs=w.get("sampleLogs", []),
+                event=WORKFLOW_DEFS.get(w["id"], {}).get("event", "manual"),
+                steps=WORKFLOW_DEFS.get(w["id"], {}).get("steps", []),
             )
         )
 
@@ -362,3 +365,21 @@ def ensure_default_users(db: Session) -> None:
             )
         )
     db.commit()
+
+
+def ensure_workflow_defs(db: Session) -> None:
+    """Bổ sung event/steps thật cho các workflow đã seed trước đây (chưa có cấu hình bước)."""
+    changed = False
+    for wf in db.query(models.Workflow).all():
+        definition = WORKFLOW_DEFS.get(wf.id)
+        if not definition:
+            continue
+        if not wf.steps:
+            wf.steps = definition.get("steps", [])
+            changed = True
+        desired_event = definition.get("event", "manual")
+        if (not wf.event) or (wf.event == "manual" and desired_event != "manual"):
+            wf.event = desired_event
+            changed = True
+    if changed:
+        db.commit()

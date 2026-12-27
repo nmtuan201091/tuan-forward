@@ -1040,3 +1040,13 @@ Cách nối đề xuất: backend proxy (`/tracking?q=…`) giữ API key, chu�
 - [x] Frontend `RagAskCard` trong tab Hải quan (chip gợi ý, textarea, VI/EN dùng chung `useLang`, badge mode, citations, disclaimer); mock `ragMock.ts` + mock API.
 - [x] `tests/test_rag.py` 8 test → pytest **75 passed** SQLite & PostgreSQL; E2E **92/92 PASS** (3 check RAG); mock probe RAG OK; typecheck + build PASS.
 - [ ] Giới hạn POC: BM25 lexical (chưa embedding/vector DB/rerank); kho tri thức mẫu nhỏ (chưa ingest full ECUS/lô/chứng từ); LLM chưa cấu hình mặc định; cần người kiểm tra & đối chiếu quy định.
+
+
+## 42. Workflow engine thật + thông báo realtime SSE (27/12/2026)
+
+- [x] `app/workflow_defs.py` + `app/workflow_engine.py`: 6 workflow mẫu có event + steps; sự kiện thật (`document.uploaded`, `shipment.eta_changed`, `debit_note.reconciled`) trigger workflow active sau commit; 8 action thật (audit, OCR task, task dedupe, POD docs, scan cutoffs, Debit Note threshold task, notify, rate card quote); savepoint từng bước, lưu `workflow_runs` (steps/logs/summary/duration/triggeredBy); manual run `POST /workflows/{id}/run` + `GET /workflow-runs`, `GET /workflows/{id}/runs`.
+- [x] Migration `030e75729e31_workflow_engine_and_runs` (`workflows.event/steps` + `workflow_runs`), `ensure_workflow_defs` cho DB cũ.
+- [x] `app/realtime.py` broker in-memory + queue_notification + after_commit/after_rollback hooks; `GET /notifications/stream` SSE lọc role, ready/notification/heartbeat; auth mở session ngắn cho SSE; nginx `proxy_buffering off`.
+- [x] Frontend: WorkflowsPage nhật ký thực thi thật (badge, trigger, logs), toggle cập nhật cache ngay; `useNotificationStream` fetch stream + reconnect + cache update; mock workflowRuns + run chi tiết.
+- [x] Tests: `test_workflow_engine.py` 5, `test_realtime.py` 4 → pytest **84 passed** SQLite & PostgreSQL; E2E **97/97 PASS** (5 check mới); mock probe OK; typecheck + build PASS.
+- [ ] Giới hạn: in-process 1 worker (multi-worker cần Redis/pub-sub); chưa gửi email/Zalo/SMS/push thật; chưa có scheduler cron (quét cut-off chạy tay); 8 action POC, chưa có editor kéo-thả/kẽ nhánh.

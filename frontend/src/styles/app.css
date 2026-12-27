@@ -1016,3 +1016,12 @@ code { font-family: var(--ops-mono); font-size: 12px; background: var(--ops-pane
   .rag-form { flex-direction: column; align-items: stretch; }
   .rag-chip { width: 100%; }
 }
+
+/* Workflow engine: nhật ký thực thi thật */
+.wf-runs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--ops-line-soft); }
+.wf-runs .sub-title { margin: 0; font-size: 12.5px; }
+.wf-run { border: 1px solid var(--ops-line-soft); border-radius: 4px; padding: 8px 10px; background: var(--ops-panel-2); display: flex; flex-direction: column; gap: 4px; }
+.wf-run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wf-run-summary { margin: 0; }
+.wf-run-logs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ops-text); }
+.wf-run-logs li { overflow-wrap: anywhere; }
