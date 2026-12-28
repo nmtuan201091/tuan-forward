@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export const STAGE_ORDER = ["new", "booking", "docs", "customs", "transit", "delivered", "billed", "closed"] as const;
 
 export const STAGE_LABELS: Record<string, string> = {
@@ -11,10 +13,21 @@ export const STAGE_LABELS: Record<string, string> = {
   closed: "Đã đóng lô",
 };
 
+const STAGE_LABELS_EN: Record<string, string> = {
+  new: "New",
+  booking: "Booking",
+  docs: "Preparing documents",
+  customs: "Customs",
+  transit: "In transit",
+  delivered: "Delivered",
+  billed: "Invoiced",
+  closed: "Closed",
+};
+
 export const STAGE_OPTIONS = STAGE_ORDER.map((id) => ({ id, label: STAGE_LABELS[id] }));
 
 export function stageLabel(stage: string): string {
-  return STAGE_LABELS[stage] ?? stage;
+  return STAGE_LABELS[stage] ? t(STAGE_LABELS[stage], STAGE_LABELS_EN[stage]) : stage;
 }
 
 export function stageIndex(stage: string): number {
@@ -61,16 +74,17 @@ export function riskBadgeClass(severity: string): string {
   return "badge-neutral";
 }
 
-export const CONTACT_GROUPS: { id: string; label: string }[] = [
-  { id: "customer", label: "Khách hàng" },
-  { id: "carrier", label: "Hãng tàu" },
-  { id: "trucking", label: "Nhà xe / Vận tải" },
-  { id: "logistics", label: "Đại lý / Kho" },
-  { id: "internal", label: "Nội bộ" },
+export const CONTACT_GROUPS: { id: string; label: string; labelEn: string }[] = [
+  { id: "customer", label: "Khách hàng", labelEn: "Customer" },
+  { id: "carrier", label: "Hãng tàu", labelEn: "Shipping line" },
+  { id: "trucking", label: "Nhà xe / Vận tải", labelEn: "Trucking / Transport" },
+  { id: "logistics", label: "Đại lý / Kho", labelEn: "Agent / Warehouse" },
+  { id: "internal", label: "Nội bộ", labelEn: "Internal" },
 ];
 
 export function contactGroupLabel(group: string): string {
-  return CONTACT_GROUPS.find((g) => g.id === group)?.label ?? group;
+  const found = CONTACT_GROUPS.find((g) => g.id === group);
+  return found ? t(found.label, found.labelEn) : group;
 }
 
 export const CLAIM_STATUS_LABELS: Record<string, string> = {
@@ -78,6 +92,19 @@ export const CLAIM_STATUS_LABELS: Record<string, string> = {
   in_progress: "Đang xử lý",
   closed: "Đã đóng",
 };
+
+export function claimStatusLabel(status: string): string {
+  switch (status) {
+    case "open":
+      return t("Mở", "Open");
+    case "in_progress":
+      return t("Đang xử lý", "In progress");
+    case "closed":
+      return t("Đã đóng", "Closed");
+    default:
+      return status;
+  }
+}
 
 export function claimBadgeClass(status: string): string {
   if (status === "closed") return "badge-success";

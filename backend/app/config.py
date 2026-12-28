@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -52,6 +53,16 @@ class Settings(BaseSettings):
     rag_llm_api_key: str = ""
     rag_llm_model: str = ""
     rag_llm_timeout_seconds: float = 20.0
+    # RAG nâng cao: hybrid BM25 + vector (embedding local hash hoặc OpenAI-compatible /embeddings)
+    rag_embedding_provider: str = "hash"  # hash | openai
+    rag_embedding_dim: int = 256
+    rag_embedding_weight: float = 0.35
+    rag_embedding_base_url: str = ""
+    rag_embedding_api_key: str = ""
+    rag_embedding_model: str = ""
+    rag_embedding_timeout_seconds: float = 20.0
+    # File JSON chứa các mã HS nhập từ ECUS (rỗng → backend/knowledge/ecus_hs.json)
+    rag_ecus_file: str = ""
     # Kết nối Gmail: IMAP nhận chứng từ + SMTP gửi email. App Password (có 2FA) hoặc OAuth2 XOAUTH2.
     gmail_address: str = ""
     gmail_app_password: str = ""
@@ -72,6 +83,17 @@ class Settings(BaseSettings):
     # Danh sách ID workflow chạy định kỳ (mặc định chỉ lwf-demdet quét cut-off/DEM-DET).
     workflow_scheduler_seconds: int = 0
     workflow_scheduler_ids: str = "lwf-demdet"
+    # Outbox sự kiện workflow: 0 = dispatch sau request + lúc startup; >0 chạy nền mỗi N giây (tối thiểu 5)
+    outbox_dispatch_seconds: int = 0
+    outbox_batch_size: int = 100
+    outbox_max_attempts: int = 5
+    # Redis pub/sub cho SSE multi-worker (rỗng = in-memory broker)
+    redis_url: str = ""
+    redis_notifications_channel: str = "tunforwarder:notifications"
+    # Backup tự động (JSON + storage local); 0 = tắt
+    backup_dir: str = "./backups"
+    backup_interval_seconds: int = 0
+    backup_retain: int = 10
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -92,6 +114,13 @@ class Settings(BaseSettings):
     @property
     def workflow_scheduler_id_list(self) -> list[str]:
         return [x.strip() for x in self.workflow_scheduler_ids.split(",") if x.strip()]
+
+    @property
+    def ecus_hs_path(self) -> Path:
+        raw = (self.rag_ecus_file or "").strip()
+        if raw:
+            return Path(raw)
+        return Path(__file__).resolve().parent.parent / "knowledge" / "ecus_hs.json"
 
 
 @lru_cache

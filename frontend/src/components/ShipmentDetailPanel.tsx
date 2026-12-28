@@ -15,6 +15,7 @@ import {
 import type { Approval, ApprovalStatus, Shipment, ShipmentDocument } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { formatMoneyM, formatVnd } from "../lib/format";
+import { t as globalT, useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
 import { HsCodeCard } from "./HsCodeCard";
 import { RagAskCard } from "./RagAskCard";
@@ -22,15 +23,15 @@ import { Banner, errorText } from "./ui";
 
 type TabId = "overview" | "booking" | "quote" | "customs" | "invoice" | "tasks" | "documents" | "history";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "overview", label: "Tổng quan" },
-  { id: "booking", label: "Booking" },
-  { id: "quote", label: "Báo giá" },
-  { id: "customs", label: "Hải quan" },
-  { id: "invoice", label: "Hoá đơn & thanh toán" },
-  { id: "tasks", label: "Công việc & Duyệt" },
-  { id: "documents", label: "Tài liệu" },
-  { id: "history", label: "Lịch sử" },
+const TABS: { id: TabId; label: string; labelEn: string }[] = [
+  { id: "overview", label: "Tổng quan", labelEn: "Overview" },
+  { id: "booking", label: "Booking", labelEn: "Booking" },
+  { id: "quote", label: "Báo giá", labelEn: "Quotation" },
+  { id: "customs", label: "Hải quan", labelEn: "Customs" },
+  { id: "invoice", label: "Hoá đơn & thanh toán", labelEn: "Invoice & payments" },
+  { id: "tasks", label: "Công việc & Duyệt", labelEn: "Tasks & approvals" },
+  { id: "documents", label: "Tài liệu", labelEn: "Documents" },
+  { id: "history", label: "Lịch sử", labelEn: "History" },
 ];
 
 const DATE_RE = /^\d{2}\/\d{2}\/\d{4}$/;
@@ -43,20 +44,20 @@ function ocrProviderLabel(provider: string, confidence: number | null): string {
   const pct = Math.round((confidence ?? 0) * 100);
   if (provider === "tesseract") return `OCR Tesseract (local) · ${pct}%`;
   if (provider === "pdf-text") return `OCR PDF text (local) · ${pct}%`;
-  if (provider === "text") return `OCR văn bản (text) · ${pct}%`;
-  return `OCR mô phỏng · ${pct}%`;
+  if (provider === "text") return `${globalT("OCR văn bản (text)", "OCR text")} · ${pct}%`;
+  return `${globalT("OCR mô phỏng", "Simulated OCR")} · ${pct}%`;
 }
 
 function approvalStatus(s: ApprovalStatus): { cls: string; label: string } {
   switch (s) {
     case "approved":
-      return { cls: "badge-success", label: "Đã duyệt" };
+      return { cls: "badge-success", label: globalT("Đã duyệt", "Approved") };
     case "rejected":
-      return { cls: "badge-danger", label: "Từ chối" };
+      return { cls: "badge-danger", label: globalT("Từ chối", "Rejected") };
     case "withdrawn":
-      return { cls: "badge-neutral", label: "Đã thu hồi" };
+      return { cls: "badge-neutral", label: globalT("Đã thu hồi", "Withdrawn") };
     default:
-      return { cls: "badge-warning", label: "Chờ duyệt" };
+      return { cls: "badge-warning", label: globalT("Chờ duyệt", "Pending approval") };
   }
 }
 
@@ -65,13 +66,13 @@ function docKindLabel(kind: string): string {
     case "pdf":
       return "PDF";
     case "img":
-      return "Ảnh";
+      return globalT("Ảnh", "Image");
     case "xls":
       return "Excel/CSV";
     case "doc":
       return "Word";
     default:
-      return "Tệp";
+      return globalT("Tệp", "File");
   }
 }
 
@@ -99,6 +100,7 @@ export function ShipmentDetailPanel({
   onClose: () => void;
   onEdit: (shipment: Shipment) => void;
 }) {
+  const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const detailQuery = useShipmentDetail(shipmentId);
@@ -164,22 +166,22 @@ export function ShipmentDetailPanel({
 
   if (detailQuery.isLoading && !d) {
     return (
-      <section className="card" id="shipDetailCard" aria-label="Hồ sơ lô hàng">
-        <div className="card-body state-card">Đang tải hồ sơ lô {shipmentId}…</div>
+      <section className="card" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
+        <div className="card-body state-card">{t("Đang tải hồ sơ lô {id}…", "Loading shipment profile {id}…", { id: shipmentId })}</div>
       </section>
     );
   }
   if (!d) {
     return (
-      <section className="card" id="shipDetailCard" aria-label="Hồ sơ lô hàng">
+      <section className="card" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
         <div className="card-body state-card">
           <Banner kind="error">{errorText(detailQuery.error)}</Banner>
           <div className="row-actions">
             <button type="button" className="btn btn-outline" onClick={() => void detailQuery.refetch()}>
-              Thử lại
+              {t("Thử lại", "Retry")}
             </button>
             <button type="button" className="btn btn-outline" onClick={onClose}>
-              Đóng
+              {t("Đóng", "Close")}
             </button>
           </div>
         </div>
@@ -194,20 +196,20 @@ export function ShipmentDetailPanel({
     const amount = Number(payAmount);
     const date = payDate.trim();
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Số tiền thanh toán phải lớn hơn 0.");
+      setError(t("Số tiền thanh toán phải lớn hơn 0.", "Payment amount must be greater than 0."));
       return;
     }
     if (!payMethod.trim()) {
-      setError("Chọn phương thức thanh toán.");
+      setError(t("Chọn phương thức thanh toán.", "Select a payment method."));
       return;
     }
     if (date && !DATE_RE.test(date)) {
-      setError("Ngày thanh toán phải theo định dạng dd/mm/yyyy.");
+      setError(t("Ngày thanh toán phải theo định dạng dd/mm/yyyy.", "Payment date must use dd/mm/yyyy format."));
       return;
     }
     const ok = await run(
       () => addPayment.mutateAsync({ amount, method: payMethod.trim(), ref: payRef.trim(), date: date || undefined }),
-      `Đã ghi nhận thanh toán ${formatVnd(amount)}.`,
+      t("Đã ghi nhận thanh toán {amount}.", "Recorded payment {amount}.", { amount: formatVnd(amount) }),
     );
     if (ok) {
       setPayAmount("");
@@ -218,17 +220,17 @@ export function ShipmentDetailPanel({
   const handleAddTask = async () => {
     const title = taskTitle.trim();
     if (!title) {
-      setError("Nhập tiêu đề công việc.");
+      setError(t("Nhập tiêu đề công việc.", "Enter a task title."));
       return;
     }
     const due = taskDue.trim();
     if (due && !DATE_RE.test(due)) {
-      setError("Hạn công việc phải theo định dạng dd/mm/yyyy.");
+      setError(t("Hạn công việc phải theo định dạng dd/mm/yyyy.", "Task due date must use dd/mm/yyyy format."));
       return;
     }
     const ok = await run(
       () => createTask.mutateAsync({ title, assignee: taskAssignee.trim(), due }),
-      `Đã thêm công việc "${title}".`,
+      t("Đã thêm công việc \"{title}\".", "Task \"{title}\" added.", { title }),
     );
     if (ok) {
       setTaskTitle("");
@@ -240,12 +242,12 @@ export function ShipmentDetailPanel({
   const handleCreateApproval = async () => {
     const title = apTitle.trim();
     if (!title) {
-      setError("Nhập tiêu đề yêu cầu duyệt.");
+      setError(t("Nhập tiêu đề yêu cầu duyệt.", "Enter an approval request title."));
       return;
     }
     const ok = await run(
       () => createApproval.mutateAsync({ title, level: Number(apLevel) || 1, note: apNote.trim() }),
-      `Đã gửi yêu cầu duyệt "${title}".`,
+      t("Đã gửi yêu cầu duyệt \"{title}\".", "Approval request \"{title}\" submitted.", { title }),
     );
     if (ok) {
       setApTitle("");
@@ -259,10 +261,10 @@ export function ShipmentDetailPanel({
     setBusy(true);
     try {
       const res = await decideApproval.mutateAsync({ approvalId: a.id, status });
-      if (status === "withdrawn") setMessage(`Đã thu hồi yêu cầu "${a.title}".`);
-      else if (res.status === "approved") setMessage(`Đã duyệt yêu cầu "${a.title}" (đủ ${res.level} cấp).`);
-      else if (res.status === "rejected") setMessage(`Đã từ chối yêu cầu "${a.title}".`);
-      else setMessage(`Đã duyệt cấp ${res.approvedLevel}/${res.level} cho "${a.title}" — chờ cấp tiếp theo.`);
+      if (status === "withdrawn") setMessage(t("Đã thu hồi yêu cầu \"{title}\".", "Request \"{title}\" withdrawn.", { title: a.title }));
+      else if (res.status === "approved") setMessage(t("Đã duyệt yêu cầu \"{title}\" (đủ {level} cấp).", "Request \"{title}\" approved ({level} level(s)).", { title: a.title, level: res.level }));
+      else if (res.status === "rejected") setMessage(t("Đã từ chối yêu cầu \"{title}\".", "Request \"{title}\" rejected.", { title: a.title }));
+      else setMessage(t("Đã duyệt cấp {approved}/{level} cho \"{title}\" — chờ cấp tiếp theo.", "Approved level {approved}/{level} for \"{title}\" — awaiting next level.", { approved: res.approvedLevel, level: res.level, title: a.title }));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -276,7 +278,7 @@ export function ShipmentDetailPanel({
     setOcrBusyId(doc.id);
     try {
       await runOcr.mutateAsync(doc.id);
-      setMessage(`Đã chạy lại OCR cho "${doc.name}".`);
+      setMessage(t("Đã chạy lại OCR cho \"{name}\".", "Re-ran OCR for \"{name}\".", { name: doc.name }));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -286,10 +288,10 @@ export function ShipmentDetailPanel({
 
   const handleUpload = async () => {
     if (!file) {
-      setError("Chọn tệp trước khi tải lên.");
+      setError(t("Chọn tệp trước khi tải lên.", "Choose a file before uploading."));
       return;
     }
-    const ok = await run(() => uploadDoc.mutateAsync(file), `Đã tải lên tài liệu "${file.name}".`);
+    const ok = await run(() => uploadDoc.mutateAsync(file), t("Đã tải lên tài liệu \"{name}\".", "Document \"{name}\" uploaded.", { name: file.name }));
     if (ok) {
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -322,27 +324,27 @@ export function ShipmentDetailPanel({
         </h2>
         <div className="row-actions">
           <button type="button" className="btn btn-outline btn-sm" onClick={() => onEdit(d)}>
-            Sửa lô
+            {t("Sửa lô", "Edit shipment")}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
-            Đóng
+            {t("Đóng", "Close")}
           </button>
         </div>
       </header>
 
-      <div className="tabs" role="tablist" aria-label="Hồ sơ lô hàng">
-        {TABS.map((t) => (
+      <div className="tabs" role="tablist" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
+        {TABS.map((tabDef) => (
           <button
-            key={t.id}
+            key={tabDef.id}
             type="button"
             role="tab"
-            id={`tab-${t.id}`}
-            aria-selected={tab === t.id}
+            id={`tab-${tabDef.id}`}
+            aria-selected={tab === tabDef.id}
             aria-controls="shipTabPanel"
-            className={`tab-btn${tab === t.id ? " is-active" : ""}`}
-            onClick={() => switchTab(t.id)}
+            className={`tab-btn${tab === tabDef.id ? " is-active" : ""}`}
+            onClick={() => switchTab(tabDef.id)}
           >
-            {t.label}
+            {t(tabDef.label, tabDef.labelEn)}
           </button>
         ))}
       </div>
@@ -353,7 +355,7 @@ export function ShipmentDetailPanel({
 
         {tab === "overview" && (
           <>
-            <div className="stepper" aria-label="Chặng của lô">
+            <div className="stepper" aria-label={t("Chặng của lô", "Shipment stage")}>
               {STAGE_OPTIONS.map((s, i) => {
                 const idx = stageIndex(d.stage);
                 return (
@@ -362,70 +364,70 @@ export function ShipmentDetailPanel({
                     className={`step${idx > i ? " done" : idx === i ? " current" : ""}`}
                     aria-current={idx === i ? "step" : undefined}
                   >
-                    {s.label}
+                    {stageLabel(s.id)}
                   </span>
                 );
               })}
             </div>
             <div className="detail-grid">
-              <Info label="Tuyến">{d.route}</Info>
-              <Info label="Phương thức / Dịch vụ">{d.mode}{d.service ? ` · ${d.service}` : ""}</Info>
+              <Info label={t("Tuyến", "Route")}>{d.route}</Info>
+              <Info label={t("Phương thức / Dịch vụ", "Mode / Service")}>{d.mode}{d.service ? ` · ${d.service}` : ""}</Info>
               <Info label="Incoterm">{d.incoterm || "—"}</Info>
               <Info label="ETD / ETA">{d.etd} → {d.eta}</Info>
-              <Info label="Phụ trách">{d.owner}</Info>
-              <Info label="Mặt hàng / HS Code">{d.cargo || "—"}{d.hsCode ? ` · ${d.hsCode}` : ""}</Info>
-              <Info label="Kiện / Trọng lượng / CBM">{d.cartons} kiện · {d.grossKg} kg · {d.cbm} CBM</Info>
-              <Info label="Booking / Hãng tàu">{d.bookingNo || "—"}{d.carrier ? ` · ${d.carrier}` : ""}</Info>
-              <Info label="Báo giá">{formatMoneyM(d.quoteAmount)} · {d.quoteStatus || "—"}</Info>
-              <Info label="Hải quan">{d.customsStatus || "—"}{d.customsDecl ? ` · ${d.customsDecl}` : ""}</Info>
-              <Info label="Hoá đơn">{d.invoiceNo || "—"} · {formatVnd(d.invoiceAmount)}</Info>
-              <Info label="Đã thu">{formatVnd(d.paidAmount)}</Info>
-              <Info label="Ngày tạo / cập nhật">{d.createdAt} · {d.updatedAt}</Info>
+              <Info label={t("Phụ trách", "Owner")}>{d.owner}</Info>
+              <Info label={t("Mặt hàng / HS Code", "Cargo / HS Code")}>{d.cargo || "—"}{d.hsCode ? ` · ${d.hsCode}` : ""}</Info>
+              <Info label={t("Kiện / Trọng lượng / CBM", "Packages / Weight / CBM")}>{t("{n} kiện", "{n} package(s)", { n: d.cartons })} · {d.grossKg} kg · {d.cbm} CBM</Info>
+              <Info label={t("Booking / Hãng tàu", "Booking / Carrier")}>{d.bookingNo || "—"}{d.carrier ? ` · ${d.carrier}` : ""}</Info>
+              <Info label={t("Báo giá", "Quote")}>{formatMoneyM(d.quoteAmount)} · {d.quoteStatus || "—"}</Info>
+              <Info label={t("Hải quan", "Customs")}>{d.customsStatus || "—"}{d.customsDecl ? ` · ${d.customsDecl}` : ""}</Info>
+              <Info label={t("Hoá đơn", "Invoice")}>{d.invoiceNo || "—"} · {formatVnd(d.invoiceAmount)}</Info>
+              <Info label={t("Đã thu", "Paid")}>{formatVnd(d.paidAmount)}</Info>
+              <Info label={t("Ngày tạo / cập nhật", "Created / updated")}>{d.createdAt} · {d.updatedAt}</Info>
             </div>
-            {d.note && <p className="detail-note">Ghi chú: {d.note}</p>}
+            {d.note && <p className="detail-note">{t("Ghi chú:", "Notes:")} {d.note}</p>}
           </>
         )}
 
         {tab === "booking" && (
           <>
-            {!d.bookingNo && <p className="empty-note">Lô chưa có thông tin booking.</p>}
+            {!d.bookingNo && <p className="empty-note">{t("Lô chưa có thông tin booking.", "This shipment has no booking information yet.")}</p>}
             <div className="detail-grid">
-              <Info label="Số booking">{d.bookingNo || "—"}</Info>
-              <Info label="Hãng tàu / Đại lý">{d.carrier || "—"}</Info>
-              <Info label="Tàu / Chuyến">{d.vessel || "—"}{d.voyage ? ` · ${d.voyage}` : ""}</Info>
+              <Info label={t("Số booking", "Booking number")}>{d.bookingNo || "—"}</Info>
+              <Info label={t("Hãng tàu / Đại lý", "Carrier / Agent")}>{d.carrier || "—"}</Info>
+              <Info label={t("Tàu / Chuyến", "Vessel / Voyage")}>{d.vessel || "—"}{d.voyage ? ` · ${d.voyage}` : ""}</Info>
               <Info label="ETD / ETA">{d.etd} → {d.eta}</Info>
-              <Info label="Phương thức">{d.mode}</Info>
-              <Info label="Dịch vụ">{d.service || "—"}</Info>
+              <Info label={t("Phương thức", "Mode")}>{d.mode}</Info>
+              <Info label={t("Dịch vụ", "Service")}>{d.service || "—"}</Info>
               <Info label="Incoterm">{d.incoterm || "—"}</Info>
-              <Info label="Phụ trách">{d.owner}</Info>
-              <Info label="Mặt hàng">{d.cargo || "—"}</Info>
+              <Info label={t("Phụ trách", "Owner")}>{d.owner}</Info>
+              <Info label={t("Mặt hàng", "Cargo")}>{d.cargo || "—"}</Info>
               <Info label="HS Code">{d.hsCode || "—"}</Info>
-              <Info label="Số kiện / Trọng lượng">{d.cartons} kiện · {d.grossKg} kg</Info>
-              <Info label="Thể tích (CBM)">{d.cbm}</Info>
+              <Info label={t("Số kiện / Trọng lượng", "Packages / Weight")}>{t("{n} kiện", "{n} package(s)", { n: d.cartons })} · {d.grossKg} kg</Info>
+              <Info label={t("Thể tích (CBM)", "Volume (CBM)")}>{d.cbm}</Info>
             </div>
-            {d.note && <p className="detail-note">Ghi chú: {d.note}</p>}
+            {d.note && <p className="detail-note">{t("Ghi chú:", "Notes:")} {d.note}</p>}
           </>
         )}
 
         {tab === "quote" && (
           <>
             <div className="mini-stats">
-              <div><span>Trạng thái báo giá</span><strong>{d.quoteStatus || "—"}</strong></div>
-              <div><span>Tổng giá trị</span><strong>{formatMoneyM(d.quoteAmount)}</strong></div>
-              <div><span>Số dòng phí</span><strong>{d.quoteItems.length}</strong></div>
+              <div><span>{t("Trạng thái báo giá", "Quote status")}</span><strong>{d.quoteStatus || "—"}</strong></div>
+              <div><span>{t("Tổng giá trị", "Total value")}</span><strong>{formatMoneyM(d.quoteAmount)}</strong></div>
+              <div><span>{t("Số dòng phí", "Charge lines")}</span><strong>{d.quoteItems.length}</strong></div>
             </div>
             {d.quoteItems.length === 0 ? (
-              <p className="empty-note">Lô chưa có báo giá / bảng phí.</p>
+              <p className="empty-note">{t("Lô chưa có báo giá / bảng phí.", "This shipment has no quotation / charge schedule yet.")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Hạng mục phí</th>
-                      <th>SL</th>
-                      <th>Đơn vị</th>
-                      <th>Đơn giá</th>
-                      <th>Thành tiền</th>
+                      <th>{t("Hạng mục phí", "Charge item")}</th>
+                      <th>{t("SL", "Qty")}</th>
+                      <th>{t("Đơn vị", "Unit")}</th>
+                      <th>{t("Đơn giá", "Unit price")}</th>
+                      <th>{t("Thành tiền", "Amount")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -448,12 +450,12 @@ export function ShipmentDetailPanel({
         {tab === "customs" && (
           <>
             <div className="detail-grid">
-              <Info label="Trạng thái hải quan"><span className={`badge ${d.customsStatus === "cleared" ? "badge-success" : d.customsStatus === "pending" ? "badge-warning" : "badge-info"}`}>{d.customsStatus || "—"}</span></Info>
-              <Info label="Số tờ khai">{d.customsDecl || "—"}</Info>
-              <Info label="Phụ trách">{d.owner}</Info>
-              <Info label="Cập nhật gần nhất">{d.updatedAt}</Info>
+              <Info label={t("Trạng thái hải quan", "Customs status")}><span className={`badge ${d.customsStatus === "cleared" ? "badge-success" : d.customsStatus === "pending" ? "badge-warning" : "badge-info"}`}>{d.customsStatus || "—"}</span></Info>
+              <Info label={t("Số tờ khai", "Declaration number")}>{d.customsDecl || "—"}</Info>
+              <Info label={t("Phụ trách", "Owner")}>{d.owner}</Info>
+              <Info label={t("Cập nhật gần nhất", "Last updated")}>{d.updatedAt}</Info>
             </div>
-            {!d.customsDecl && <p className="empty-note">Chưa có tờ khai hải quan cho lô này.</p>}
+            {!d.customsDecl && <p className="empty-note">{t("Chưa có tờ khai hải quan cho lô này.", "No customs declaration for this shipment yet.")}</p>}
             <HsCodeCard initialCode={d.hsCode} />
             <RagAskCard />
           </>
@@ -462,25 +464,25 @@ export function ShipmentDetailPanel({
         {tab === "invoice" && (
           <>
             <div className="mini-stats">
-              <div><span>Số hoá đơn</span><strong>{d.invoiceNo || "Chưa xuất"}</strong></div>
-              <div><span>Giá trị hoá đơn</span><strong>{formatVnd(d.invoiceAmount)}</strong></div>
-              <div><span>Đã thu</span><strong>{formatVnd(d.paidAmount)}</strong></div>
-              <div><span>Còn lại</span><strong className={outstanding > 0 ? "text-danger" : ""}>{formatVnd(outstanding)}</strong></div>
+              <div><span>{t("Số hoá đơn", "Invoice number")}</span><strong>{d.invoiceNo || t("Chưa xuất", "Not issued")}</strong></div>
+              <div><span>{t("Giá trị hoá đơn", "Invoice value")}</span><strong>{formatVnd(d.invoiceAmount)}</strong></div>
+              <div><span>{t("Đã thu", "Paid")}</span><strong>{formatVnd(d.paidAmount)}</strong></div>
+              <div><span>{t("Còn lại", "Remaining")}</span><strong className={outstanding > 0 ? "text-danger" : ""}>{formatVnd(outstanding)}</strong></div>
             </div>
-            {d.invoiceAmount === 0 && <p className="empty-note">Lô chưa xuất hoá đơn — thanh toán vẫn được ghi nhận vào “Đã thu”.</p>}
+            {d.invoiceAmount === 0 && <p className="empty-note">{t("Lô chưa xuất hoá đơn — thanh toán vẫn được ghi nhận vào “Đã thu”.", "This shipment has no invoice yet — payments are still recorded under “Paid”.")}</p>}
 
-            <h3 className="sub-title">Lịch sử thanh toán</h3>
+            <h3 className="sub-title">{t("Lịch sử thanh toán", "Payment history")}</h3>
             {d.payments.length === 0 ? (
-              <p className="empty-note">Chưa có thanh toán nào được ghi nhận.</p>
+              <p className="empty-note">{t("Chưa có thanh toán nào được ghi nhận.", "No payments recorded yet.")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Ngày</th>
-                      <th>Số tiền</th>
-                      <th>Phương thức</th>
-                      <th>Tham chiếu</th>
+                      <th>{t("Ngày", "Date")}</th>
+                      <th>{t("Số tiền", "Amount")}</th>
+                      <th>{t("Phương thức", "Method")}</th>
+                      <th>{t("Tham chiếu", "Reference")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -497,30 +499,30 @@ export function ShipmentDetailPanel({
               </div>
             )}
 
-            <h3 className="sub-title">Ghi nhận thanh toán</h3>
-            <div className="inline-form" role="group" aria-label="Ghi nhận thanh toán">
+            <h3 className="sub-title">{t("Ghi nhận thanh toán", "Record payment")}</h3>
+            <div className="inline-form" role="group" aria-label={t("Ghi nhận thanh toán", "Record payment")}>
               <label className="field">
-                <span>Ngày (dd/mm/yyyy)</span>
-                <input className="input" type="text" value={payDate} onChange={(e) => setPayDate(e.target.value)} aria-label="Ngày thanh toán" />
+                <span>{t("Ngày (dd/mm/yyyy)", "Date (dd/mm/yyyy)")}</span>
+                <input className="input" type="text" value={payDate} onChange={(e) => setPayDate(e.target.value)} aria-label={t("Ngày thanh toán", "Payment date")} />
               </label>
               <label className="field">
-                <span>Số tiền (VNĐ)</span>
-                <input className="input" type="number" min={1} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="50000000" aria-label="Số tiền thanh toán" />
+                <span>{t("Số tiền (VNĐ)", "Amount (VND)")}</span>
+                <input className="input" type="number" min={1} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="50000000" aria-label={t("Số tiền thanh toán", "Payment amount")} />
               </label>
               <label className="field">
-                <span>Phương thức</span>
-                <select className="input" value={payMethod} onChange={(e) => setPayMethod(e.target.value)} aria-label="Phương thức thanh toán">
-                  <option>Chuyển khoản</option>
-                  <option>Tiền mặt</option>
-                  <option>Bù trừ</option>
+                <span>{t("Phương thức", "Method")}</span>
+                <select className="input" value={payMethod} onChange={(e) => setPayMethod(e.target.value)} aria-label={t("Phương thức thanh toán", "Payment method")}>
+                  <option value="Chuyển khoản">{t("Chuyển khoản", "Bank transfer")}</option>
+                  <option value="Tiền mặt">{t("Tiền mặt", "Cash")}</option>
+                  <option value="Bù trừ">{t("Bù trừ", "Offset")}</option>
                 </select>
               </label>
               <label className="field">
-                <span>Tham chiếu</span>
-                <input className="input" type="text" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="FT-2612-001" aria-label="Tham chiếu thanh toán" />
+                <span>{t("Tham chiếu", "Reference")}</span>
+                <input className="input" type="text" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="FT-2612-001" aria-label={t("Tham chiếu thanh toán", "Payment reference")} />
               </label>
               <button type="button" className="btn btn-primary inline-form-btn" disabled={busy} onClick={() => void handleAddPayment()}>
-                {busy ? "Đang lưu…" : "Ghi nhận thanh toán"}
+                {busy ? t("Đang lưu…", "Saving…") : t("Ghi nhận thanh toán", "Record payment")}
               </button>
             </div>
           </>
@@ -528,59 +530,68 @@ export function ShipmentDetailPanel({
 
         {tab === "tasks" && (
           <>
-            <h3 className="sub-title">Công việc ({d.tasks.length})</h3>
+            <h3 className="sub-title">{t("Công việc ({n})", "Tasks ({n})", { n: d.tasks.length })}</h3>
             {d.tasks.length === 0 ? (
-              <p className="empty-note">Chưa có công việc nào.</p>
+              <p className="empty-note">{t("Chưa có công việc nào.", "No tasks yet.")}</p>
             ) : (
               <ul className="task-list">
-                {d.tasks.map((t) => (
-                  <li key={t.id} className={`task-row${t.done ? " is-done" : ""}`}>
+                {d.tasks.map((task) => (
+                  <li key={task.id} className={`task-row${task.done ? " is-done" : ""}`}>
                     <input
                       type="checkbox"
-                      checked={t.done}
+                      checked={task.done}
                       disabled={busy}
-                      aria-label={`Đánh dấu ${t.done ? "chưa xong" : "xong"} cho ${t.title}`}
-                      onChange={() => void run(() => updateTask.mutateAsync({ taskId: t.id, patch: { done: !t.done } }), t.done ? "Đã mở lại công việc." : "Đã hoàn thành công việc.")}
+                      aria-label={
+                        task.done
+                          ? t("Đánh dấu chưa xong cho {title}", "Mark {title} as not done", { title: task.title })
+                          : t("Đánh dấu xong cho {title}", "Mark {title} as done", { title: task.title })
+                      }
+                      onChange={() =>
+                        void run(
+                          () => updateTask.mutateAsync({ taskId: task.id, patch: { done: !task.done } }),
+                          task.done ? t("Đã mở lại công việc.", "Task reopened.") : t("Đã hoàn thành công việc.", "Task completed."),
+                        )
+                      }
                     />
                     <div className="task-main">
-                      <strong>{t.title}</strong>
+                      <strong>{task.title}</strong>
                       <span className="cell-sub">
-                        {t.assignee || "Chưa giao"} · {t.due ? `hạn ${t.due}` : "không hạn"} · tạo bởi {t.createdBy || "—"}
+                        {task.assignee || t("Chưa giao", "Unassigned")} · {task.due ? t("hạn {date}", "due {date}", { date: task.due }) : t("không hạn", "no due date")} · {t("tạo bởi", "created by")} {task.createdBy || "—"}
                       </span>
                     </div>
                     <button
                       type="button"
                       className="btn btn-soft-danger btn-sm"
                       disabled={busy}
-                      onClick={() => void run(() => deleteTask.mutateAsync(t.id), `Đã xoá công việc "${t.title}".`)}
+                      onClick={() => void run(() => deleteTask.mutateAsync(task.id), t("Đã xoá công việc \"{title}\".", "Task \"{title}\" deleted.", { title: task.title }))}
                     >
-                      Xoá
+                      {t("Xoá", "Delete")}
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="inline-form" role="group" aria-label="Thêm công việc">
+            <div className="inline-form" role="group" aria-label={t("Thêm công việc", "Add task")}>
               <label className="field">
-                <span>Tiêu đề công việc</span>
-                <input className="input" type="text" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Xác nhận booking với hãng tàu" aria-label="Tiêu đề công việc" />
+                <span>{t("Tiêu đề công việc", "Task title")}</span>
+                <input className="input" type="text" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("Xác nhận booking với hãng tàu", "Confirm booking with the shipping line")} aria-label={t("Tiêu đề công việc", "Task title")} />
               </label>
               <label className="field">
-                <span>Người làm</span>
-                <input className="input" type="text" value={taskAssignee} onChange={(e) => setTaskAssignee(e.target.value)} placeholder="Nguyễn Thu Hà" aria-label="Người làm công việc" />
+                <span>{t("Người làm", "Assignee")}</span>
+                <input className="input" type="text" value={taskAssignee} onChange={(e) => setTaskAssignee(e.target.value)} placeholder="Nguyễn Thu Hà" aria-label={t("Người làm công việc", "Task assignee")} />
               </label>
               <label className="field">
-                <span>Hạn (dd/mm/yyyy)</span>
-                <input className="input" type="text" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} placeholder="22/12/2026" aria-label="Hạn công việc" />
+                <span>{t("Hạn (dd/mm/yyyy)", "Due (dd/mm/yyyy)")}</span>
+                <input className="input" type="text" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} placeholder="22/12/2026" aria-label={t("Hạn công việc", "Task due date")} />
               </label>
               <button type="button" className="btn btn-primary inline-form-btn" disabled={busy} onClick={() => void handleAddTask()}>
-                Thêm công việc
+                {t("Thêm công việc", "Add task")}
               </button>
             </div>
 
-            <h3 className="sub-title">Yêu cầu duyệt ({d.approvals.length})</h3>
+            <h3 className="sub-title">{t("Yêu cầu duyệt ({n})", "Approval requests ({n})", { n: d.approvals.length })}</h3>
             {d.approvals.length === 0 ? (
-              <p className="empty-note">Chưa có yêu cầu duyệt nào.</p>
+              <p className="empty-note">{t("Chưa có yêu cầu duyệt nào.", "No approval requests yet.")}</p>
             ) : (
               <ul className="approval-list">
                 {d.approvals.map((a) => {
@@ -589,23 +600,22 @@ export function ShipmentDetailPanel({
                     <li key={a.id} className="approval-row">
                       <div className="approval-head">
                         <strong>{a.title}</strong>
-                        <span className="badge badge-neutral">Cần {a.level} cấp</span>
-                        <span className="badge badge-info">Đã duyệt {a.approvedLevel}/{a.level}</span>
+                        <span className="badge badge-neutral">{t("Cần {level} cấp", "Requires {level} level(s)", { level: a.level })}</span>
+                        <span className="badge badge-info">{t("Đã duyệt {approved}/{level}", "Approved {approved}/{level}", { approved: a.approvedLevel, level: a.level })}</span>
                         <span className={`badge ${st.cls}`}>{st.label}</span>
                       </div>
                       <div className="cell-sub">
-                        Yêu cầu bởi {a.requestedBy || "—"} · {a.createdAt || "—"}
-                        {a.decidedBy ? ` · xử lý bởi ${a.decidedBy} lúc ${a.decidedAt}` : ""}
+                        {t("Yêu cầu bởi {by} · {created}", "Requested by {by} · {created}", { by: a.requestedBy || "—", created: a.createdAt || "—" })}
+                        {a.decidedBy ? ` · ${t("xử lý bởi {by} lúc {at}", "handled by {by} at {at}", { by: a.decidedBy, at: a.decidedAt })}` : ""}
                       </div>
                       {a.note && <p className="approval-note">{a.note}</p>}
-                      {a.decisionNote && <p className="approval-note">Ý kiến xử lý: {a.decisionNote}</p>}
+                      {a.decisionNote && <p className="approval-note">{t("Ý kiến xử lý:", "Decision note:")} {a.decisionNote}</p>}
                       {a.decisions && a.decisions.length > 0 && (
                         <ul className="decision-list">
                           {a.decisions.map((dec, idx) => (
                             <li key={idx} className="cell-sub">
-                              Cấp {dec.level}:{" "}
-                              {dec.status === "approved" ? "Đã duyệt" : dec.status === "rejected" ? "Từ chối" : "Thu hồi"} bởi {dec.by} lúc{" "}
-                              {dec.at}
+                              {t("Cấp {level}:", "Level {level}:", { level: dec.level })}{" "}
+                              {dec.status === "approved" ? t("Đã duyệt", "Approved") : dec.status === "rejected" ? t("Từ chối", "Rejected") : t("Thu hồi", "Withdrawn")} {t("bởi {by} lúc {at}", "by {by} at {at}", { by: dec.by, at: dec.at })}
                               {dec.note ? ` — ${dec.note}` : ""}
                             </li>
                           ))}
@@ -616,17 +626,17 @@ export function ShipmentDetailPanel({
                           {isAdmin && (
                             <>
                               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void handleDecide(a, "approved")}>
-                                {a.level > 1 ? `Duyệt cấp ${(a.approvedLevel ?? 0) + 1}/${a.level}` : "Duyệt"}
+                                {a.level > 1 ? t("Duyệt cấp {next}/{level}", "Approve level {next}/{level}", { next: (a.approvedLevel ?? 0) + 1, level: a.level }) : t("Duyệt", "Approve")}
                               </button>
                               <button type="button" className="btn btn-soft-danger btn-sm" disabled={busy} onClick={() => void handleDecide(a, "rejected")}>
-                                Từ chối
+                                {t("Từ chối", "Reject")}
                               </button>
                             </>
                           )}
                           <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void handleDecide(a, "withdrawn")}>
-                            Thu hồi
+                            {t("Thu hồi", "Withdraw")}
                           </button>
-                          {!isAdmin && <span className="cell-sub">Chỉ Quản trị được duyệt/từ chối.</span>}
+                          {!isAdmin && <span className="cell-sub">{t("Chỉ Quản trị được duyệt/từ chối.", "Only Admins can approve/reject.")}</span>}
                         </div>
                       )}
                     </li>
@@ -634,25 +644,25 @@ export function ShipmentDetailPanel({
                 })}
               </ul>
             )}
-            <div className="inline-form" role="group" aria-label="Tạo yêu cầu duyệt">
+            <div className="inline-form" role="group" aria-label={t("Tạo yêu cầu duyệt", "Create approval request")}>
               <label className="field">
-                <span>Tiêu đề yêu cầu</span>
-                <input className="input" type="text" value={apTitle} onChange={(e) => setApTitle(e.target.value)} placeholder="Duyệt báo giá gửi khách" aria-label="Tiêu đề yêu cầu duyệt" />
+                <span>{t("Tiêu đề yêu cầu", "Request title")}</span>
+                <input className="input" type="text" value={apTitle} onChange={(e) => setApTitle(e.target.value)} placeholder={t("Duyệt báo giá gửi khách", "Approve quotation to customer")} aria-label={t("Tiêu đề yêu cầu duyệt", "Approval request title")} />
               </label>
               <label className="field">
-                <span>Cấp duyệt</span>
-                <select className="input" value={apLevel} onChange={(e) => setApLevel(e.target.value)} aria-label="Cấp duyệt">
-                  <option value="1">Cấp 1</option>
-                  <option value="2">Cấp 2</option>
-                  <option value="3">Cấp 3</option>
+                <span>{t("Cấp duyệt", "Approval level")}</span>
+                <select className="input" value={apLevel} onChange={(e) => setApLevel(e.target.value)} aria-label={t("Cấp duyệt", "Approval level")}>
+                  <option value="1">{t("Cấp 1", "Level 1")}</option>
+                  <option value="2">{t("Cấp 2", "Level 2")}</option>
+                  <option value="3">{t("Cấp 3", "Level 3")}</option>
                 </select>
               </label>
               <label className="field">
-                <span>Ghi chú</span>
-                <input className="input" type="text" value={apNote} onChange={(e) => setApNote(e.target.value)} placeholder="Lý do / căn cứ duyệt" aria-label="Ghi chú yêu cầu duyệt" />
+                <span>{t("Ghi chú", "Notes")}</span>
+                <input className="input" type="text" value={apNote} onChange={(e) => setApNote(e.target.value)} placeholder={t("Lý do / căn cứ duyệt", "Reason / approval basis")} aria-label={t("Ghi chú yêu cầu duyệt", "Approval request note")} />
               </label>
               <button type="button" className="btn btn-primary inline-form-btn" disabled={busy} onClick={() => void handleCreateApproval()}>
-                Gửi yêu cầu duyệt
+                {t("Gửi yêu cầu duyệt", "Submit approval request")}
               </button>
             </div>
           </>
@@ -664,16 +674,16 @@ export function ShipmentDetailPanel({
               <input
                 ref={fileInputRef}
                 type="file"
-                aria-label="Chọn tệp tài liệu để tải lên"
+                aria-label={t("Chọn tệp tài liệu để tải lên", "Choose document file to upload")}
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
               <button type="button" className="btn btn-primary btn-sm" disabled={busy || !file} onClick={() => void handleUpload()}>
-                {busy ? "Đang tải lên…" : "Tải lên tài liệu"}
+                {busy ? t("Đang tải lên…", "Uploading…") : t("Tải lên tài liệu", "Upload document")}
               </button>
-              <span className="cell-sub">{file ? `${file.name} (${formatBytes(file.size)})` : "Tối đa 10 MB · PDF, ảnh, Excel, Word…"}</span>
+              <span className="cell-sub">{file ? `${file.name} (${formatBytes(file.size)})` : t("Tối đa 10 MB · PDF, ảnh, Excel, Word…", "Max 10 MB · PDF, images, Excel, Word…")}</span>
             </div>
             {d.documents.length === 0 ? (
-              <p className="empty-note">Lô chưa có tài liệu đính kèm.</p>
+              <p className="empty-note">{t("Lô chưa có tài liệu đính kèm.", "This shipment has no attached documents yet.")}</p>
             ) : (
               <ul className="doc-list">
                 {d.documents.map((doc) => (
@@ -682,13 +692,13 @@ export function ShipmentDetailPanel({
                     <div className="doc-main">
                       <strong>{doc.name}</strong>
                       <span className="cell-sub">
-                        {formatBytes(doc.size)} · tải lên {doc.uploadedAt} bởi {doc.uploadedBy || "—"}
+                        {t("{size} · tải lên {at} bởi {by}", "{size} · uploaded {at} by {by}", { size: formatBytes(doc.size), at: doc.uploadedAt, by: doc.uploadedBy || "—" })}
                       </span>
                       {doc.ocrStatus === "done" && doc.ocrFields.length > 0 && (
                         <div className="ocr-box">
                           <div className="ocr-head">
                             <span className="badge badge-info">{ocrProviderLabel(doc.ocrProvider ?? "mock", doc.ocrConfidence)}</span>
-                            <span className="cell-sub">Cần người kiểm tra trước khi dùng</span>
+                            <span className="cell-sub">{t("Cần người kiểm tra trước khi dùng", "Requires human review before use")}</span>
                           </div>
                           <ul className="ocr-fields">
                             {doc.ocrFields.map((f, idx) => (
@@ -708,18 +718,18 @@ export function ShipmentDetailPanel({
                         disabled={busy || ocrBusyId === doc.id}
                         onClick={() => void handleRunOcr(doc)}
                       >
-                        {ocrBusyId === doc.id ? "Đang OCR…" : "Chạy lại OCR"}
+                        {ocrBusyId === doc.id ? t("Đang OCR…", "OCR running…") : t("Chạy lại OCR", "Re-run OCR")}
                       </button>
                       <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleDownload(doc)}>
-                        Tải xuống
+                        {t("Tải xuống", "Download")}
                       </button>
                       <button
                         type="button"
                         className="btn btn-soft-danger btn-sm"
                         disabled={busy}
-                        onClick={() => void run(() => deleteDoc.mutateAsync(doc.id), `Đã xoá tài liệu "${doc.name}".`)}
+                        onClick={() => void run(() => deleteDoc.mutateAsync(doc.id), t("Đã xoá tài liệu \"{name}\".", "Document \"{name}\" deleted.", { name: doc.name }))}
                       >
-                        Xoá
+                        {t("Xoá", "Delete")}
                       </button>
                     </div>
                   </li>
@@ -732,7 +742,7 @@ export function ShipmentDetailPanel({
         {tab === "history" && (
           <>
             {d.history.length === 0 ? (
-              <p className="empty-note">Chưa có lịch sử thao tác.</p>
+              <p className="empty-note">{t("Chưa có lịch sử thao tác.", "No activity history yet.")}</p>
             ) : (
               <ol className="history-list">
                 {d.history.map((h) => (

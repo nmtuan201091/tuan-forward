@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AdminUser, UserCreateInput, UserUpdateInput } from "../api/types";
+import { useI18n } from "../lib/i18n";
 import { Field, Modal } from "./ui";
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/;
@@ -22,6 +23,7 @@ export function UserFormModal({
   onClose: () => void;
   onSubmit: (input: UserCreateInput | UserUpdateInput) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -46,11 +48,11 @@ export function UserFormModal({
     if (!user) {
       const uname = username.trim().toLowerCase();
       if (!USERNAME_RE.test(uname)) {
-        return setLocalError("Tên đăng nhập 3–40 ký tự, bắt đầu bằng chữ/số; chỉ gồm chữ, số, dấu . _ -");
+        return setLocalError(t("Tên đăng nhập 3–40 ký tự, bắt đầu bằng chữ/số; chỉ gồm chữ, số, dấu . _ -", "Username must be 3–40 characters, start with a letter/number; only letters, numbers, . _ -"));
       }
-      if (name.trim().length < 2) return setLocalError("Họ tên phải có ít nhất 2 ký tự");
-      if (!EMAIL_RE.test(email.trim())) return setLocalError("Email không hợp lệ");
-      if (password.length < 6) return setLocalError("Mật khẩu phải có ít nhất 6 ký tự");
+      if (name.trim().length < 2) return setLocalError(t("Họ tên phải có ít nhất 2 ký tự", "Full name must be at least 2 characters"));
+      if (!EMAIL_RE.test(email.trim())) return setLocalError(t("Email không hợp lệ", "Invalid email"));
+      if (password.length < 6) return setLocalError(t("Mật khẩu phải có ít nhất 6 ký tự", "Password must be at least 6 characters"));
       await onSubmit({
         username: uname,
         name: name.trim(),
@@ -60,9 +62,9 @@ export function UserFormModal({
         active,
       });
     } else {
-      if (name.trim().length < 2) return setLocalError("Họ tên phải có ít nhất 2 ký tự");
-      if (!EMAIL_RE.test(email.trim())) return setLocalError("Email không hợp lệ");
-      if (password && password.length < 6) return setLocalError("Mật khẩu mới phải có ít nhất 6 ký tự");
+      if (name.trim().length < 2) return setLocalError(t("Họ tên phải có ít nhất 2 ký tự", "Full name must be at least 2 characters"));
+      if (!EMAIL_RE.test(email.trim())) return setLocalError(t("Email không hợp lệ", "Invalid email"));
+      if (password && password.length < 6) return setLocalError(t("Mật khẩu mới phải có ít nhất 6 ký tự", "New password must be at least 6 characters"));
       const patch: UserUpdateInput = { name: name.trim(), email: email.trim().toLowerCase(), role, active };
       if (password) patch.password = password;
       await onSubmit(patch);
@@ -74,15 +76,15 @@ export function UserFormModal({
   return (
     <Modal
       open={open}
-      title={user ? `Sửa người dùng — ${user.username}` : "Thêm người dùng"}
+      title={user ? t("Sửa người dùng — {username}", "Edit user — {username}", { username: user.username }) : t("Thêm người dùng", "Add user")}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={pending}>
-            Huỷ
+            {t("Huỷ", "Cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void submit()}>
-            {pending ? "Đang lưu…" : user ? "Lưu thay đổi" : "Tạo người dùng"}
+            {pending ? t("Đang lưu…", "Saving…") : user ? t("Lưu thay đổi", "Save changes") : t("Tạo người dùng", "Create user")}
           </button>
         </>
       }
@@ -93,7 +95,7 @@ export function UserFormModal({
             {shownError}
           </p>
         )}
-        <Field label="Tên đăng nhập" htmlFor="user-username">
+        <Field label={t("Tên đăng nhập", "Username")} htmlFor="user-username">
           <input
             id="user-username"
             className="input mono"
@@ -101,13 +103,13 @@ export function UserFormModal({
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={Boolean(user)}
-            placeholder="vd: sales02"
+            placeholder={t("vd: sales02", "e.g. sales02")}
             autoComplete="off"
             spellCheck={false}
-            aria-label="Tên đăng nhập người dùng"
+            aria-label={t("Tên đăng nhập người dùng", "User username")}
           />
         </Field>
-        <Field label="Họ tên" htmlFor="user-name">
+        <Field label={t("Họ tên", "Full name")} htmlFor="user-name">
           <input
             id="user-name"
             className="input"
@@ -115,7 +117,7 @@ export function UserFormModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nguyễn Văn A"
-            aria-label="Họ tên người dùng"
+            aria-label={t("Họ tên người dùng", "User full name")}
           />
         </Field>
         <Field label="Email" htmlFor="user-email" className="form-grid-full">
@@ -127,32 +129,32 @@ export function UserFormModal({
             onChange={(e) => setEmail(e.target.value)}
             placeholder="user@tunforwarder.dev"
             autoComplete="off"
-            aria-label="Email người dùng"
+            aria-label={t("Email người dùng", "User email")}
           />
         </Field>
-        <Field label={user ? "Mật khẩu mới (tuỳ chọn)" : "Mật khẩu"} htmlFor="user-password">
+        <Field label={user ? t("Mật khẩu mới (tuỳ chọn)", "New password (optional)") : t("Mật khẩu", "Password")} htmlFor="user-password">
           <input
             id="user-password"
             className="input"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={user ? "Để trống nếu không đổi" : "Tối thiểu 6 ký tự"}
+            placeholder={user ? t("Để trống nếu không đổi", "Leave blank to keep") : t("Tối thiểu 6 ký tự", "At least 6 characters")}
             autoComplete="new-password"
-            aria-label="Mật khẩu người dùng"
+            aria-label={t("Mật khẩu người dùng", "User password")}
           />
         </Field>
-        <Field label="Vai trò" htmlFor="user-role">
+        <Field label={t("Vai trò", "Role")} htmlFor="user-role">
           <select
             id="user-role"
             className="input"
             value={role}
             onChange={(e) => setRole(e.target.value as "admin" | "staff")}
             disabled={Boolean(isSelf)}
-            aria-label="Vai trò người dùng"
+            aria-label={t("Vai trò người dùng", "User role")}
           >
-            <option value="staff">Nhân viên (staff)</option>
-            <option value="admin">Quản trị (admin)</option>
+            <option value="staff">{t("Nhân viên (staff)", "Staff")}</option>
+            <option value="admin">{t("Quản trị (admin)", "Admin")}</option>
           </select>
         </Field>
         <label className="checkbox-row form-grid-full user-active-row">
@@ -161,16 +163,16 @@ export function UserFormModal({
             checked={active}
             disabled={Boolean(isSelf)}
             onChange={(e) => setActive(e.target.checked)}
-            aria-label="Tài khoản hoạt động"
+            aria-label={t("Tài khoản hoạt động", "Account is active")}
           />
-          <span>Tài khoản đang hoạt động (bỏ tick = khoá đăng nhập)</span>
+          <span>{t("Tài khoản đang hoạt động (bỏ tick = khoá đăng nhập)", "Account is active (uncheck = lock sign-in)")}</span>
         </label>
         {isSelf && (
           <p className="cell-sub form-grid-full">
-            Không thể tự hạ quyền hoặc tự khoá tài khoản đang đăng nhập. Vẫn có thể đổi họ tên, email hoặc mật khẩu.
+            {t("Không thể tự hạ quyền hoặc tự khoá tài khoản đang đăng nhập. Vẫn có thể đổi họ tên, email hoặc mật khẩu.", "You cannot demote or lock your own signed-in account. You can still change your name, email, or password.")}
           </p>
         )}
-        {!user && <p className="cell-sub form-grid-full">Tài khoản mới đăng nhập bằng tên đăng nhập hoặc email ở trang /login (chế độ dev).</p>}
+        {!user && <p className="cell-sub form-grid-full">{t("Tài khoản mới đăng nhập bằng tên đăng nhập hoặc email ở trang /login (chế độ dev).", "New accounts sign in with their username or email on /login (dev mode).")}</p>}
       </div>
     </Modal>
   );

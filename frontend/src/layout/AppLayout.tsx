@@ -4,18 +4,20 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationSt
 import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { LanguageToggle } from "../components/ui";
 import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, UsersIcon, type ViewKey } from "../components/icons";
+import { useI18n } from "../lib/i18n";
 import { applyTheme, readInitialTheme, type Theme } from "../lib/theme";
 
-const NAV: { view: ViewKey; label: string }[] = [
-  { view: "dashboard", label: "Tổng quan" },
-  { view: "shipments", label: "Lô hàng & Booking" },
-  { view: "docs", label: "Chứng từ XNK & Tracking" },
-  { view: "vision", label: "POD, Container & Claims" },
-  { view: "audit", label: "Kiểm soát cước & Debit" },
-  { view: "carriers", label: "Đánh giá Nhà vận chuyển" },
-  { view: "contacts", label: "Danh bạ" },
-  { view: "workflows", label: "Quy trình tự động hóa" },
+const NAV: { view: ViewKey; label: string; labelEn: string }[] = [
+  { view: "dashboard", label: "Tổng quan", labelEn: "Overview" },
+  { view: "shipments", label: "Lô hàng & Booking", labelEn: "Shipments & Booking" },
+  { view: "docs", label: "Chứng từ XNK & Tracking", labelEn: "Trade Docs & Tracking" },
+  { view: "vision", label: "POD, Container & Claims", labelEn: "POD, Container & Claims" },
+  { view: "audit", label: "Kiểm soát cước & Debit", labelEn: "Freight & Debit Control" },
+  { view: "carriers", label: "Đánh giá Nhà vận chuyển", labelEn: "Carrier Scorecards" },
+  { view: "contacts", label: "Danh bạ", labelEn: "Contacts" },
+  { view: "workflows", label: "Quy trình tự động hóa", labelEn: "Automation Workflows" },
 ];
 
 export interface AppOutletContext {
@@ -26,6 +28,7 @@ export interface AppOutletContext {
 }
 
 export function AppLayout() {
+  const { t } = useI18n();
   const [opsId, setOpsId] = useState("ops-export");
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -51,7 +54,7 @@ export function AppLayout() {
     try {
       await markNotification.mutateAsync({ id: n.id, read: true });
     } catch (err) {
-      setNotifError(err instanceof Error ? err.message : "Không đánh dấu được thông báo.");
+      setNotifError(err instanceof Error ? err.message : t("Không đánh dấu được thông báo.", "Could not mark the notification."));
     }
   };
   const handleMarkAll = async () => {
@@ -59,7 +62,7 @@ export function AppLayout() {
     try {
       await markAllNotifications.mutateAsync();
     } catch (err) {
-      setNotifError(err instanceof Error ? err.message : "Không đánh dấu được thông báo.");
+      setNotifError(err instanceof Error ? err.message : t("Không đánh dấu được thông báo.", "Could not mark notifications."));
     }
   };
   const operationsQuery = useOperations();
@@ -80,17 +83,17 @@ export function AppLayout() {
 
   return (
     <div className={`app-shell${menuOpen ? " sidebar-open" : ""}`}>
-      <aside className="sidebar" id="sidebar" aria-label="Điều hướng chính">
+      <aside className="sidebar" id="sidebar" aria-label={t("Điều hướng chính", "Main navigation")}>
         <div className="sidebar-brand">
           <span className="brand-logo">
             <BrandMark />
           </span>
           <div className="brand-text">
             <strong>TunForwarder</strong>
-            <span>Điều hành logistics &amp; chứng từ</span>
+            <span>{t("Điều hành logistics & chứng từ", "Logistics & document operations")}</span>
           </div>
         </div>
-        <nav className="sidebar-nav" aria-label="Các màn vận hành">
+        <nav className="sidebar-nav" aria-label={t("Các màn vận hành", "Operations screens")}>
           {NAV.map((item) => (
             <NavLink
               key={item.view}
@@ -99,7 +102,7 @@ export function AppLayout() {
               onClick={() => setMenuOpen(false)}
             >
               <NavIcon view={item.view} />
-              <span>{item.label}</span>
+              <span>{t(item.label, item.labelEn)}</span>
             </NavLink>
           ))}
           {user?.role === "admin" && (
@@ -109,7 +112,7 @@ export function AppLayout() {
               onClick={() => setMenuOpen(false)}
             >
               <UsersIcon />
-              <span>Người dùng</span>
+              <span>{t("Người dùng", "Users")}</span>
             </NavLink>
           )}
         </nav>
@@ -120,7 +123,7 @@ export function AppLayout() {
             onClick={() => setMenuOpen(false)}
           >
             <TrashIcon />
-            <span>Thùng rác</span>
+            <span>{t("Thùng rác", "Trash")}</span>
           </NavLink>
         </div>
         <div className="sidebar-footer">
@@ -128,42 +131,42 @@ export function AppLayout() {
             <div className="auth-box">
               <div className="auth-box-head">
                 <span>{user.name}</span>
-                <span className="badge badge-demo">{user.role === "staff" ? "Nhân viên" : "Quản trị"} · dev</span>
+                <span className="badge badge-demo">{user.role === "staff" ? t("Nhân viên", "Staff") : t("Quản trị", "Admin")} · dev</span>
               </div>
               <p className="side-note-text">{user.email}</p>
               <select
                 className="input"
-                aria-label="Chọn người dùng mô phỏng"
+                aria-label={t("Chọn người dùng mô phỏng", "Choose simulated user")}
                 value={user.role}
                 onChange={(e) => switchDevUser(e.target.value as UserRole)}
               >
-                <option value="admin">Trần Minh Quân — Quản trị</option>
-                <option value="staff">Nguyễn Thu Hà — Nhân viên</option>
+                <option value="admin">{t("Trần Minh Quân — Quản trị", "Trần Minh Quân — Admin")}</option>
+                <option value="staff">{t("Nguyễn Thu Hà — Nhân viên", "Nguyễn Thu Hà — Staff")}</option>
               </select>
               <p className="side-note-text">
                 {user.role === "admin"
-                  ? "Toàn quyền: xem, thêm, sửa, xoá, duyệt."
-                  : "Được xem/thêm/sửa; không được xoá, duyệt hoặc bật/tắt quy trình."}
+                  ? t("Toàn quyền: xem, thêm, sửa, xoá, duyệt.", "Full access: view, create, edit, delete, approve.")
+                  : t("Được xem/thêm/sửa; không được xoá, duyệt hoặc bật/tắt quy trình.", "Can view/create/edit; cannot delete, approve, or toggle workflows.")}
               </p>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>
-                Đăng xuất
+                {t("Đăng xuất", "Sign out")}
               </button>
             </div>
           ) : user ? (
             <div className="auth-box">
               <div className="auth-box-head">
                 <span>{user.name}</span>
-                <span className="badge badge-demo">{user.role === "admin" ? "Quản trị" : "Nhân viên"}</span>
+                <span className="badge badge-demo">{user.role === "admin" ? t("Quản trị", "Admin") : t("Nhân viên", "Staff")}</span>
               </div>
               <p className="side-note-text">{user.email}</p>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>
-                Đăng xuất
+                {t("Đăng xuất", "Sign out")}
               </button>
             </div>
           ) : null}
           <div className="side-note">
-            <strong>MVP nội bộ</strong>
-            <span>React + Vite + TS + TanStack Query · {isDev ? "mock API" : "OIDC"} · dữ liệu mẫu.</span>
+            <strong>{t("MVP nội bộ", "Internal MVP")}</strong>
+            <span>{t("React + Vite + TS + TanStack Query · {auth} · dữ liệu mẫu.", "React + Vite + TS + TanStack Query · {auth} · sample data.", { auth: isDev ? t("mock API", "mock API") : "OIDC" })}</span>
           </div>
         </div>
       </aside>
@@ -172,7 +175,7 @@ export function AppLayout() {
         <button
           type="button"
           className="sidebar-backdrop"
-          aria-label="Đóng menu điều hướng"
+          aria-label={t("Đóng menu điều hướng", "Close navigation menu")}
           onClick={() => setMenuOpen(false)}
         />
       )}
@@ -182,7 +185,7 @@ export function AppLayout() {
           <button
             type="button"
             className="icon-btn menu-btn"
-            aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
+            aria-label={menuOpen ? t("Đóng menu", "Close menu") : t("Mở menu", "Open menu")}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
           >
@@ -190,14 +193,14 @@ export function AppLayout() {
           </button>
 
           <div className="project-selector">
-            <label htmlFor="opsSelect">Mảng vận hành</label>
+            <label htmlFor="opsSelect">{t("Mảng vận hành", "Operating area")}</label>
             <select
               id="opsSelect"
               value={opsId}
               onChange={(e) => setOpsId(e.target.value)}
               disabled={operationsQuery.isLoading}
             >
-              {operations.length === 0 && <option value={opsId}>Đang tải…</option>}
+              {operations.length === 0 && <option value={opsId}>{t("Đang tải…", "Loading…")}</option>}
               {operations.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.shortName}
@@ -206,14 +209,15 @@ export function AppLayout() {
             </select>
           </div>
 
-          <span className="badge badge-demo">Bản mô phỏng</span>
+          <span className="badge badge-demo">{t("Bản mô phỏng", "Simulation")}</span>
 
           <div className="topbar-right">
+            <LanguageToggle />
             <div className="notif-wrap">
               <button
                 type="button"
                 className="icon-btn notif-btn"
-                aria-label={`Thông báo (${unreadCount} chưa đọc)`}
+                aria-label={t("Thông báo ({count} chưa đọc)", "Notifications ({count} unread)", { count: unreadCount })}
                 aria-expanded={notifOpen}
                 onClick={() => setNotifOpen((v) => !v)}
               >
@@ -221,16 +225,16 @@ export function AppLayout() {
                 {unreadCount > 0 && <span className="notif-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}
               </button>
               {notifOpen && (
-                <div className="notif-panel" role="dialog" aria-label="Thông báo">
+                <div className="notif-panel" role="dialog" aria-label={t("Thông báo", "Notifications")}>
                   <div className="notif-head">
-                    <strong>Thông báo</strong>
+                    <strong>{t("Thông báo", "Notifications")}</strong>
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
                       disabled={markAllNotifications.isPending || unreadCount === 0}
                       onClick={() => void handleMarkAll()}
                     >
-                      {markAllNotifications.isPending ? "Đang xử lý…" : "Đọc tất cả"}
+                      {markAllNotifications.isPending ? t("Đang xử lý…", "Processing…") : t("Đọc tất cả", "Mark all read")}
                     </button>
                   </div>
                   {notifError && (
@@ -239,9 +243,9 @@ export function AppLayout() {
                     </p>
                   )}
                   {notificationsQuery.isLoading ? (
-                    <p className="empty-note">Đang tải…</p>
+                    <p className="empty-note">{t("Đang tải…", "Loading…")}</p>
                   ) : notifications.length === 0 ? (
-                    <p className="empty-note">Không có thông báo nào.</p>
+                    <p className="empty-note">{t("Không có thông báo nào.", "No notifications.")}</p>
                   ) : (
                     <ul className="notif-list">
                       {notifications.map((n) => (
@@ -255,7 +259,7 @@ export function AppLayout() {
                             <span className="notif-body">
                               <span className="notif-title">
                                 {n.title}
-                                {n.role === "admin" && <span className="badge badge-warning">Quản trị</span>}
+                                {n.role === "admin" && <span className="badge badge-warning">{t("Quản trị", "Admin")}</span>}
                               </span>
                               <span className="notif-detail">{n.detail}</span>
                               <span className="notif-time">{n.time}</span>
@@ -271,8 +275,8 @@ export function AppLayout() {
             <button
               type="button"
               className="icon-btn theme-btn"
-              aria-label={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"}
-              title={theme === "dark" ? "Giao diện: Tối" : "Giao diện: Sáng"}
+              aria-label={theme === "dark" ? t("Chuyển giao diện sáng", "Switch to light theme") : t("Chuyển giao diện tối", "Switch to dark theme")}
+              title={theme === "dark" ? t("Giao diện: Tối", "Theme: Dark") : t("Giao diện: Sáng", "Theme: Light")}
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
             >
               <ThemeIcon theme={theme} />

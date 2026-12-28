@@ -6,6 +6,7 @@
   (OpenAI-compatible /v1/chat/completions, vd Ollama) → gọi LLM với ngữ cảnh + citations; lỗi → fallback trích xuất.
 - Không dùng làm nguồn pháp lý cuối cùng: luôn cần đối chiếu ECUS/văn bản hiện hành (human-in-the-loop).
 """
+import hashlib
 import math
 import re
 import unicodedata
@@ -37,6 +38,77 @@ def tokenize(text: str) -> list[str]:
     folded = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
     folded = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
     return [t for t in re.findall(r"[a-z0-9]+", folded) if len(t) >= 2 and t not in _STOPWORDS]
+
+
+def _embedding_dim() -> int:
+    try:
+        return max(16, min(2048, int(settings.rag_embedding_dim or 256)))
+    except (TypeError, ValueError):
+        return 256
+
+
+def _embedding_mode() -> str:
+    provider = (settings.rag_embedding_provider or "hash").strip().lower()
+    if provider == "openai" and (settings.rag_embedding_base_url or "").strip() and (settings.rag_embedding_model or "").strip():
+        return "openai"
+    return "hash"
+
+
+def _hash_embedding(text: str, dim: int) -> list[float]:
+    """Embedding feature-hashing offline (token + char 4-gram + bigram), L2-normalized."""
+    folded = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    folded = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
+    tokens = re.findall(r"[a-z0-9]+", folded)
+    features: list[str] = []
+    for t in tokens:
+        if t in _STOPWORDS:
+            continue
+        features.append("w:" + t)
+        if len(t) >= 4:
+            for i in range(len(t) - 3):
+                features.append("c:" + t[i : i + 4])
+    for a, b in zip(tokens, tokens[1:]):
+        features.append("b:" + a + "_" + b)
+    vec = [0.0] * dim
+    for feat in features:
+        digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
+        idx = int.from_bytes(digest[:4], "little") % dim
+        vec[idx] += 1.0 if digest[4] & 1 else -1.0
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm:
+        vec = [x / norm for x in vec]
+    return vec
+
+
+def _embed_texts(texts: list[str]) -> list[list[float]]:
+    dim = _embedding_dim()
+    if _embedding_mode() == "openai" and texts:
+        base = settings.rag_embedding_base_url.strip().rstrip("/")
+        url = f"{base}/embeddings"
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if settings.rag_embedding_api_key:
+            headers["Authorization"] = f"Bearer {settings.rag_embedding_api_key}"
+        try:
+            with httpx.Client(timeout=settings.rag_embedding_timeout_seconds) as client:
+                resp = client.post(url, json={"model": settings.rag_embedding_model, "input": texts}, headers=headers)
+            if resp.status_code < 400:
+                items = sorted(resp.json().get("data") or [], key=lambda x: x.get("index", 0))
+                vectors = [[float(v) for v in (item.get("embedding") or [])] for item in items]
+                if len(vectors) == len(texts) and all(vectors):
+                    return vectors
+        except Exception:  # noqa: BLE001
+            pass
+    return [_hash_embedding(text, dim) for text in texts]
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(x * x for x in b))
+    if not norm_a or not norm_b:
+        return 0.0
+    return sum(x * y for x, y in zip(a, b)) / (norm_a * norm_b)
 
 
 def _chunk_text(text: str, max_len: int = 800, overlap: int = 80) -> list[str]:
@@ -151,11 +223,16 @@ def _ensure_index() -> dict:
             df[t] = df.get(t, 0) + 1
         entries.append({"doc": doc, "tf": tf, "len": max(1, len(tokens))})
         total_len += max(1, len(tokens))
+    vectors = _embed_texts([f"{e['doc']['title']}\n{e['doc']['text']}" for e in entries])
+    for entry, vec in zip(entries, vectors):
+        entry["vec"] = vec
     _INDEX = {
         "entries": entries,
         "df": df,
         "avgdl": (total_len / len(entries)) if entries else 1.0,
         "n": len(entries),
+        "embedding_provider": _embedding_mode(),
+        "embedding_dim": len(vectors[0]) if vectors else _embedding_dim(),
     }
     return _INDEX
 
@@ -191,11 +268,25 @@ def _search_hits(question: str, top_k: int = 4) -> list[dict]:
     if not q_tokens:
         return []
     query_lower = question.lower()
-    scored = []
+    qvec = _embed_texts([question])[0]
+    try:
+        weight = max(0.0, min(1.0, float(settings.rag_embedding_weight or 0.35)))
+    except (TypeError, ValueError):
+        weight = 0.35
+    candidates: list[tuple[float, float, dict]] = []
     for entry in index["entries"]:
-        s = _score(entry, q_tokens, index, query_lower)
-        if s > 0:
-            scored.append((s, entry["doc"]))
+        raw = _score(entry, q_tokens, index, query_lower)
+        cos = max(0.0, _cosine(qvec, entry.get("vec") or []))
+        if raw <= 0 and cos < 0.25:
+            continue
+        candidates.append((raw, cos, entry))
+    max_raw = max((raw for raw, _, _ in candidates), default=0.0)
+    scored = []
+    for raw, cos, entry in candidates:
+        bm25_norm = (raw / max_raw) if max_raw > 0 else 0.0
+        combined = (1.0 - weight) * bm25_norm + weight * cos
+        if combined > 0:
+            scored.append((combined, entry["doc"]))
     scored.sort(key=lambda x: x[0], reverse=True)
     hits = []
     for score, doc in scored[: max(1, min(top_k, 8))]:
@@ -335,7 +426,10 @@ def index_stats() -> dict:
         "chunks": index["n"],
         "hs_codes": sum(1 for d in docs if d["kind"] == "hs"),
         "policy_docs": sum(1 for d in docs if d["kind"] == "policy"),
-        "retrieval": "bm25",
+        "retrieval": "hybrid-bm25-vector",
+        "embedding_provider": index.get("embedding_provider", _embedding_mode()),
+        "embedding_dim": index.get("embedding_dim", _embedding_dim()),
+        "vector_index": "in-memory-cosine",
         "llm_configured": _llm_configured(),
         "llm_model": settings.rag_llm_model if _llm_configured() else "",
     }

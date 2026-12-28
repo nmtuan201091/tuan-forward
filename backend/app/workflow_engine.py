@@ -12,6 +12,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -487,6 +488,93 @@ def emit_event(db: Session, event: str, entity_type: str, entity_id: str, contex
             except Exception:  # noqa: BLE001
                 pass
     return runs
+
+
+def _actor_dict(actor) -> dict:
+    if actor is None:
+        return {}
+    return {
+        "name": getattr(actor, "name", "Hệ thống"),
+        "email": getattr(actor, "email", ""),
+        "role": getattr(actor, "role", "admin"),
+        "mode": getattr(actor, "mode", "dev"),
+        "user_id": getattr(actor, "user_id", ""),
+    }
+
+
+def queue_event(db: Session, event: str, entity_type: str, entity_id: str, context: dict | None, actor) -> models.WorkflowEventOutbox:
+    """Ghi event vào outbox trong cùng transaction nghiệp vụ (chưa commit)."""
+    row = models.WorkflowEventOutbox(
+        event=event,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        context=context or {},
+        actor=_actor_dict(actor),
+        status="pending",
+        attempts=0,
+        last_error="",
+        created_at=datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+        processed_at="",
+    )
+    db.add(row)
+    return row
+
+
+def dispatch_outbox(db: Session, limit: int | None = None) -> list[models.WorkflowRun]:
+    """Dispatch các event pending trong outbox; lỗi sẽ retry tới outbox_max_attempts."""
+    batch = int(limit or settings.outbox_batch_size or 100)
+    max_attempts = max(1, int(settings.outbox_max_attempts or 5))
+    rows = db.scalars(
+        select(models.WorkflowEventOutbox)
+        .where(models.WorkflowEventOutbox.status == "pending", models.WorkflowEventOutbox.attempts < max_attempts)
+        .order_by(models.WorkflowEventOutbox.id)
+        .limit(batch)
+    ).all()
+    runs: list[models.WorkflowRun] = []
+    for row in rows:
+        row_id = row.id
+        row.status = "processing"
+        row.attempts += 1
+        db.commit()
+        try:
+            actor = SimpleNamespace(**row.actor) if row.actor else None
+            runs.extend(emit_event(db, row.event, row.entity_type, row.entity_id, row.context or {}, actor))
+            row = db.get(models.WorkflowEventOutbox, row_id)
+            if row is not None:
+                row.status = "done"
+                row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                row.last_error = ""
+                db.commit()
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Outbox event #%s lỗi", row_id)
+            try:
+                db.rollback()
+                row = db.get(models.WorkflowEventOutbox, row_id)
+                if row is not None:
+                    row.last_error = str(exc)[:1000]
+                    row.status = "pending" if row.attempts < max_attempts else "failed"
+                    if row.status == "failed":
+                        row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                    db.commit()
+            except Exception:  # noqa: BLE001
+                db.rollback()
+    return runs
+
+
+def recover_outbox(db: Session) -> int:
+    """Trả các event bị kẹt 'processing' (vd tiến trình bị kill giữa chừng) về hàng đợi khi khởi động."""
+    max_attempts = max(1, int(settings.outbox_max_attempts or 5))
+    rows = db.scalars(
+        select(models.WorkflowEventOutbox).where(models.WorkflowEventOutbox.status == "processing")
+    ).all()
+    for row in rows:
+        row.status = "pending" if row.attempts < max_attempts else "failed"
+        if row.status == "failed":
+            row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+            row.last_error = (row.last_error or "Outbox bị kẹt khi khởi động")[:1000]
+    if rows:
+        db.commit()
+    return len(rows)
 
 
 def run_scheduled_workflows(db: Session, workflow_ids: list[str]) -> list[models.WorkflowRun]:

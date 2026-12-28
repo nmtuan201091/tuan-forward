@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRagAsk } from "../api/hooks";
 import { useLang } from "../lib/lang";
 import { errorText } from "./ui";
@@ -22,6 +22,13 @@ export function RagAskCard() {
   const [question, setQuestion] = useState(en ? SUGGESTIONS_EN[0] : SUGGESTIONS_VI[0]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [askedLang, setAskedLang] = useState<"vi" | "en">(lang);
+
+  useEffect(() => {
+    setQuestion((current) =>
+      SUGGESTIONS_VI.includes(current) || SUGGESTIONS_EN.includes(current) ? (en ? SUGGESTIONS_EN[0] : SUGGESTIONS_VI[0]) : current,
+    );
+    setLocalError(null);
+  }, [en]);
 
   const submit = (e?: FormEvent, preset?: string) => {
     e?.preventDefault();

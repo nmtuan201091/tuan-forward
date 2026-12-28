@@ -7,8 +7,8 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%2096-1c6b45)
-![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-60%2F60%20%C2%B7%2020%2F20-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%20105%20%28101%20passed%2C%204%20skipped%29-1c6b45)
+![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-66%2F66%20%C2%B7%2022%2F22-1c6b45)
 
 </div>
 
@@ -16,9 +16,9 @@
 
 TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder: theo dõi lô hàng, cut-off, cảnh báo rủi ro, hồ sơ chứng từ, duyệt nhiều cấp, đối soát Debit Note với rate card hợp đồng, quản lý danh bạ và phân quyền **Quản trị / Nhân viên**. Toàn bộ dữ liệu là **dữ liệu mẫu** phục vụ demo & kiểm thử.
 
-- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (4 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
+- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (10 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
 - **Frontend:** React 19 + Vite 6 + TypeScript strict, TanStack Query v5, TanStack Table v8 + Virtual v3, React Hook Form + Zod v4, React Router v7, `oidc-client-ts`.
-- **Chất lượng:** pytest (SQLite + PostgreSQL thật), E2E Chromium 73 check, QA responsive 60 tổ hợp & contrast WCAG AA (light/dark), CI GitHub Actions (staged), tài liệu vận hành đầy đủ.
+- **Chất lượng:** pytest **105 test (101 passed, 4 skipped khi thiếu Tesseract)** trên SQLite (full suite PostgreSQL đã chạy trước mốc 28/12/2026), E2E Chromium 99 check, QA responsive 66 tổ hợp & contrast WCAG AA (light/dark), CI GitHub Actions, tài liệu vận hành đầy đủ.
 
 ## Ảnh giao diện
 
@@ -46,6 +46,11 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - Trang **`/login`**: form tài khoản/mật khẩu (chế độ dev), hiện/ẩn mật khẩu, ghi nhớ đăng nhập, tài khoản demo điền nhanh, hiển thị lỗi từ backend; chế độ `AUTH_MODE=oidc` ẩn form và hiện nút **Đăng nhập với Keycloak (SSO)**.
 - RBAC thực thi ở backend: **admin** toàn quyền (xoá, duyệt, rate card, khôi phục thùng rác) — **staff** bị chặn `403` ở thao tác quản trị; UI ẩn nút tương ứng, sidebar có nút **Đăng xuất**.
 
+### Ngôn ngữ giao diện VI/EN (i18n toàn app)
+- Nút **VI | EN** trên topbar (và trang đăng nhập) đổi toàn bộ giao diện: sidebar, tiêu đề/trang, bảng, form, modal, toast/lỗi, aria-label; **mặc định tiếng Việt**, lưu `logiai-frontend-lang` (dùng chung với toggle nội dung HS/RAG), đồng bộ `<html lang>`.
+- `frontend/src/lib/i18n.ts` (`useI18n`, `t(vi,en,vars)`); định dạng số/đơn vị theo ngôn ngữ (`Tỷ/Tr` ↔ `B/M`, `vi-VN`/`en-US`); validation form build động theo ngôn ngữ; giữ fallback nhãn tiếng Việt cho các selector E2E chính.
+- Giới hạn: dữ liệu mẫu `frontend/src/data/*` và thông báo lỗi từ backend vẫn theo ngôn ngữ gốc; chưa chạy lại E2E/QA responsive-contrast sau khi thêm i18n (mới xác minh `tsc --noEmit` + `vite build` PASS).
+
 ### Quản lý người dùng & phân quyền (admin)
 - Trang **`/users`** (menu “Người dùng” chỉ hiện với Quản trị): danh sách tài khoản, thống kê, **thêm người dùng**, **sửa** (họ tên, email, vai trò, trạng thái, đặt lại mật khẩu), **khoá/mở khoá**, **xoá** và bảng **ma trận phân quyền** theo vai trò.
 - Vai trò: **Quản trị (admin)** toàn quyền · **Nhân viên (staff)** nghiệp vụ, không xoá/duyệt/rate card/quản lý người dùng (backend trả 403). Không thể tự hạ quyền/tự khoá/tự xoá; luôn giữ ít nhất một Quản trị đang hoạt động.
@@ -67,19 +72,19 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 ### Tra cứu mã HS — mô tả hàng hoá, chính sách & chứng từ
 - Trong tab **Hải quan** của hồ sơ lô: tự động tra mã HS của lô (hoặc nhập mã 6–8 chữ số để tra mã khác) → hiển thị **mô tả hàng hoá**, **chính sách mặt hàng** và **danh mục chứng từ phù hợp** (phân biệt *Bắt buộc* / *Khi cần* — vd C/O khi hưởng ưu đãi FTA, hồ sơ nguồn gốc gỗ, giấy phép nhập khẩu thuốc lá, chứng nhận hợp quy đồ chơi trẻ em…).
 - Nguồn tham khảo **Biểu thuế XNK 2026 (ECUS — help.ecus.net.vn)** kèm link tra cứu; danh mục mẫu 12 mã HS (5 mã của dữ liệu seed + 7 mã minh hoạ chính sách). Mã chưa có trong danh mục → hiển thị thông báo + danh mục chứng từ cơ bản (hoá đơn, packing list, vận đơn, tờ khai, C/O) và link ECUS. Luôn cần đối chiếu quy định hiện hành trước khi khai hải quan.
-- **Song ngữ VI/EN cho nội dung HS & chứng từ:** nút `VI | EN` trong mục HS (lưu `logiai-frontend-lang`, đổi `<html lang>`). Lưu ý: toàn bộ giao diện hiện vẫn là tiếng Việt — chưa có i18n toàn app (nút đổi ngôn ngữ toàn giao diện chưa làm).
+- **Song ngữ VI/EN cho nội dung HS & chứng từ:** nút `VI | EN` trong mục HS (dùng chung key `logiai-frontend-lang` với toggle ngôn ngữ toàn giao diện).
 
-### POC RAG — hỏi đáp chứng từ & chính sách nội bộ
-- Thẻ **“Hỏi đáp chứng từ & chính sách”** trong tab Hải quan: nhập câu hỏi hoặc bấm câu hỏi gợi ý (vd *“Áo jacket nam bằng bông cần chứng từ gì?”* / *“What documents are required to import children's toys?”*) → **tìm kiếm BM25** trên kho tri thức nội bộ (12 mã HS mẫu + 3 tài liệu chính sách trong `backend/knowledge/`) → trả lời **trích xuất kèm citations** ([1] HS 6201.92.00 + danh mục chứng từ, nguồn/tài liệu, score, snippet), hỗ trợ **VI/EN** (dùng chung toggle ngôn ngữ với thẻ HS). Câu hỏi không liên quan → thông báo không tìm thấy, không bịa.
-- Backend: `POST /knowledge/ask` (`{question, topK, lang}`), `GET /knowledge/search?q=&limit=`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin) — `app/rag.py`; hỗ trợ tiếng Việt không dấu nhờ fold dấu; boost khớp chính xác mã HS.
+### RAG — hỏi đáp chứng từ & chính sách nội bộ (hybrid BM25 + vector, ingest ECUS)
+- Thẻ **“Hỏi đáp chứng từ & chính sách”** trong tab Hải quan: nhập câu hỏi hoặc bấm câu hỏi gợi ý (vd *“Áo jacket nam bằng bông cần chứng từ gì?”* / *“What documents are required to import children's toys?”*) → **tìm kiếm hybrid BM25 + vector** trên kho tri thức nội bộ (12 mã HS mẫu + danh mục ECUS nhập thêm + 3 tài liệu chính sách trong `backend/knowledge/`) → trả lời **trích xuất kèm citations** ([1] HS 6201.92.00 + danh mục chứng từ, nguồn/tài liệu, score, snippet), hỗ trợ **VI/EN**. Câu hỏi không liên quan → thông báo không tìm thấy, không bịa.
+- Backend: `POST /knowledge/ask` (`{question, topK, lang}`), `GET /knowledge/search?q=&limit=`, `GET /knowledge/stats`, `POST /knowledge/reindex` (admin), `POST /knowledge/ingest-ecus` (admin, CSV/TSV/JSON/XLSX) — `app/rag.py`, `app/hs_catalog.py`; hỗ trợ tiếng Việt không dấu nhờ fold dấu; boost khớp chính xác mã HS. **RAG nâng cao:** embedding offline feature-hashing (256 chiều, mặc định) hoặc OpenAI-compatible `/embeddings`; điểm hybrid `(1-w)*BM25 + w*cosine`; vector index in-memory cosine (chưa phải vector DB/pgvector); stats trả `embeddingProvider`, `embeddingDim`, `vectorIndex`. CLI nhập ECUS: `backend/scripts/ingest_ecus.py`.
 - **LLM tuỳ chọn:** chưa cấu hình → trả lời trích xuất (`mode: extractive`, ghi chú “POC RAG … chưa cấu hình LLM”); nếu đặt `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` (OpenAI-compatible `/chat/completions`, vd Ollama `http://localhost:11434/v1` + `qwen2.5:3b`) → gọi LLM với ngữ cảnh + citations, lỗi thì fallback trích xuất. Luôn có disclaimer cần đối chiếu ECUS/quy định & người kiểm tra.
 
 ### Quy trình tự động hoá — engine thật & thông báo realtime (SSE)
-- **Engine thật (in-process, miễn phí):** 9 quy trình mẫu (gồm 3 quy trình mới cho `approval.decided`, `payment.recorded`, `shipment.stage_changed`) có `event` + `steps` khai báo (migration `030e75729e31_workflow_engine_and_runs` + bảng `workflow_runs`). Khi sự kiện thật xảy ra trong API — **upload tài liệu** (`document.uploaded`), **đổi ETA lô hàng** (`shipment.eta_changed`), **đối soát Debit Note** (`debit_note.reconciled`), **quyết định duyệt** (`approval.decided`), **ghi nhận thanh toán** (`payment.recorded`), **đổi trạng thái lô** (`shipment.stage_changed`) — các workflow đang bật thực thi thật: ghi audit, kiểm tra chất lượng OCR, tạo task chống trùng, quét cut-off, đối soát Debit Note theo ngưỡng, tính báo giá tham khảo từ rate card, gửi thông báo. Nút **Chạy thử** chạy thật và lưu lịch sử (`GET /workflow-runs`, `GET /workflows/{id}/runs`). Scheduler in-process (`WORKFLOW_SCHEDULER_SECONDS`, mặc định tắt; `WORKFLOW_SCHEDULER_IDS=lwf-demdet`) chạy định kỳ quét cut-off/DEM-DET, ghi run với trigger `scheduler`.
+- **Engine thật (in-process, miễn phí):** 9 quy trình mẫu (gồm 3 quy trình mới cho `approval.decided`, `payment.recorded`, `shipment.stage_changed`) có `event` + `steps` khai báo (migration `030e75729e31_workflow_engine_and_runs` + bảng `workflow_runs`). Khi sự kiện thật xảy ra trong API — **upload tài liệu** (`document.uploaded`), **đổi ETA lô hàng** (`shipment.eta_changed`), **đối soát Debit Note** (`debit_note.reconciled`), **quyết định duyệt** (`approval.decided`), **ghi nhận thanh toán** (`payment.recorded`), **đổi trạng thái lô** (`shipment.stage_changed`) — event được ghi vào **outbox bền** cùng transaction nghiệp vụ, dispatch sau commit/lúc startup/tùy chọn nền, retry tới `OUTBOX_MAX_ATTEMPTS=5` (migration `9c4f2a7b1d3e_hardening_outbox_idempotency` tạo `workflow_event_outbox` + `idempotency_keys`). Các workflow đang bật thực thi thật: ghi audit, kiểm tra chất lượng OCR, tạo task chống trùng, quét cut-off, đối soát Debit Note theo ngưỡng, tính báo giá tham khảo từ rate card, gửi thông báo. Nút **Chạy thử** chạy thật và lưu lịch sử (`GET /workflow-runs`, `GET /workflows/{id}/runs`). Scheduler in-process (`WORKFLOW_SCHEDULER_SECONDS`, mặc định tắt; `WORKFLOW_SCHEDULER_IDS=lwf-demdet`) chạy định kỳ quét cut-off/DEM-DET, ghi run với trigger `scheduler`.
 - **UI Quy trình tự động hoá:** mỗi thẻ hiển thị **Nhật ký thực thi thật** (trạng thái, nguồn kích hoạt *Chạy thử* / *Tự động · sự kiện*, thời gian, thời lượng, người chạy, từng bước + log), bật/tắt cập nhật ngay; nhãn sự kiện & mô tả rõ không còn “mô phỏng”.
 - **Thông báo realtime SSE:** `GET /notifications/stream` (text/event-stream, lọc theo role `all`/`admin`/`staff`, heartbeat 15s); thông báo tạo trong transaction chỉ được đẩy **sau khi commit** (SQLAlchemy `after_commit`), rollback không gửi; frontend kết nối bằng `fetch` + `ReadableStream` (gửi được Bearer token), tự reconnect backoff, chèn thông báo vào React Query cache → chuông/số chưa đọc cập nhật **không cần refresh**; polling 30s vẫn giữ làm fallback. Nginx cấu hình `proxy_buffering off` cho SSE.
-- **Kiểm thử:** backend `tests/test_workflow_engine.py` (9 test) + `tests/test_realtime.py` (4 test); full suite **96 test (92 passed, 4 skipped khi thiếu Tesseract)** trên SQLite; frontend `typecheck` + `build` pass; E2E script đã cập nhật cho 9 workflow nhưng **chưa chạy lại** trong môi trường Windows này.
-- **Giới hạn:** engine + SSE + scheduler chạy in-process (1 worker — multi-worker cần Redis/pub-sub hoặc broker ngoài); scheduler theo chu kỳ giây (chưa có cron biểu thức); chưa gửi email/Zalo/SMS/push thật, chỉ thông báo in-app + SSE (email qua Gmail nếu cấu hình); 9 action POC.
+- **Kiểm thử:** backend `tests/test_workflow_engine.py` (9 test) + `tests/test_realtime.py` (4 test) + `tests/test_advanced_hardening.py` (8 test); full suite **105 test (101 passed, 4 skipped khi thiếu Tesseract)** trên SQLite; frontend `typecheck` + `build` pass; E2E script chưa chạy lại trong môi trường Windows này.
+- **Giới hạn:** engine + SSE + scheduler chạy in-process (1 worker — Redis pub/sub tùy chọn qua `REDIS_URL` cho SSE, nhưng outbox/scheduler chưa có lease phân tán); scheduler theo chu kỳ giây (chưa có cron biểu thức); chưa gửi email/Zalo/SMS/push thật, chỉ thông báo in-app + SSE (email qua Gmail nếu cấu hình); 9 action POC.
 
 ### Kết nối Gmail — nhận chứng từ (IMAP) & gửi email (SMTP)
 - **Gmail connector POC** (`app/gmail.py`, `app/document_ingest.py`, migration `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`): xác thực bằng **App Password** (bật 2FA) hoặc **OAuth2 XOAUTH2** (client id/secret/refresh token); chỉ dùng IMAP/SMTP SSL của Gmail (`imap.gmail.com:993`, `smtp.gmail.com:465`) — chạy trên Linux/macOS/Windows, **không cần Outlook**.
@@ -97,14 +102,15 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 ### Thông báo, audit & vận hành
 - **Thông báo** lưu DB: chuông + badge chưa đọc, panel, đọc từng cái/Đọc tất cả; tự sinh khi tạo/duyệt/từ chối/thu hồi yêu cầu.
 - **Audit log** mọi mutation (ai, lúc nào, làm gì, entity nào, detail); tab Lịch sử trong hồ sơ lô.
-- Structured access log JSON + `X-Request-ID`, security headers + CSP, rate limit theo IP (mặc định 300/phút, upload 30/phút, login 10/phút), backup/restore JSON + thư mục storage.
+- Structured access log JSON + `X-Request-ID`, security headers + CSP, rate limit theo IP (mặc định 300/phút, upload 30/phút, login 10/phút), **Idempotency-Key** cho payment/approval, **outbox bền** cho sự kiện workflow, **Redis pub/sub tùy chọn** cho SSE multi-worker (`REDIS_URL`).
+- **Backup & monitoring:** `POST /admin/backup` (admin) tạo backup timestamp JSON toàn bộ 22 bảng + storage local, dọn theo `BACKUP_RETAIN`, tùy chọn nền `BACKUP_INTERVAL_SECONDS`; `GET /ready` (DB + outbox pending/failed), `GET /metrics` Prometheus text (uptime, shipments, notifications unread, outbox/workflow runs theo status). Lưu ý: backup JSON không thay `pg_dump`/PITR; `/metrics` chưa auth; chưa có alerting.
 - Frontend: code-split theo route + `ErrorBoundary`, focus trap cho modal, responsive 390→1440, contrast WCAG AA light/dark.
 
 ## Công nghệ
 
 | Tầng | Công nghệ |
 | --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (9 migration), PyJWT, httpx, boto3, psycopg, pgserver; OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (10 migration), PyJWT, httpx, boto3, psycopg, pgserver, redis (tùy chọn), openpyxl (ECUS XLSX); OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
 | Frontend | React 19, Vite 6, TypeScript strict, TanStack Query v5, TanStack Table v8, TanStack Virtual v3, React Hook Form, Zod v4, React Router v7, oidc-client-ts |
 | Dữ liệu & hạ tầng | PostgreSQL 16 (production/test) · SQLite (dev nhanh) · Docker Compose (web nginx + api + db; profile `oidc` Keycloak, `s3` MinIO) |
 | Kiểm thử | pytest, FastAPI TestClient, E2E Chromium qua CDP (không phụ thuộc Playwright), QA responsive/contrast scripts |
@@ -184,7 +190,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (9), seed, tests, scripts (backup, with_pg, setup_tesseract), knowledge/ (POC RAG), realtime.py (SSE), workflow_engine.py (engine thật), gmail.py (Gmail IMAP/SMTP), document_ingest.py, storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (10), seed, tests, scripts (backup, ingest_ecus, with_pg, setup_tesseract), knowledge/ (RAG + ECUS), realtime.py (SSE + Redis tùy chọn), workflow_engine.py (engine + outbox), gmail.py (Gmail IMAP/SMTP), document_ingest.py, storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 .github/workflows/    GitHub Actions CI (ci.yml — copy từ deploy/ci)
@@ -206,8 +212,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 ## Giới hạn đã biết
 
-- **POC RAG:** kho tri thức mẫu (12 mã HS + 3 tài liệu chính sách), retrieval **BM25 lexical** — chưa có embedding/vector DB (Chroma/FAISS/pgvector) hay ingest toàn bộ Biểu thuế ECUS/lịch sử lô/chứng từ khách; mặc định trả lời **trích xuất** (chưa cấu hình LLM, có thể cấu hình OpenAI-compatible/Ollama); dữ liệu trả lời tham khảo, cần người kiểm tra.
-- **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Nút VI/EN hiện mới áp dụng cho nội dung HS/chứng từ — **chưa có đổi ngôn ngữ toàn bộ giao diện** (i18n toàn app chưa làm).
+- **RAG:** hybrid BM25 + vector in-memory cosine (embedding hash offline hoặc OpenAI-compatible, fallback hash), ingest ECUS CSV/TSV/JSON/XLSX qua API/CLI; **chưa có vector DB chuyên dụng** (Chroma/FAISS/pgvector), rerank hay crawl tự động toàn bộ ECUS; kho mẫu 12 mã HS + 3 tài liệu + dữ liệu ECUS nhập thêm, chưa dùng lịch sử lô/chứng từ khách; mặc định trả lời **trích xuất** (LLM tuỳ chọn OpenAI-compatible/Ollama); luôn cần người kiểm tra/đối chiếu quy định.
+- **Tra cứu mã HS:** danh mục mẫu 12 mã (curated) + dữ liệu ECUS nhập thêm qua API/CLI — không phải toàn bộ Biểu thuế XNK; trang ECUS là công cụ tĩnh không có API công khai nên chưa đồng bộ tự động, cần đối chiếu ECUS/văn bản pháp luật trước khi khai. Đã có i18n toàn giao diện VI/EN (mặc định VI).
 - **OCR:** đã dùng **Tesseract local** (free, offline) cho ảnh/PDF scan (`vie+eng`); PDF có text dùng `pdftotext` (poppler). Cần cài `tesseract-ocr` (+ `vie.traineddata` qua `backend/scripts/setup_tesseract.py`) và `poppler-utils`; thiếu binary/ngôn ngữ → tự fallback mô phỏng. Chưa có OCR thương mại/LLM cho bảng biểu phức tạp; kết quả vẫn cần người kiểm tra (human-in-the-loop).
 - **Container tracking là nguồn bên thứ ba (Traqo Ocean):** gói Free giới hạn **4 slot/30 ngày** (mỗi container/BL mới chiếm 1 slot, vượt trả HTTP 402), **30 req/phút**, dữ liệu live refresh ~12 giờ/lần (4 giờ/lần trong 48h trước arrival) — không phải realtime; dữ liệu sandbox/mock là mẫu, không dùng để đối soát thật.
 - **Debit Note/rate card** và đối soát theo mô hình mẫu — chưa nối hãng tàu/hải quan thật; **thông báo** đã đẩy realtime SSE in-process + polling 30 giây fallback; **gửi email** đã có qua Gmail connector (SMTP/API/action `send_email`) khi cấu hình Gmail, chưa gửi Zalo/SMS/push; **workflow engine** chạy thật theo 6 loại sự kiện/tay + scheduler in-process (multi-worker cần Redis/pub-sub), scheduler theo chu kỳ giây (chưa có cron biểu thức), 9 action POC (audit/task/thông báo/OCR/cut-off/Debit Note/rate card/email); duyệt nhiều cấp dùng chung quyền admin.

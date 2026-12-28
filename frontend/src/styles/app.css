@@ -975,6 +975,9 @@ html[data-theme="dark"] .notif-count {
 .hs-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hs-lang-toggle { display: inline-flex; gap: 4px; }
 .hs-lang-toggle .btn { min-width: 38px; }
+.lang-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.lang-toggle .btn { min-width: 36px; padding-inline: 8px; }
+.login-panel-actions { display: flex; align-items: center; gap: 8px; }
 .hs-source-link { font-size: 12px; font-weight: 600; color: var(--ops-navy); text-decoration: none; }
 .hs-source-link:hover, .hs-source-link:focus-visible { text-decoration: underline; }
 .hs-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }

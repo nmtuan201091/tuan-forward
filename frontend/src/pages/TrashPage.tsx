@@ -4,9 +4,11 @@ import type { Contact, Shipment } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { formatVnd } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import { contactGroupLabel, stageBadgeClass, stageLabel } from "../lib/shipment";
 
 export function TrashPage() {
+  const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const trashQuery = useTrash();
@@ -22,7 +24,7 @@ export function TrashPage() {
     setBusyId(s.id);
     try {
       await restoreShipment.mutateAsync(s.id);
-      setMessage(`Đã khôi phục lô ${s.id} (${s.customer}).`);
+      setMessage(t("Đã khôi phục lô {id} ({customer}).", "Shipment {id} restored ({customer}).", { id: s.id, customer: s.customer }));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -36,7 +38,7 @@ export function TrashPage() {
     setBusyId(c.id);
     try {
       await restoreContact.mutateAsync(c.id);
-      setMessage(`Đã khôi phục liên hệ "${c.name}".`);
+      setMessage(t("Đã khôi phục liên hệ \"{name}\".", "Contact \"{name}\" restored.", { name: c.name }));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -44,13 +46,13 @@ export function TrashPage() {
     }
   };
 
-  if (trashQuery.isLoading) return <LoadingCard text="Đang tải thùng rác…" />;
+  if (trashQuery.isLoading) return <LoadingCard text={t("Đang tải thùng rác…", "Loading trash…")} />;
   if (trashQuery.error && !trashQuery.data) {
     return (
       <div className="page">
         <Banner kind="error">{errorText(trashQuery.error)}</Banner>
         <button type="button" className="btn btn-outline" onClick={() => void trashQuery.refetch()}>
-          Thử lại
+          {t("Thử lại", "Retry")}
         </button>
       </div>
     );
@@ -62,13 +64,13 @@ export function TrashPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Thùng rác"
-        subtitle="Lô hàng & liên hệ đã xoá mềm — dữ liệu (tài liệu, công việc, thanh toán, duyệt) vẫn được giữ để khôi phục."
-        badge={<span className="badge badge-neutral">{shipments.length + contacts.length} mục</span>}
+        title={t("Thùng rác", "Trash")}
+        subtitle={t("Lô hàng & liên hệ đã xoá mềm — dữ liệu (tài liệu, công việc, thanh toán, duyệt) vẫn được giữ để khôi phục.", "Soft-deleted shipments & contacts — data (documents, tasks, payments, approvals) is retained for restore.")}
+        badge={<span className="badge badge-neutral">{shipments.length + contacts.length} {t("mục", "items")}</span>}
       />
 
       {!isAdmin && (
-        <Banner kind="info">Bạn đang ở vai trò Nhân viên — chỉ xem được thùng rác, không được khôi phục.</Banner>
+        <Banner kind="info">{t("Bạn đang ở vai trò Nhân viên — chỉ xem được thùng rác, không được khôi phục.", "You are in the Staff role — you can view trash, but cannot restore items.")}</Banner>
       )}
       {message && <Banner kind="success">{message}</Banner>}
       {error && <Banner kind="error">{error}</Banner>}
@@ -76,22 +78,22 @@ export function TrashPage() {
       <section className="card" aria-labelledby="trashShipTitle">
         <header className="card-header">
           <h2 className="card-title" id="trashShipTitle">
-            Lô hàng đã xoá <span className="badge badge-neutral">{shipments.length}</span>
+            {t("Lô hàng đã xoá", "Deleted shipments")} <span className="badge badge-neutral">{shipments.length}</span>
           </h2>
         </header>
         {shipments.length === 0 ? (
-          <p className="empty-note">Thùng rác không có lô hàng nào.</p>
+          <p className="empty-note">{t("Thùng rác không có lô hàng nào.", "Trash has no shipments.")}</p>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Mã lô</th>
-                  <th>Khách hàng</th>
-                  <th>Chặng</th>
-                  <th>Hoá đơn</th>
-                  <th>Xoá lúc</th>
-                  <th>Thao tác</th>
+                  <th>{t("Mã lô", "Shipment ID")}</th>
+                  <th>{t("Khách hàng", "Customer")}</th>
+                  <th>{t("Chặng", "Stage")}</th>
+                  <th>{t("Hoá đơn", "Invoice")}</th>
+                  <th>{t("Xoá lúc", "Deleted at")}</th>
+                  <th>{t("Thao tác", "Action")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -112,10 +114,10 @@ export function TrashPage() {
                           disabled={busyId === s.id}
                           onClick={() => void handleRestoreShipment(s)}
                         >
-                          {busyId === s.id ? "Đang khôi phục…" : "Khôi phục"}
+                          {busyId === s.id ? t("Đang khôi phục…", "Restoring…") : t("Khôi phục", "Restore")}
                         </button>
                       ) : (
-                        <span className="cell-sub">Chỉ Quản trị</span>
+                        <span className="cell-sub">{t("Chỉ Quản trị", "Admin only")}</span>
                       )}
                     </td>
                   </tr>
@@ -129,21 +131,21 @@ export function TrashPage() {
       <section className="card" aria-labelledby="trashContactTitle">
         <header className="card-header">
           <h2 className="card-title" id="trashContactTitle">
-            Liên hệ đã xoá <span className="badge badge-neutral">{contacts.length}</span>
+            {t("Liên hệ đã xoá", "Deleted contacts")} <span className="badge badge-neutral">{contacts.length}</span>
           </h2>
         </header>
         {contacts.length === 0 ? (
-          <p className="empty-note">Thùng rác không có liên hệ nào.</p>
+          <p className="empty-note">{t("Thùng rác không có liên hệ nào.", "Trash has no contacts.")}</p>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Tên</th>
-                  <th>Nhóm</th>
-                  <th>Liên hệ</th>
-                  <th>Xoá lúc</th>
-                  <th>Thao tác</th>
+                  <th>{t("Tên", "Name")}</th>
+                  <th>{t("Nhóm", "Group")}</th>
+                  <th>{t("Liên hệ", "Contact")}</th>
+                  <th>{t("Xoá lúc", "Deleted at")}</th>
+                  <th>{t("Thao tác", "Action")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -169,10 +171,10 @@ export function TrashPage() {
                           disabled={busyId === c.id}
                           onClick={() => void handleRestoreContact(c)}
                         >
-                          {busyId === c.id ? "Đang khôi phục…" : "Khôi phục"}
+                          {busyId === c.id ? t("Đang khôi phục…", "Restoring…") : t("Khôi phục", "Restore")}
                         </button>
                       ) : (
-                        <span className="cell-sub">Chỉ Quản trị</span>
+                        <span className="cell-sub">{t("Chỉ Quản trị", "Admin only")}</span>
                       )}
                     </td>
                   </tr>
@@ -184,8 +186,8 @@ export function TrashPage() {
       </section>
 
       <p className="page-footnote">
-        Xoá là xoá mềm (<code>deleted_at</code>); <code>GET /trash</code> · <code>POST /shipments/:id/restore</code> ·{" "}
-        <code>POST /contacts/:id/restore</code> (Quản trị). Lịch sử xoá/khôi phục được ghi trong audit log.
+        {t("Xoá là xoá mềm", "Deletion is soft delete")} (<code>deleted_at</code>); <code>GET /trash</code> · <code>POST /shipments/:id/restore</code> ·{" "}
+        <code>POST /contacts/:id/restore</code> ({t("Quản trị", "Admin")}). {t("Lịch sử xoá/khôi phục được ghi trong audit log.", "Delete/restore history is recorded in the audit log.")}
       </p>
     </div>
   );

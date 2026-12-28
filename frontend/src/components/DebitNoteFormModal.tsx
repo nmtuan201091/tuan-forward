@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DebitNote, DebitNoteInput } from "../api/types";
 import { formatMoneyM } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import { Field, Modal } from "./ui";
 
 interface ItemRow {
@@ -56,6 +57,7 @@ export function DebitNoteFormModal({
   onClose: () => void;
   onSubmit: (input: DebitNoteInput) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [code, setCode] = useState("");
   const [vendor, setVendor] = useState("");
   const [shipment, setShipment] = useState("");
@@ -94,20 +96,20 @@ export function DebitNoteFormModal({
 
   const submit = async () => {
     setLocalError(null);
-    if (code.trim().length < 2) return setLocalError("Mã Debit Note phải có ít nhất 2 ký tự.");
-    if (!vendor.trim()) return setLocalError("Nhập tên nhà cung cấp.");
+    if (code.trim().length < 2) return setLocalError(t("Mã Debit Note phải có ít nhất 2 ký tự.", "Debit Note code must be at least 2 characters."));
+    if (!vendor.trim()) return setLocalError(t("Nhập tên nhà cung cấp.", "Enter a vendor name."));
     const date = submittedDate.trim();
-    if (date && !DATE_RE.test(date)) return setLocalError("Ngày gửi phải theo định dạng dd/mm/yyyy.");
-    if (items.length === 0) return setLocalError("Cần ít nhất 1 dòng phí.");
+    if (date && !DATE_RE.test(date)) return setLocalError(t("Ngày gửi phải theo định dạng dd/mm/yyyy.", "Submission date must use dd/mm/yyyy format."));
+    if (items.length === 0) return setLocalError(t("Cần ít nhất 1 dòng phí.", "At least 1 charge line is required."));
     const parsed = [];
     for (let i = 0; i < items.length; i += 1) {
       const it = items[i];
-      if (!it.feeCode.trim()) return setLocalError(`Dòng ${i + 1}: nhập mã phí.`);
+      if (!it.feeCode.trim()) return setLocalError(t("Dòng {n}: nhập mã phí.", "Line {n}: enter a fee code.", { n: i + 1 }));
       const q = num(it.qty);
       const c = num(it.contractRateM);
       const b = num(it.billedRateM);
       if (![q, c, b].every((x) => Number.isFinite(x) && x >= 0)) {
-        return setLocalError(`Dòng ${i + 1}: số lượng/đơn giá phải là số ≥ 0.`);
+        return setLocalError(t("Dòng {n}: số lượng/đơn giá phải là số ≥ 0.", "Line {n}: quantity/unit price must be a number ≥ 0.", { n: i + 1 }));
       }
       parsed.push({
         feeCode: it.feeCode.trim(),
@@ -131,15 +133,15 @@ export function DebitNoteFormModal({
   return (
     <Modal
       open={open}
-      title={note ? `Sửa Debit Note — ${note.id}` : "Thêm Debit Note"}
+      title={note ? t("Sửa Debit Note — {id}", "Edit Debit Note — {id}", { id: note.id }) : t("Thêm Debit Note", "Add Debit Note")}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={pending}>
-            Huỷ
+            {t("Huỷ", "Cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void submit()}>
-            {pending ? "Đang lưu…" : note ? "Lưu thay đổi" : "Tạo Debit Note"}
+            {pending ? t("Đang lưu…", "Saving…") : note ? t("Lưu thay đổi", "Save changes") : t("Tạo Debit Note", "Create Debit Note")}
           </button>
         </>
       }
@@ -150,61 +152,61 @@ export function DebitNoteFormModal({
             {localError || error}
           </p>
         )}
-        <Field label="Mã / tiêu đề Debit Note" htmlFor="dn-code" className="form-grid-full">
-          <input id="dn-code" className="input" type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Debit Note #090 — Tuyến CMT → SAV" aria-label="Mã Debit Note" />
+        <Field label={t("Mã / tiêu đề Debit Note", "Debit Note code / title")} htmlFor="dn-code" className="form-grid-full">
+          <input id="dn-code" className="input" type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("Debit Note #090 — Tuyến CMT → SAV", "Debit Note #090 — Route CMT → SAV")} aria-label={t("Mã Debit Note", "Debit Note code")} />
         </Field>
-        <Field label="Nhà cung cấp / hãng tàu" htmlFor="dn-vendor">
-          <input id="dn-vendor" className="input" type="text" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="CMA CGM Vietnam" aria-label="Nhà cung cấp Debit Note" />
+        <Field label={t("Nhà cung cấp / hãng tàu", "Vendor / shipping line")} htmlFor="dn-vendor">
+          <input id="dn-vendor" className="input" type="text" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="CMA CGM Vietnam" aria-label={t("Nhà cung cấp Debit Note", "Debit Note vendor")} />
         </Field>
-        <Field label="Lô liên quan" htmlFor="dn-shipment">
-          <input id="dn-shipment" className="input" type="text" value={shipment} onChange={(e) => setShipment(e.target.value)} placeholder="SHP-261211 (An Cường Pro)" aria-label="Lô Debit Note" />
+        <Field label={t("Lô liên quan", "Related shipment")} htmlFor="dn-shipment">
+          <input id="dn-shipment" className="input" type="text" value={shipment} onChange={(e) => setShipment(e.target.value)} placeholder="SHP-261211 (An Cường Pro)" aria-label={t("Lô Debit Note", "Debit Note shipment")} />
         </Field>
-        <Field label="Ngày gửi (dd/mm/yyyy)" htmlFor="dn-date">
-          <input id="dn-date" className="input" type="text" value={submittedDate} onChange={(e) => setSubmittedDate(e.target.value)} placeholder="20/12/2026" aria-label="Ngày gửi Debit Note" />
+        <Field label={t("Ngày gửi (dd/mm/yyyy)", "Submission date (dd/mm/yyyy)")} htmlFor="dn-date">
+          <input id="dn-date" className="input" type="text" value={submittedDate} onChange={(e) => setSubmittedDate(e.target.value)} placeholder="20/12/2026" aria-label={t("Ngày gửi Debit Note", "Debit Note submission date")} />
         </Field>
         <div className="form-grid-full dn-preview">
-          <span>NCC đề nghị: <strong>{formatMoneyM(preview.billed)}</strong></span>
-          <span>Theo hợp đồng: <strong>{formatMoneyM(preview.verified)}</strong></span>
-          <span>Chênh lệch: <strong className={diff > 0 ? "text-danger" : ""}>{formatMoneyM(diff)}</strong></span>
+          <span>{t("NCC đề nghị:", "Vendor quoted:")} <strong>{formatMoneyM(preview.billed)}</strong></span>
+          <span>{t("Theo hợp đồng:", "Per contract:")} <strong>{formatMoneyM(preview.verified)}</strong></span>
+          <span>{t("Chênh lệch:", "Difference:")} <strong className={diff > 0 ? "text-danger" : ""}>{formatMoneyM(diff)}</strong></span>
         </div>
         <div className="form-grid-full dn-items-head">
-          <h3 className="sub-title">Dòng phí ({items.length})</h3>
+          <h3 className="sub-title">{t("Dòng phí ({n})", "Charge lines ({n})", { n: items.length })}</h3>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setItems((rows) => [...rows, emptyItem()])}>
-            + Thêm dòng phí
+            {t("+ Thêm dòng phí", "+ Add charge line")}
           </button>
         </div>
         {items.map((it, i) => (
-          <div key={i} className="dn-item-row form-grid-full" role="group" aria-label={`Dòng phí ${i + 1}`}>
+          <div key={i} className="dn-item-row form-grid-full" role="group" aria-label={t("Dòng phí {n}", "Charge line {n}", { n: i + 1 })}>
             <div className="dn-item-grid">
-              <Field label="Mã phí">
-                <input className="input" type="text" value={it.feeCode} onChange={(e) => updateItem(i, "feeCode", e.target.value)} placeholder="OCF-40HC" aria-label={`Mã phí dòng ${i + 1}`} />
+              <Field label={t("Mã phí", "Fee code")}>
+                <input className="input" type="text" value={it.feeCode} onChange={(e) => updateItem(i, "feeCode", e.target.value)} placeholder="OCF-40HC" aria-label={t("Mã phí dòng {n}", "Fee code line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="Mô tả">
-                <input className="input" type="text" value={it.desc} onChange={(e) => updateItem(i, "desc", e.target.value)} placeholder="Cước biển Ocean Freight" aria-label={`Mô tả dòng ${i + 1}`} />
+              <Field label={t("Mô tả", "Description")}>
+                <input className="input" type="text" value={it.desc} onChange={(e) => updateItem(i, "desc", e.target.value)} placeholder={t("Cước biển Ocean Freight", "Ocean freight")} aria-label={t("Mô tả dòng {n}", "Description line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="SL">
-                <input className="input" type="number" min={0} step="0.01" value={it.qty} onChange={(e) => updateItem(i, "qty", e.target.value)} aria-label={`Số lượng dòng ${i + 1}`} />
+              <Field label={t("SL", "Qty")}>
+                <input className="input" type="number" min={0} step="0.01" value={it.qty} onChange={(e) => updateItem(i, "qty", e.target.value)} aria-label={t("Số lượng dòng {n}", "Quantity line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="Đơn vị">
-                <input className="input" type="text" value={it.unit} onChange={(e) => updateItem(i, "unit", e.target.value)} aria-label={`Đơn vị dòng ${i + 1}`} />
+              <Field label={t("Đơn vị", "Unit")}>
+                <input className="input" type="text" value={it.unit} onChange={(e) => updateItem(i, "unit", e.target.value)} aria-label={t("Đơn vị dòng {n}", "Unit line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="Giá HĐ (Tr)">
-                <input className="input" type="number" min={0} step="0.01" value={it.contractRateM} onChange={(e) => updateItem(i, "contractRateM", e.target.value)} aria-label={`Giá hợp đồng dòng ${i + 1}`} />
+              <Field label={t("Giá HĐ (Tr)", "Contract price (M)")}>
+                <input className="input" type="number" min={0} step="0.01" value={it.contractRateM} onChange={(e) => updateItem(i, "contractRateM", e.target.value)} aria-label={t("Giá hợp đồng dòng {n}", "Contract price line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="Giá NCC ghi (Tr)">
-                <input className="input" type="number" min={0} step="0.01" value={it.billedRateM} onChange={(e) => updateItem(i, "billedRateM", e.target.value)} aria-label={`Giá NCC ghi dòng ${i + 1}`} />
+              <Field label={t("Giá NCC ghi (Tr)", "Vendor price (M)")}>
+                <input className="input" type="number" min={0} step="0.01" value={it.billedRateM} onChange={(e) => updateItem(i, "billedRateM", e.target.value)} aria-label={t("Giá NCC ghi dòng {n}", "Vendor price line {n}", { n: i + 1 })} />
               </Field>
-              <Field label="Vấn đề" className="dn-item-issue">
-                <input className="input" type="text" value={it.issue} onChange={(e) => updateItem(i, "issue", e.target.value)} placeholder="Tính trùng CIC…" aria-label={`Vấn đề dòng ${i + 1}`} />
+              <Field label={t("Vấn đề", "Issue")} className="dn-item-issue">
+                <input className="input" type="text" value={it.issue} onChange={(e) => updateItem(i, "issue", e.target.value)} placeholder={t("Tính trùng CIC…", "Double-counted CIC…")} aria-label={t("Vấn đề dòng {n}", "Issue line {n}", { n: i + 1 })} />
               </Field>
               <button
                 type="button"
                 className="btn btn-soft-danger btn-sm dn-item-remove"
                 disabled={items.length <= 1}
                 onClick={() => setItems((rows) => rows.filter((_, idx) => idx !== i))}
-                aria-label={`Xoá dòng phí ${i + 1}`}
+                aria-label={t("Xoá dòng phí {n}", "Delete charge line {n}", { n: i + 1 })}
               >
-                Xoá
+                {t("Xoá", "Delete")}
               </button>
             </div>
           </div>

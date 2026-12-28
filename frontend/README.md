@@ -152,6 +152,6 @@ cd frontend && node scripts/e2e-check.cjs
 - Mock mode không thực thi RBAC duyệt (UI ẩn nút Duyệt/Từ chối với staff; backend thật chặn 403).
 - OIDC mới ở mức code + kiểm tra màn đăng nhập (chưa có IdP thật để test end-to-end); refresh token dùng automaticSilentRenew của oidc-client-ts.
 - RBAC phía client chỉ ẩn nút; backend là nơi thực thi thật (403). Mock mode lưu state trong bộ nhớ nên **F5/reload trang sẽ reset** dữ liệu (kể cả thùng rác) về seed.
-- Chưa i18n, chưa test Firefox/Safari/Edge thật.
+- **i18n toàn giao diện VI/EN:** nút `VI | EN` ở topbar (và trang login), mặc định tiếng Việt, lưu `logiai-frontend-lang`; `src/lib/i18n.ts` (`useI18n`, `t(vi,en,vars)`); dịch nav/page/modal/toast/label/validation, định dạng số & đơn vị theo ngôn ngữ; nội dung HS/RAG dùng chung key ngôn ngữ. Dữ liệu mẫu trong `data/*`/`mockApi.ts` và message lỗi backend giữ nguyên; chưa chạy lại E2E/QA sau i18n (đã pass `tsc --noEmit` + `vite build`). Chưa test Firefox/Safari/Edge thật và screen reader.
 
 Ảnh giao diện chọn lọc xem tại [`../docs/screenshots/`](../docs/screenshots/).

@@ -920,9 +920,26 @@ class RagStatsOut(CamelModel):
     chunks: int
     hs_codes: int
     policy_docs: int
-    retrieval: str = "bm25"
+    retrieval: str = "hybrid-bm25-vector"
+    embedding_provider: str = "hash"
+    embedding_dim: int = 256
+    vector_index: str = "in-memory-cosine"
     llm_configured: bool = False
     llm_model: str = ""
+
+
+class RagIngestResultOut(CamelModel):
+    imported: int
+    updated: int
+    total: int
+    received: int
+    invalid: int
+    file: str
+
+
+class RagIngestOut(CamelModel):
+    result: RagIngestResultOut
+    stats: RagStatsOut
 
 
 # ---------------- Gmail: IMAP nhận chứng từ + SMTP gửi email ----------------

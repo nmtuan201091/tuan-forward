@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { t, useI18n } from "../lib/i18n";
 
 export function PageHeader({
   title,
@@ -25,23 +26,25 @@ export function PageHeader({
   );
 }
 
-export function LoadingCard({ text = "Đang tải dữ liệu…" }: { text?: string }) {
+export function LoadingCard({ text }: { text?: string }) {
+  const { t: tr } = useI18n();
   return (
     <div className="page">
-      <div className="card state-card">{text}</div>
+      <div className="card state-card">{text ?? tr("Đang tải dữ liệu…", "Loading data…")}</div>
     </div>
   );
 }
 
 export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t: tr } = useI18n();
   return (
     <div className="page">
       <div className="card state-card">
-        <h1 className="page-title">Không tải được dữ liệu</h1>
+        <h1 className="page-title">{tr("Không tải được dữ liệu", "Unable to load data")}</h1>
         <p className="page-subtitle">{message}</p>
         {onRetry && (
           <button type="button" className="btn btn-outline" onClick={onRetry}>
-            Thử lại
+            {tr("Thử lại", "Retry")}
           </button>
         )}
       </div>
@@ -50,7 +53,27 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
 }
 
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : "Lỗi không xác định.";
+  return error instanceof Error ? error.message : t("Lỗi không xác định.", "Unknown error.");
+}
+
+export function LanguageToggle() {
+  const { lang, setLang } = useI18n();
+  return (
+    <div className="lang-toggle" role="group" aria-label={t("Ngôn ngữ giao diện", "Interface language")}>
+      {(["vi", "en"] as const).map((code) => (
+        <button
+          key={code}
+          type="button"
+          className={`btn btn-sm ${lang === code ? "btn-primary" : "btn-outline"}`}
+          aria-pressed={lang === code}
+          title={code === "vi" ? "Tiếng Việt" : "English"}
+          onClick={() => setLang(code)}
+        >
+          {code.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function Modal({
@@ -66,6 +89,7 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const { t: tr } = useI18n();
   const boxRef = useRef<HTMLDivElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -127,7 +151,7 @@ export function Modal({
       <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} ref={boxRef} tabIndex={-1}>
         <header className="modal-header">
           <h2 className="modal-title">{title}</h2>
-          <button type="button" className="close-btn" aria-label="Đóng hộp thoại" onClick={onClose}>
+          <button type="button" className="close-btn" aria-label={tr("Đóng hộp thoại", "Close dialog")} onClick={onClose}>
             ×
           </button>
         </header>

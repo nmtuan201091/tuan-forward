@@ -23,7 +23,10 @@ def test_rag_endpoints_require_auth(client, staff):
     assert stats.status_code == 200
     body = stats.json()
     assert body["hsCodes"] >= 12 and body["policyDocs"] >= 3 and body["chunks"] >= 15
-    assert body["retrieval"] == "bm25" and body["llmConfigured"] is False
+    assert body["retrieval"] == "hybrid-bm25-vector" and body["llmConfigured"] is False
+    assert body["embeddingProvider"] in ("hash", "openai")
+    assert body["embeddingDim"] >= 16
+    assert body["vectorIndex"] == "in-memory-cosine"
 
 
 def test_rag_search_vietnamese_and_english_and_no_diacritics(client, staff):

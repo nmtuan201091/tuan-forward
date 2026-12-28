@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { apiPost, setAuthTokenGetter } from "../api/client";
 import type { UserRole } from "../api/types";
+import { t } from "../lib/i18n";
 
 export interface AuthUser {
   name: string;
@@ -176,7 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         if (!cancelled) {
           setIsLoading(false);
-          setError("Không đọc được phiên OIDC đã lưu.");
+          setError(t("Không đọc được phiên OIDC đã lưu.", "Could not read the saved OIDC session."));
         }
       });
     return () => {
@@ -190,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await managerRef.current.signinRedirect();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không bắt đầu được đăng nhập OIDC.");
+      setError(err instanceof Error ? err.message : t("Không bắt đầu được đăng nhập OIDC.", "Could not start OIDC sign-in."));
     }
   }, [isDev]);
 
@@ -205,7 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }>("/auth/login", { username, password });
         const token = res.token;
         if (!DEV_TOKEN_RE.test(token)) {
-          throw new Error("Máy chủ trả token dev không hợp lệ.");
+          throw new Error(t("Máy chủ trả token dev không hợp lệ.", "The server returned an invalid dev token."));
         }
         const role: UserRole = res.user?.role === "staff" || res.user?.role === "admin" ? res.user.role : token === "dev-staff" ? "staff" : "admin";
         const fallback = DEV_USERS[role];
@@ -218,7 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeDevSession(session, remember);
         setDevSession(session);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Đăng nhập không thành công.";
+        const message = err instanceof Error ? err.message : t("Đăng nhập không thành công.", "Sign-in failed.");
         setError(message);
         throw err;
       }
@@ -237,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await managerRef.current.signoutRedirect();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không đăng xuất được khỏi OIDC.");
+      setError(err instanceof Error ? err.message : t("Không đăng xuất được khỏi OIDC.", "Could not sign out from OIDC."));
     }
   }, [isDev]);
 
@@ -249,7 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOidcUser(u);
       setIsLoading(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Đăng nhập OIDC không thành công.");
+      setError(err instanceof Error ? err.message : t("Đăng nhập OIDC không thành công.", "OIDC sign-in failed."));
       setIsLoading(false);
     }
   }, [isDev]);
@@ -293,6 +294,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth phải dùng bên trong <AuthProvider>.");
+  if (!ctx) throw new Error(t("useAuth phải dùng bên trong <AuthProvider>.", "useAuth must be used within <AuthProvider>."));
   return ctx;
 }

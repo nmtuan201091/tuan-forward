@@ -4,11 +4,11 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 
 ## 1. Trạng thái hiện tại (đã push lên GitHub)
 
-- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **96 test (92 passed, 4 skipped khi thiếu Tesseract)** trên SQLite, **9 migration** Alembic (`alembic check` sạch).
-- **Frontend:** React 19 + Vite 6 + TS strict — `npm run typecheck` + `npm run build` PASS.
+- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **105 test (101 passed, 4 skipped khi thiếu Tesseract)** trên SQLite, **10 migration** Alembic (`alembic check` sạch trên SQLite; chưa chạy lại suite mới trên PostgreSQL).
+- **Frontend:** React 19 + Vite 6 + TS strict — **i18n toàn giao diện VI/EN** (mặc định VI, toggle ở topbar/login, `lib/i18n.ts`); `tsc --noEmit` + `vite build` PASS (235 modules).
 - **E2E full-stack:** **99/99 PASS** (backend PostgreSQL + Vite + Chromium, DB sạch).
 - **QA:** `qa-responsive` ALL PASS (66/66), `qa-contrast` ALL PASS (22/22) — đã chạy lại sau khi thêm GmailCard; đã sửa lỗi tương phản badge `.notif-count` ở dark theme.
-- **Tính năng đã xong:** OCR Tesseract local thật (vie+eng; PDF text/scan), tra cứu mã HS VI/EN (12 mã mẫu), POC RAG nội bộ (BM25 + citations, LLM tuỳ chọn), workflow engine thật (9 quy trình; 6 sự kiện: upload/đổi ETA/đối soát Debit Note/duyệt/thanh toán/đổi trạng thái + chạy tay + scheduler quét cut-off/DEM-DET; lưu `workflow_runs`), thông báo realtime SSE, **kết nối Gmail POC (IMAP nhận chứng từ + SMTP gửi email, App Password/OAuth2)**, quản lý người dùng, hướng dẫn cài Windows/macOS/Linux + Docker.
+- **Tính năng đã xong:** OCR Tesseract local thật (vie+eng; PDF text/scan), tra cứu mã HS VI/EN (12 mã mẫu + ingest ECUS), RAG hybrid BM25 + vector in-memory + citations (LLM tuỳ chọn), workflow engine thật (9 quy trình; 6 sự kiện qua **outbox bền**, Idempotency-Key payment/approval, scheduler quét cut-off/DEM-DET; lưu `workflow_runs`), thông báo realtime SSE (Redis pub/sub tùy chọn), **kết nối Gmail POC (IMAP nhận chứng từ + SMTP gửi email)**, **i18n toàn giao diện VI/EN**, backup scheduler + `/ready`/`/metrics`, quản lý người dùng, hướng dẫn cài Windows/macOS/Linux + Docker.
 - **Gmail:** `backend/app/gmail.py`, `backend/app/document_ingest.py`, thẻ `GmailCard` trên `/workflows`, migration `362823eb3ad6_gmail_email_intake`; **8 test dùng fake IMAP/SMTP, chưa nghiệm thu với Gmail thật** (cần bạn cấu hình credentials thật).
 
 ## 2. Bắt đầu trên Windows
@@ -38,7 +38,7 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 5. **Baseline kiểm thử trên Windows:**
    ```powershell
    cd backend
-   .\.venv\Scripts\python.exe -m pytest -q          # kỳ vọng 92 passed (test OCR thật tự skip nếu thiếu Tesseract/eng)
+   .\.venv\Scripts\python.exe -m pytest -q          # kỳ vọng 101 passed, 4 skipped (test OCR thật tự skip nếu thiếu Tesseract/eng)
    cd ..\frontend
    npm run typecheck; npm run build
    ```
@@ -56,34 +56,39 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 - [ ] **Outlook/Office 365/Microsoft Graph**: chưa làm (bạn chỉ có Gmail; Linux không cần Outlook). Nếu sau này cần, làm module tương tự `gmail.py` dùng `outlook.office365.com` IMAP/SMTP OAuth2 XOAUTH2 hoặc Graph API.
 
 ### B. CI/CD & tự động hoá dữ liệu
-- [x] Đã thêm `.github/workflows/ci.yml` (copy từ `deploy/ci/github-actions-ci.yml`) — **chưa push** lên GitHub; khi push cần token/SSH có quyền cập nhật workflow để runner thật bật.
-- [ ] Thêm workflow cron tải **Biểu thuế XNK 2026 (ECUS)** → parse Excel → cập nhật catalog HS → chạy test → tạo PR (hiện danh mục mới 12 mã curated, chưa full).
+- [x] Đã thêm `.github/workflows/ci.yml` (copy từ `deploy/ci/github-actions-ci.yml`) và đã push lên GitHub (commit `773c9e7`); workflow dùng cho runner thật khi repo bật Actions.
+- [x] Nhập **Biểu thuế XNK 2026 (ECUS)** từ file: API `POST /knowledge/ingest-ecus` (CSV/TSV/JSON/XLSX) + CLI `backend/scripts/ingest_ecus.py`, lưu `backend/knowledge/ecus_hs.json` (gitignore) và gộp vào catalog/RAG; **chưa có cron tự tải/crawl ECUS** (trang ECUS là HTML tĩnh, cần nguồn export hoặc parser riêng).
 - [ ] CD deploy (VPS/Docker/SSH hoặc Kubernetes) + secrets + smoke test + rollback — cần server đích và thông tin truy cập.
 
 ### C. Nghiệm thu Docker / Keycloak / S3 (cần máy có Docker)
 - [ ] `docker compose up --build` trên Windows Docker Desktop / WSL2; `docker compose --profile oidc up --build` (Keycloak thật); `--profile s3` (MinIO/S3 thật). Repo mới kiểm `docker compose config -q`, chưa chạy thực tế.
 
-### D. RAG nâng cao (POC hiện tại: BM25 12 mã HS + 3 tài liệu, trả lời trích xuất)
-- [ ] Ingest toàn bộ ECUS (Excel/HTML) + văn bản pháp luật; embedding local (`sentence-transformers`) + Chroma/FAISS hoặc `pgvector`; rerank; LLM local (Ollama) hoặc OpenAI-compatible đã hỗ trợ qua `RAG_LLM_BASE_URL/MODEL`.
+### D. RAG nâng cao (đã có hybrid BM25 + embedding + ingest ECUS)
+- [x] Hybrid retrieval BM25 + vector cosine in-memory; embedding offline feature-hashing hoặc OpenAI-compatible `/embeddings` (fallback hash); stats mở rộng; test pass.
+- [x] Ingest ECUS từ file CSV/TSV/JSON/XLSX qua API/CLI (gộp vào catalog 12 mã curated + RAG); **chưa crawl tự động toàn bộ ECUS**.
+- [ ] Nâng cấp vector DB chuyên dụng (`pgvector`/Chroma/FAISS), rerank, embedding local `sentence-transformers`; LLM local (Ollama) hoặc OpenAI-compatible đã hỗ trợ qua `RAG_LLM_BASE_URL/MODEL`.
 - [ ] Gợi ý mã HS từ mô tả hàng; hỏi đáp trên lịch sử lô/chứng từ có kiểm soát quyền; test retrieval/citations.
 
 ### E. Workflow & thông báo nâng cao (POC hiện tại: 9 action gồm `send_email`, 6 sự kiện, scheduler in-process, SSE in-process)
 - [x] Scheduler in-process quét cut-off/DEM-DET: `WORKFLOW_SCHEDULER_SECONDS` (mặc định 0 = tắt; tối thiểu 30 giây) + `WORKFLOW_SCHEDULER_IDS=lwf-demdet`; chạy nền trong lifespan, run có `triggerEvent=scheduler`, bỏ qua workflow tắt; test scheduler pass. Giới hạn: chạy theo từng worker khi multi-worker, chưa có cron biểu thức.
-- [x] Thêm sự kiện: `approval.decided` (mỗi quyết định cấp/từ chối/thu hồi), `payment.recorded`, `shipment.stage_changed`; kèm 3 workflow mới `lwf-approval-followup`, `lwf-payment-alert`, `lwf-stage-change`; phát sau commit, lỗi workflow không làm lỗi API; test 4 luồng mới pass (tổng 92 passed, 4 skipped).
-- [ ] Redis pub/sub cho SSE multi-worker; editor cấu hình bước/kẽ nhánh điều kiện; gửi Zalo/SMS/push (email đã có qua Gmail); gửi email cho khách hàng từ danh bạ.
+- [x] Thêm sự kiện: `approval.decided` (mỗi quyết định cấp/từ chối/thu hồi), `payment.recorded`, `shipment.stage_changed`; kèm 3 workflow mới `lwf-approval-followup`, `lwf-payment-alert`, `lwf-stage-change`; phát sau commit qua outbox, lỗi workflow không làm lỗi API; test 4 luồng mới pass (tổng hiện 101 passed, 4 skipped).
+- [x] Outbox bền + retry cho sự kiện workflow (`workflow_event_outbox`), Idempotency-Key cho payment/approval (`idempotency_keys`), Redis pub/sub tùy chọn cho SSE (`REDIS_URL`), backup scheduler + `/ready`/`/metrics`; test SQLite pass (Redis test bằng fake client, chưa chạy Redis server thật; chưa chạy lại PostgreSQL cho phần mới).
+- [ ] Lease/khoá phân tán cho outbox/scheduler multi-worker; editor cấu hình bước/kẽ nhánh điều kiện; gửi Zalo/SMS/push (email đã có qua Gmail); gửi email cho khách hàng từ danh bạ.
 - [ ] Workflow `send_email` chỉ gửi tới `GMAIL_OPS_EMAIL`/`params.to`; cấu hình Gmail cần thiết mới gửi thật.
 
 ### F. Khác
-- [ ] **i18n toàn bộ giao diện VI/EN**: hiện chỉ nội dung HS/chứng từ + RAG song ngữ; các màn khác vẫn tiếng Việt (nút đổi ngôn ngữ toàn app chưa có).
+- [x] **i18n toàn bộ giao diện VI/EN:** `lib/i18n.ts` + `LanguageToggle` ở topbar/login; 32 file UI đã dịch (nav/page/modal/toast/label/validation/aria); mặc định VI, lưu `logiai-frontend-lang` dùng chung HS/RAG; định dạng số/đơn vị theo ngôn ngữ; `tsc --noEmit` + `vite build` PASS; **chưa chạy lại E2E/QA sau i18n**; dữ liệu mẫu/message backend giữ nguyên.
 - [ ] **HS catalog đầy đủ**: 12 mã mẫu hiện tại; cần nhập full Biểu thuế XNK 2026 (ECUS) & cập nhật chính sách.
-- [ ] **POC → production:** đăng nhập OIDC thật với Keycloak; thu hồi token/phiên dev; rate limit Redis khi multi-worker; S3 thật; backup định kỳ + test restore; monitoring/log tập trung; virus scan upload.
+- [x] Backup định kỳ (JSON + storage, retention, `POST /admin/backup`, `BACKUP_INTERVAL_SECONDS`) + test restore; `/ready` + `/metrics` Prometheus text.
+- [ ] **POC → production:** đăng nhập OIDC thật với Keycloak; thu hồi token/phiên dev; rate limit Redis khi multi-worker; S3 thật; backup PostgreSQL `pg_dump`/PITR; monitoring/log tập trung + alerting; virus scan upload.
 - [ ] **QA/UX:** test Firefox/Safari/Edge thật & screen reader; bổ sung E2E cho luồng Gmail thật/mock; chụp ảnh GmailCard vào `docs/screenshots/` nếu muốn; chạy lại QA responsive/contrast mỗi khi đổi CSS.
 
 ## 4. Giới hạn đã biết (tóm tắt)
 
 - **Gmail:** chỉ Gmail IMAP/SMTP; poll UNSEEN (không push tức thời), 1 hộp thư; test tự động dùng fake IMAP/SMTP chưa phải Gmail thật; email `unmatched` bị dedupe theo Message-ID nên không tự nhập lại.
-- **Workflow/SSE (cập nhật 27/12/2026):** đã có scheduler in-process theo chu kỳ giây và 6 loại sự kiện; vẫn chưa có cron biểu thức/Redis pub-sub/editor điều kiện; E2E script đã cập nhật cho 9 workflow nhưng chưa chạy lại trên máy có Chromium.
-- **RAG:** BM25 lexical, kho mẫu nhỏ, chưa embedding/vector DB, LLM mặc định chưa cấu hình.
+- **Workflow/SSE (cập nhật 28/12/2026):** đã có outbox bền + retry, Idempotency-Key payment/approval, Redis pub/sub tùy chọn (chưa test Redis server thật), scheduler in-process theo chu kỳ giây và 6 loại sự kiện; vẫn chưa có lease phân tán multi-worker/cron biểu thức/editor điều kiện; E2E script chưa chạy lại trên máy có Chromium.
+- **RAG (cập nhật 28/12/2026):** hybrid BM25 + embedding vector in-memory (hash local hoặc OpenAI-compatible, fallback hash), ingest ECUS CSV/TSV/JSON/XLSX; chưa có vector DB chuyên dụng/rerank/crawl ECUS tự động; LLM mặc định chưa cấu hình.
 - **OCR:** Tesseract local (vie+eng) chạy thật cho ảnh/PDF scan; PDF cần poppler (`pdftotext`/`pdftoppm`); thiếu binary/lang → fallback mock; bảng biểu phức tạp/ảnh nghiêng chính xác kém OCR chuyên dụng.
 - **Tra cứu HS:** 12 mã curated, ECUS trang tĩnh không API — cần đối chiếu quy định trước khi khai hải quan.
-- **Hạ tầng:** chưa nghiệm thu Docker/Keycloak/MinIO thật trong môi trường dev; E2E/QA chỉ Chromium headless; SSE multi-worker cần Redis.
+- **Hạ tầng:** chưa nghiệm thu Docker/Keycloak/MinIO thật trong môi trường dev; E2E/QA chỉ Chromium headless; SSE multi-worker đã có Redis pub/sub tùy chọn (`REDIS_URL`) nhưng chưa test Redis server thật; outbox/scheduler chưa có lease phân tán; backup JSON chưa thay `pg_dump`/PITR.
+- **i18n:** dữ liệu mẫu `data/*`/`mockApi.ts` và message lỗi backend không dịch; E2E/QA responsive-contrast chưa chạy lại sau khi thêm i18n; chỉ mới xác minh typecheck/build tĩnh.

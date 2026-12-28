@@ -1,4 +1,5 @@
 import { mockDownload, mockRequest } from "./mockApi";
+import { t } from "../lib/i18n";
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? "true") !== "false";
@@ -38,7 +39,7 @@ async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError(0, "Không kết nối được tới máy chủ API.");
+    throw new ApiError(0, t("Không kết nối được tới máy chủ API.", "Could not connect to the API server."));
   }
 
   if (!res.ok) throw await errorFromResponse(res);
@@ -68,7 +69,7 @@ export const apiDelete = <T = void>(path: string) => request<T>("DELETE", path);
 export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   if (USE_MOCK) {
     const file = form.get("file");
-    if (!(file instanceof File)) throw new ApiError(400, "Thiếu tệp.");
+    if (!(file instanceof File)) throw new ApiError(400, t("Thiếu tệp.", "Missing file."));
     const textLike = file.type.startsWith("text/") || /\.(txt|csv|md)$/i.test(file.name);
     const text = textLike ? await file.text() : "";
     return mockRequest<T>("POST", path, {
@@ -86,7 +87,7 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   try {
     res = await fetch(`${BASE_URL}${path}`, { method: "POST", headers, body: form });
   } catch {
-    throw new ApiError(0, "Không kết nối được tới máy chủ API.");
+    throw new ApiError(0, t("Không kết nối được tới máy chủ API.", "Could not connect to the API server."));
   }
   if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as T;
@@ -111,7 +112,7 @@ export async function apiDownload(path: string): Promise<DownloadedFile> {
   try {
     res = await fetch(`${BASE_URL}${path}`, { headers });
   } catch {
-    throw new ApiError(0, "Không kết nối được tới máy chủ API.");
+    throw new ApiError(0, t("Không kết nối được tới máy chủ API.", "Could not connect to the API server."));
   }
   if (!res.ok) throw await errorFromResponse(res);
   const cd = res.headers.get("content-disposition") ?? "";

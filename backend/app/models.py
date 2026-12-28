@@ -358,3 +358,36 @@ class User(Base):
     created_at: Mapped[str] = mapped_column(String(30), default="")
     updated_at: Mapped[str] = mapped_column(String(30), default="")
     last_login_at: Mapped[str] = mapped_column(String(30), default="")
+
+
+class WorkflowEventOutbox(Base):
+    """Outbox bền cho event workflow: ghi cùng transaction nghiệp vụ rồi dispatch sau commit."""
+
+    __tablename__ = "workflow_event_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event: Mapped[str] = mapped_column(String(80), index=True)
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(80), default="")
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default=sa_text("'{}'"))
+    actor: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default=sa_text("'{}'"))
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    processed_at: Mapped[str] = mapped_column(String(30), default="")
+
+
+class IdempotencyKey(Base):
+    """Lưu response theo Idempotency-Key để retry request không nhân đôi giao dịch."""
+
+    __tablename__ = "idempotency_keys"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(60), default="")
+    method: Mapped[str] = mapped_column(String(10), default="")
+    path: Mapped[str] = mapped_column(String(300), default="")
+    request_hash: Mapped[str] = mapped_column(String(64), default="")
+    status_code: Mapped[int] = mapped_column(Integer, default=200)
+    response: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default=sa_text("'{}'"))
+    created_at: Mapped[str] = mapped_column(String(30), default="")

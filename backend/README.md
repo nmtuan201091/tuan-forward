@@ -80,6 +80,16 @@ cd backend
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
 - **Đã kiểm chứng (27/12/2026):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → `downgrade base` → `upgrade head` OK (9 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs` + `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`); pytest **92 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (99/99)**.
+- **Bổ sung 28/12/2026:** migration thứ 10 `9c4f2a7b1d3e_hardening_outbox_idempotency` tạo bảng `workflow_event_outbox` + `idempotency_keys` (tổng **22 bảng**); đã kiểm `alembic upgrade head` → `alembic check` → `downgrade base` trên SQLite qua `tests/test_migrations.py`; pytest SQLite **101 passed, 4 skipped** (chưa chạy lại bộ test mới trên PostgreSQL trong môi trường Windows native này).
+
+## RAG nâng cao, ingest ECUS & production hardening (28/12/2026)
+
+- **RAG hybrid BM25 + vector:** `app/rag.py` tính embedding offline bằng feature hashing (token + char 4-gram + bigram, L2-normalized, mặc định 256 chiều) hoặc gọi endpoint OpenAI-compatible `/embeddings` khi đặt `RAG_EMBEDDING_PROVIDER=openai` + `RAG_EMBEDDING_BASE_URL` + `RAG_EMBEDDING_MODEL` (thiếu cấu hình → fallback hash). Điểm xếp hạng = `(1-w)*BM25 chuẩn hoá + w*cosine` (`RAG_EMBEDDING_WEIGHT`, mặc định 0.35); vector index **in-memory cosine** (chưa phải vector DB/pgvector; reindex khi khởi động/`POST /knowledge/reindex`). `GET /knowledge/stats` trả thêm `retrieval: hybrid-bm25-vector`, `embeddingProvider`, `embeddingDim`, `vectorIndex`.
+- **Ingest ECUS:** `POST /knowledge/ingest-ecus` (admin, multipart `file`) nhận `.csv/.tsv/.json/.xlsx`; chuẩn hoá mã HS + mô tả/chính sách/chứng từ, gộp đè lên danh mục mẫu và lưu vào `RAG_ECUS_FILE` (mặc định `backend/knowledge/ecus_hs.json`, đã gitignore); tự `reset_index()` RAG. Lỗi dữ liệu → 400, quá `MAX_UPLOAD_MB` → 413, staff → 403. CLI: `python scripts/ingest_ecus.py <file> [--out <json>]`. Danh mục gốc 12 mã curated vẫn giữ nguyên; dữ liệu ECUS nhập thêm cần đối chiếu biểu thuế hiện hành.
+- **Outbox sự kiện workflow:** bảng `workflow_event_outbox` ghi cùng transaction nghiệp vụ rồi dispatch sau commit cho các sự kiện `shipment.eta_changed`, `shipment.stage_changed`, `payment.recorded`, `approval.decided`, `document.uploaded` (upload web + Gmail intake), `debit_note.reconciled`. Dispatch đồng bộ sau request, lúc startup và tùy chọn chạy nền `OUTBOX_DISPATCH_SECONDS` (0 = tắt; tối thiểu 5s), `OUTBOX_BATCH_SIZE=100`, retry tới `OUTBOX_MAX_ATTEMPTS=5`; event kẹt `processing` do restart được trả lại hàng đợi lúc startup. Lỗi workflow không làm lỗi API; run vẫn được lưu.
+- **Idempotency-Key:** header `Idempotency-Key` (tối đa 120 ký tự) cho `POST /shipments/{id}/payments` và `PATCH /shipments/{id}/approvals/{approvalId}`; lưu response vào bảng `idempotency_keys`, retry cùng key + cùng user/path/payload trả lại đúng response (không nhân đôi giao dịch); dùng lại key cho user/path/payload khác → 409. Chưa có TTL/dọn key cũ tự động.
+- **Redis pub/sub cho SSE:** đặt `REDIS_URL` + `REDIS_NOTIFICATIONS_CHANNEL` để `NotificationBroker` publish envelope `{origin, payload}` lên Redis và nghe từ instance khác, bỏ qua message của chính mình; không đặt → in-memory như cũ. Package `redis>=5.0` có trong `requirements.txt`; **chưa test với Redis server thật**, chỉ fallback in-memory được test.
+- **Backup & monitoring:** `POST /admin/backup` (admin) tạo backup timestamp `backup-YYYYmmdd-HHMMSS` (toàn bộ 22 bảng JSON + storage local) và dọn theo `BACKUP_RETAIN`; tùy chọn scheduler `BACKUP_INTERVAL_SECONDS` (0 = tắt; tối thiểu 60s), `BACKUP_DIR=./backups`. `GET /ready` kiểm tra DB + đếm outbox pending/failed; `GET /metrics` trả Prometheus text (`tunforwarder_up`, `tunforwarder_uptime_seconds`, `tunforwarder_shipments_total`, `tunforwarder_notifications_unread`, `tunforwarder_outbox_events{status}`, `tunforwarder_workflow_runs{status}`, `tunforwarder_info`). Backup là JSON logic, không thay thế `pg_dump`/PITR; `/metrics` chưa yêu cầu auth (cân nhắc chặn ở reverse proxy); chưa có alerting.
 
 
 ## Lưu trữ tài liệu (local / S3-MinIO)
@@ -132,6 +142,12 @@ cd backend
 | `RAG_LLM_API_KEY` | rỗng | Bearer token cho LLM (nếu cần) |
 | `RAG_LLM_MODEL` | rỗng | Tên model LLM, vd `qwen2.5:3b` |
 | `RAG_LLM_TIMEOUT_SECONDS` | `20` | Timeout gọi LLM |
+| `RAG_EMBEDDING_PROVIDER` | `hash` | `hash` (offline feature hashing) hoặc `openai` (cần base URL + model; thiếu → fallback hash) |
+| `RAG_EMBEDDING_DIM` | `256` | Số chiều embedding hash (16–2048) |
+| `RAG_EMBEDDING_WEIGHT` | `0.35` | Trọng số cosine trong điểm hybrid BM25+vector |
+| `RAG_EMBEDDING_BASE_URL` / `RAG_EMBEDDING_API_KEY` / `RAG_EMBEDDING_MODEL` | rỗng | Endpoint/model/API key OpenAI-compatible `/embeddings` (vd Ollama) |
+| `RAG_EMBEDDING_TIMEOUT_SECONDS` | `20` | Timeout gọi embedding API |
+| `RAG_ECUS_FILE` | rỗng | File JSON danh mục ECUS nhập thêm; rỗng → `backend/knowledge/ecus_hs.json` |
 | `GMAIL_ADDRESS` | rỗng | Địa chỉ Gmail dùng gửi/nhận (vd `docs@...`) — cần cùng App Password hoặc bộ OAuth2 |
 | `GMAIL_APP_PASSWORD` | rỗng | App Password 16 ký tự (bật 2FA Gmail); bỏ khoảng trắng khi nhập cũng được |
 | `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET` / `GMAIL_OAUTH_REFRESH_TOKEN` | rỗng | Bộ OAuth2 XOAUTH2 (Google Cloud + scope `https://mail.google.com/`); thay cho App Password |
@@ -145,6 +161,14 @@ cd backend
 | `GMAIL_TIMEOUT_SECONDS` | `20` | Timeout kết nối IMAP/SMTP/OAuth |
 | `WORKFLOW_SCHEDULER_SECONDS` | `0` | `0` tắt scheduler; `>0` chạy nền mỗi N giây (tối thiểu 30), in-process single-worker |
 | `WORKFLOW_SCHEDULER_IDS` | `lwf-demdet` | Danh sách ID workflow chạy định kỳ, cách nhau dấu phẩy; chỉ chạy workflow đang bật |
+| `OUTBOX_DISPATCH_SECONDS` | `0` | `0` = dispatch sau request + startup; `>0` chạy nền mỗi N giây (tối thiểu 5) |
+| `OUTBOX_BATCH_SIZE` | `100` | Số event outbox tối đa mỗi lượt dispatch |
+| `OUTBOX_MAX_ATTEMPTS` | `5` | Số lần thử tối đa trước khi event chuyển `failed` |
+| `REDIS_URL` | rỗng | URL Redis pub/sub cho SSE multi-worker; rỗng → in-memory broker |
+| `REDIS_NOTIFICATIONS_CHANNEL` | `tunforwarder:notifications` | Kênh Redis pub/sub thông báo |
+| `BACKUP_DIR` | `./backups` | Thư mục lưu backup JSON + storage |
+| `BACKUP_INTERVAL_SECONDS` | `0` | `0` tắt backup nền; `>0` chạy nền mỗi N giây (tối thiểu 60) |
+| `BACKUP_RETAIN` | `10` | Số bản backup gần nhất được giữ lại |
 
 ## Auth & phân quyền
 

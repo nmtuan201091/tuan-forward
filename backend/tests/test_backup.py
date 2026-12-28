@@ -1,6 +1,6 @@
 import pathlib
 
-from app.backup import dump_database, restore_database
+from app.backup import create_backup, dump_database, restore_database
 from app.config import settings
 from app.database import SessionLocal
 
@@ -49,3 +49,15 @@ def test_backup_dump_and_restore(client, staff, tmp_path):
     )
     assert created2.status_code == 201, created2.text
     marker.unlink(missing_ok=True)
+
+
+def test_create_backup_retention(tmp_path):
+    with SessionLocal() as db:
+        r1 = create_backup(db, tmp_path / "bk-root", retain=2)
+        r2 = create_backup(db, tmp_path / "bk-root", retain=2)
+        r3 = create_backup(db, tmp_path / "bk-root", retain=2)
+    assert r1["out"] != r2["out"] != r3["out"]
+    backups = sorted(p for p in (tmp_path / "bk-root").iterdir() if p.is_dir() and p.name.startswith("backup-"))
+    assert len(backups) == 2
+    assert any(p.name == pathlib.Path(r3["out"]).name for p in backups)
+    assert r3["pruned"] and pathlib.Path(r1["out"]).exists() is False

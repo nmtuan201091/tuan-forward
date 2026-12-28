@@ -89,7 +89,7 @@ export function HsCodeCard({ initialCode }: { initialCode?: string }) {
             placeholder="6201.92.00"
             autoComplete="off"
             spellCheck={false}
-            aria-label="Mã HS cần tra cứu"
+            aria-label={en ? "HS code to look up" : "Mã HS cần tra cứu"}
           />
           <datalist id="hs-catalog-options">
             {(catalogQuery.data ?? []).map((entry) => (
@@ -168,7 +168,7 @@ export function HsCodeCard({ initialCode }: { initialCode?: string }) {
               : result.source}{" "}
             ·{" "}
             <a href={result.sourceUrl || HS_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-              ECUS — Biểu thuế XNK 2026
+              {en ? "ECUS — 2026 Import-Export Tariff" : "ECUS — Biểu thuế XNK 2026"}
             </a>
           </p>
         </div>

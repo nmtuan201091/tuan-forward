@@ -62,6 +62,10 @@ backend/tests/_storage/
 /scripts/visual-qa.cjs
 /frontend/screenshots/
 /backend/backups/
+/backups/
+
+# Danh mục ECUS nhập thêm (sinh bởi POST /knowledge/ingest-ecus hoặc scripts/ingest_ecus.py)
+backend/knowledge/ecus_hs.json
 
 # File .env chứa secret local (API key Traqo...) — chỉ commit .env.example
 .env

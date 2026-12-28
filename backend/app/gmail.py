@@ -26,7 +26,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import models, realtime
+from . import models, realtime, workflow_engine
 from .audit import log_audit
 from .config import settings
 
@@ -329,20 +329,17 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                         doc = document_ingest.create_shipment_document(
                             db, ship, att.get("filename", "tai-lieu"), att.get("content_type", "application/octet-stream"), att.get("data", b""), intake_actor, source="gmail"
                         )
+                        workflow_engine.queue_event(
+                            db,
+                            "document.uploaded",
+                            "shipment",
+                            ship.id,
+                            {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
+                            actor=intake_actor,
+                        )
                         db.commit()
                         db.refresh(doc)
                         row.documents = [*row.documents, doc.id]
-                        try:
-                            workflow_engine.emit_event(
-                                db,
-                                "document.uploaded",
-                                "shipment",
-                                ship.id,
-                                {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
-                                actor=intake_actor,
-                            )
-                        except Exception:  # noqa: BLE001
-                            pass
                     except Exception as exc:  # noqa: BLE001
                         db.rollback()
                         row.error = (row.error + f" | {att.get('filename', '?')}: {exc}")[:1000]
@@ -356,6 +353,10 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                 db.add(row)
                 log_audit(db, intake_actor, "Đồng bộ Gmail", "email", row.id, {"status": row.status, "shipmentId": row.shipment_id, "documents": row.documents})
                 db.commit()
+                try:
+                    workflow_engine.dispatch_outbox(db)
+                except Exception:  # noqa: BLE001
+                    pass
                 result["messages"].append(row)
         except Exception as exc:  # noqa: BLE001
             db.rollback()

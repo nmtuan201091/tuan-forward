@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { useI18n } from "../lib/i18n";
 import { useAuth } from "./AuthContext";
 
 /** Chặn route khi chưa đăng nhập — chuyển về trang /login (cả dev lẫn OIDC). */
 export function RequireAuth({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const { user, isLoading } = useAuth();
   const location = useLocation();
 
@@ -15,7 +17,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
             <span className="auth-mark" aria-hidden="true" />
             <div>
               <h1>TunForwarder</h1>
-              <p>Đang kiểm tra phiên đăng nhập…</p>
+              <p>{t("Đang kiểm tra phiên đăng nhập…", "Checking your sign-in session…")}</p>
             </div>
           </div>
         </div>

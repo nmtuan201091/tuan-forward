@@ -4,19 +4,20 @@ import io
 import json
 import logging
 import re
+import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, document_ingest, gmail, hs_catalog, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
+from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -26,6 +27,7 @@ from .seed import STAGE_DEFS, ensure_default_users, ensure_workflow_defs, seed_i
 
 
 logger = logging.getLogger("logiai.workflow")
+STARTED_MONOTONIC = time.monotonic()
 
 
 def _gmail_poll_once() -> None:
@@ -73,6 +75,54 @@ async def _workflow_scheduler_loop() -> None:
             logger.exception("Workflow scheduler loop lỗi")
 
 
+def _outbox_dispatch_once() -> None:
+    with SessionLocal() as db:
+        try:
+            workflow_engine.dispatch_outbox(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("Outbox dispatch lỗi")
+
+
+async def _outbox_dispatch_loop() -> None:
+    interval = max(5, int(settings.outbox_dispatch_seconds or 0))
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(_outbox_dispatch_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Outbox dispatch loop lỗi")
+
+
+def _backup_once() -> None:
+    with SessionLocal() as db:
+        try:
+            result = backup.create_backup(db)
+            logger.info("Backup hoàn tất: %s", result.get("out"))
+        except Exception:  # noqa: BLE001
+            logger.exception("Backup định kỳ lỗi")
+
+
+async def _backup_loop() -> None:
+    interval = max(60, int(settings.backup_interval_seconds or 0))
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(_backup_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Backup loop lỗi")
+
+
+def _dispatch_outbox(db: Session) -> None:
+    try:
+        workflow_engine.dispatch_outbox(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("Outbox dispatch sau request lỗi")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.should_auto_create_tables:
@@ -86,18 +136,35 @@ async def lifespan(_app: FastAPI):
         seed_if_empty(db)
         ensure_default_users(db)
         ensure_workflow_defs(db)
+        try:
+            workflow_engine.recover_outbox(db)
+            workflow_engine.dispatch_outbox(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("Outbox dispatch lúc startup lỗi")
     poller: asyncio.Task | None = None
     scheduler: asyncio.Task | None = None
+    outbox_task: asyncio.Task | None = None
+    backup_task: asyncio.Task | None = None
+    redis_handle = None
     if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured():
         poller = asyncio.create_task(_gmail_poll_loop())
     if int(settings.workflow_scheduler_seconds or 0) > 0:
         scheduler = asyncio.create_task(_workflow_scheduler_loop())
-    yield
-    for task in (poller, scheduler):
-        if task is not None:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+    if int(settings.outbox_dispatch_seconds or 0) > 0:
+        outbox_task = asyncio.create_task(_outbox_dispatch_loop())
+    if int(settings.backup_interval_seconds or 0) > 0:
+        backup_task = asyncio.create_task(_backup_loop())
+    if (settings.redis_url or "").strip():
+        redis_handle = realtime.start_redis_listener()
+    try:
+        yield
+    finally:
+        realtime.stop_redis_listener(redis_handle)
+        for task in (poller, scheduler, outbox_task, backup_task):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 app = FastAPI(title="TunForwarder API", version="0.3.0", lifespan=lifespan)
@@ -277,6 +344,60 @@ def _build_shipment_detail(db: Session, ship: models.Shipment) -> schemas.Shipme
 def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
     return {"status": "ok", "authMode": settings.auth_mode, "database": engine.dialect.name}
+
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    pending = db.scalar(select(func.count()).select_from(models.WorkflowEventOutbox).where(models.WorkflowEventOutbox.status == "pending")) or 0
+    failed = db.scalar(select(func.count()).select_from(models.WorkflowEventOutbox).where(models.WorkflowEventOutbox.status == "failed")) or 0
+    return {
+        "status": "ready",
+        "database": engine.dialect.name,
+        "pendingOutbox": int(pending),
+        "failedOutbox": int(failed),
+    }
+
+
+@app.get("/metrics")
+def metrics(db: Session = Depends(get_db)):
+    uptime = time.monotonic() - STARTED_MONOTONIC
+    shipments = db.scalar(select(func.count()).select_from(models.Shipment)) or 0
+    outbox: dict[str, int] = {}
+    for status in ("pending", "processing", "done", "failed"):
+        outbox[status] = int(db.scalar(select(func.count()).select_from(models.WorkflowEventOutbox).where(models.WorkflowEventOutbox.status == status)) or 0)
+    runs: dict[str, int] = {}
+    for status in ("success", "failed"):
+        runs[status] = int(db.scalar(select(func.count()).select_from(models.WorkflowRun).where(models.WorkflowRun.status == status)) or 0)
+    unread = int(db.scalar(select(func.count()).select_from(models.Notification).where(models.Notification.read.is_(False))) or 0)
+    lines = [
+        "# HELP tunforwarder_up 1 if API process is up",
+        "# TYPE tunforwarder_up gauge",
+        "tunforwarder_up 1",
+        "# HELP tunforwarder_uptime_seconds Process uptime in seconds",
+        "# TYPE tunforwarder_uptime_seconds gauge",
+        f"tunforwarder_uptime_seconds {uptime:.1f}",
+        "# HELP tunforwarder_shipments_total Number of shipment rows",
+        "# TYPE tunforwarder_shipments_total gauge",
+        f"tunforwarder_shipments_total {int(shipments)}",
+        "# HELP tunforwarder_notifications_unread Unread notifications",
+        "# TYPE tunforwarder_notifications_unread gauge",
+        f"tunforwarder_notifications_unread {unread}",
+        'tunforwarder_info{auth_mode="%s",database="%s"} 1' % (settings.auth_mode.replace('"', ""), engine.dialect.name),
+    ]
+    for status, count in outbox.items():
+        lines.append(f'tunforwarder_outbox_events{{status="{status}"}} {count}')
+    for status, count in runs.items():
+        lines.append(f'tunforwarder_workflow_runs{{status="{status}"}} {count}')
+    return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@app.post("/admin/backup")
+def admin_backup(db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    result = backup.create_backup(db)
+    log_audit(db, admin, "Backup dữ liệu", "system", "backup", {"out": result.get("out"), "pruned": len(result.get("pruned", []))})
+    db.commit()
+    return result
 
 
 @app.get("/me", response_model=schemas.MeOut)
@@ -484,32 +605,27 @@ def update_shipment(
         setattr(ship, key, value)
     ship.updated_at = today()
     log_audit(db, user, "Cập nhật lô hàng", "shipment", ship.id, {"fields": sorted(data.keys())})
+    if old_eta != ship.eta:
+        workflow_engine.queue_event(
+            db,
+            "shipment.eta_changed",
+            "shipment",
+            ship.id,
+            {"shipmentId": ship.id, "oldEta": old_eta or "—", "newEta": ship.eta or "—"},
+            actor=user,
+        )
+    if old_stage != ship.stage:
+        workflow_engine.queue_event(
+            db,
+            "shipment.stage_changed",
+            "shipment",
+            ship.id,
+            {"shipmentId": ship.id, "oldStage": old_stage or "—", "newStage": ship.stage or "—"},
+            actor=user,
+        )
     db.commit()
     db.refresh(ship)
-    if old_eta != ship.eta:
-        try:
-            workflow_engine.emit_event(
-                db,
-                "shipment.eta_changed",
-                "shipment",
-                ship.id,
-                {"shipmentId": ship.id, "oldEta": old_eta or "—", "newEta": ship.eta or "—"},
-                actor=user,
-            )
-        except Exception:  # noqa: BLE001
-            logger.exception("Không chạy được workflow cho sự kiện shipment.eta_changed")
-    if old_stage != ship.stage:
-        try:
-            workflow_engine.emit_event(
-                db,
-                "shipment.stage_changed",
-                "shipment",
-                ship.id,
-                {"shipmentId": ship.id, "oldStage": old_stage or "—", "newStage": ship.stage or "—"},
-                actor=user,
-            )
-        except Exception:  # noqa: BLE001
-            logger.exception("Không chạy được workflow cho sự kiện shipment.stage_changed")
+    _dispatch_outbox(db)
     return ship
 
 
@@ -546,9 +662,15 @@ def restore_shipment(ship_id: str, db: Session = Depends(get_db), admin=Depends(
 def add_payment(
     ship_id: str,
     payload: schemas.PaymentCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
+    payload_dict = payload.model_dump(mode="json")
+    path = f"/shipments/{ship_id}/payments"
+    cached = idempotency.replay(db, idempotency_key, user, "POST", path, payload_dict)
+    if cached is not None:
+        return schemas.PaymentOut.model_validate(cached)
     ship = db.scalars(select(models.Shipment).where(models.Shipment.id == ship_id).with_for_update()).first()
     if ship is None or ship.deleted_at is not None:
         raise HTTPException(404, "Không tìm thấy lô hàng.")
@@ -570,27 +692,27 @@ def add_payment(
         ship.id,
         {"paymentId": payment["id"], "amount": payment["amount"], "method": payment["method"], "paidAmount": ship.paid_amount},
     )
+    response = schemas.PaymentOut.model_validate(payment)
+    workflow_engine.queue_event(
+        db,
+        "payment.recorded",
+        "shipment",
+        ship.id,
+        {
+            "shipmentId": ship.id,
+            "paymentId": payment["id"],
+            "paymentAmount": money_vnd(payment["amount"]),
+            "paymentMethod": payment["method"],
+            "paidAmount": money_vnd(ship.paid_amount),
+            "invoiceAmount": money_vnd(ship.invoice_amount),
+        },
+        actor=user,
+    )
+    idempotency.remember(db, idempotency_key, user, "POST", path, payload_dict, 201, response.model_dump(mode="json"))
     db.commit()
     db.refresh(ship)
-    try:
-        workflow_engine.emit_event(
-            db,
-            "payment.recorded",
-            "shipment",
-            ship.id,
-            {
-                "shipmentId": ship.id,
-                "paymentId": payment["id"],
-                "paymentAmount": money_vnd(payment["amount"]),
-                "paymentMethod": payment["method"],
-                "paidAmount": money_vnd(ship.paid_amount),
-                "invoiceAmount": money_vnd(ship.invoice_amount),
-            },
-            actor=user,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("Không chạy được workflow cho sự kiện payment.recorded")
-    return schemas.PaymentOut.model_validate(payment)
+    _dispatch_outbox(db)
+    return response
 
 
 @app.post("/shipments/{ship_id}/tasks", response_model=schemas.ShipmentTaskOut, status_code=201)
@@ -696,9 +818,15 @@ def decide_approval(
     ship_id: str,
     approval_id: str,
     payload: schemas.ShipmentApprovalUpdate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
+    payload_dict = payload.model_dump(mode="json")
+    path = f"/shipments/{ship_id}/approvals/{approval_id}"
+    cached = idempotency.replay(db, idempotency_key, user, "PATCH", path, payload_dict)
+    if cached is not None:
+        return schemas.ShipmentApprovalOut.model_validate(cached)
     approval = db.scalars(
         select(models.ShipmentApproval).where(
             models.ShipmentApproval.id == approval_id, models.ShipmentApproval.shipment_id == ship_id
@@ -754,28 +882,28 @@ def decide_approval(
         ship_id,
         {"approvalId": approval.id, "status": approval.status, "approvedLevel": approval.approved_level, "requiredLevels": approval.level},
     )
+    response = schemas.ShipmentApprovalOut.model_validate(approval)
+    workflow_engine.queue_event(
+        db,
+        "approval.decided",
+        "shipment",
+        ship_id,
+        {
+            "shipmentId": ship_id,
+            "approvalId": approval.id,
+            "approvalTitle": approval.title,
+            "approvalResult": workflow_engine.approval_result_label(approval.status),
+            "approvedLevel": approval.approved_level,
+            "requiredLevels": approval.level,
+            "decidedBy": approval.decided_by or user.name,
+            "decisionNote": approval.decision_note,
+        },
+        actor=user,
+    )
+    idempotency.remember(db, idempotency_key, user, "PATCH", path, payload_dict, 200, response.model_dump(mode="json"))
     db.commit()
     db.refresh(approval)
-    try:
-        workflow_engine.emit_event(
-            db,
-            "approval.decided",
-            "shipment",
-            ship_id,
-            {
-                "shipmentId": ship_id,
-                "approvalId": approval.id,
-                "approvalTitle": approval.title,
-                "approvalResult": workflow_engine.approval_result_label(approval.status),
-                "approvedLevel": approval.approved_level,
-                "requiredLevels": approval.level,
-                "decidedBy": approval.decided_by or user.name,
-                "decisionNote": approval.decision_note,
-            },
-            actor=user,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("Không chạy được workflow cho sự kiện approval.decided")
+    _dispatch_outbox(db)
     return approval
 
 
@@ -804,19 +932,17 @@ async def upload_document(
         db.rollback()
         raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
 
+    workflow_engine.queue_event(
+        db,
+        "document.uploaded",
+        "shipment",
+        ship.id,
+        {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
+        actor=user,
+    )
     db.commit()
     db.refresh(doc)
-    try:
-        workflow_engine.emit_event(
-            db,
-            "document.uploaded",
-            "shipment",
-            ship.id,
-            {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
-            actor=user,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("Không chạy được workflow cho sự kiện document.uploaded")
+    _dispatch_outbox(db)
     return _doc_out(doc)
 
 
@@ -1050,23 +1176,21 @@ def reconcile_debit_note(
     already = note.status == "audited"
     note.status = "audited"
     log_audit(db, user, "Đối soát Debit Note", "debit_note", note.id, {"status": "audited", "discrepancyM": note.discrepancy_m})
+    workflow_engine.queue_event(
+        db,
+        "debit_note.reconciled",
+        "debit_note",
+        note.id,
+        {"noteId": note.id, "noteCode": note.code, "discrepancyM": float(note.discrepancy_m or 0), "shipment": note.shipment},
+        actor=user,
+    )
     db.commit()
     db.refresh(note)
+    _dispatch_outbox(db)
     if already:
         message = f"{note.code} đã được đối soát trước đó."
     else:
         message = f"Đã đối soát {note.code} — phát hiện chênh lệch {note.discrepancy_m:g} Tr cần điều chỉnh."
-    try:
-        workflow_engine.emit_event(
-            db,
-            "debit_note.reconciled",
-            "debit_note",
-            note.id,
-            {"noteId": note.id, "noteCode": note.code, "discrepancyM": float(note.discrepancy_m or 0), "shipment": note.shipment},
-            actor=user,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("Không chạy được workflow cho sự kiện debit_note.reconciled")
     return schemas.DebitNoteReconcileOut(note=schemas.DebitNoteOut.model_validate(note), message=message)
 
 
@@ -1630,3 +1754,25 @@ def knowledge_stats(_user=Depends(auth.get_current_user)):
 def knowledge_reindex(_admin=Depends(auth.require_admin)):
     rag.reset_index()
     return rag.index_stats()
+
+
+@app.post("/knowledge/ingest-ecus", response_model=schemas.RagIngestOut)
+async def knowledge_ingest_ecus(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin=Depends(auth.require_admin),
+):
+    limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
+    data = await file.read(limit_bytes + 1)
+    if not data:
+        raise HTTPException(400, "Tệp rỗng.")
+    if len(data) > limit_bytes:
+        raise HTTPException(413, f"Tệp vượt quá {settings.max_upload_mb} MB.")
+    try:
+        result = hs_catalog.ingest_ecus_bytes(file.filename or "ecus.csv", data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    rag.reset_index()
+    log_audit(db, admin, "Nhập ECUS HS catalog", "knowledge", "ecus", result)
+    db.commit()
+    return {"result": result, "stats": rag.index_stats()}

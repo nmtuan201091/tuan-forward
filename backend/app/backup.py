@@ -21,16 +21,23 @@ MODELS_IN_ORDER = [
     models.QueueShipment,
     models.CutOffDeadline,
     models.Shipment,
-    models.ShipmentTask,
-    models.ShipmentApproval,
-    models.ShipmentDocument,
     models.Contact,
     models.Carrier,
     models.Claim,
     models.DebitNote,
     models.Workflow,
+    models.WorkflowRun,
+    models.EmailIntake,
     models.VisionFeed,
+    models.ShipmentTask,
+    models.ShipmentApproval,
+    models.ShipmentDocument,
     models.AuditLog,
+    models.RateCard,
+    models.Notification,
+    models.User,
+    models.WorkflowEventOutbox,
+    models.IdempotencyKey,
 ]
 
 
@@ -94,6 +101,13 @@ def restore_database(db: Session, in_dir: str | Path) -> dict:
                 "COALESCE((SELECT MAX(id) FROM audit_logs), 1))"
             )
         )
+    if bind is not None and bind.dialect.name == "postgresql" and "workflow_event_outbox" in tables:
+        db.execute(
+            text(
+                "SELECT setval(pg_get_serial_sequence('workflow_event_outbox','id'), "
+                "COALESCE((SELECT MAX(id) FROM workflow_event_outbox), 1))"
+            )
+        )
     db.commit()
 
     storage_restored = False
@@ -104,3 +118,31 @@ def restore_database(db: Session, in_dir: str | Path) -> dict:
         shutil.copytree(backup_storage, dest, dirs_exist_ok=True)
         storage_restored = True
     return {"in": str(src), "counts": counts, "storage_restored": storage_restored}
+
+
+def create_backup(db: Session, out_root: str | Path | None = None, retain: int | None = None) -> dict:
+    """Tạo backup mới có timestamp và dọn bản cũ theo retention."""
+    root = Path(out_root if out_root is not None else settings.backup_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = root / f"backup-{stamp}"
+    suffix = 1
+    while target.exists():
+        target = root / f"backup-{stamp}-{suffix}"
+        suffix += 1
+    result = dump_database(db, target)
+    keep = max(1, int(retain if retain is not None else settings.backup_retain or 10))
+    backups = sorted(
+        [p for p in root.iterdir() if p.is_dir() and p.name.startswith("backup-")],
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    pruned: list[str] = []
+    for old in backups[keep:]:
+        try:
+            shutil.rmtree(old)
+            pruned.append(old.name)
+        except OSError:
+            pass
+    result["pruned"] = pruned
+    return result

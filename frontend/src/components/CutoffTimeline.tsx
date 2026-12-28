@@ -1,5 +1,6 @@
 import type { CutOffDeadline } from "../api/types";
 import { cutoffMinutes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 
 const START = 6 * 60;
 const END = 24 * 60;
@@ -12,6 +13,7 @@ const pct = (mins: number) => Math.max(0, Math.min(100, ((mins - START) / (END -
  * Mỗi dòng = 1 lô: mốc CFS (hình thoi teal), SI (vạch amber; đỏ nếu chứng từ chưa cập nhật).
  */
 export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
+  const { t } = useI18n();
   if (entries.length === 0) {
     return (
       <section className="card ops-timeline" id="cutoffTimelineCard" aria-labelledby="cutoffTitle">
@@ -21,7 +23,7 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
           </h2>
         </header>
         <div className="card-body">
-          <p className="ot-empty">Chưa có mốc cut-off cho mảng này.</p>
+          <p className="ot-empty">{t("Chưa có mốc cut-off cho mảng này.", "No cut-off milestones for this operating area.")}</p>
         </div>
       </section>
     );
@@ -31,9 +33,9 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
     <section className="card ops-timeline" id="cutoffTimelineCard" aria-labelledby="cutoffTitle">
       <header className="card-header">
         <h2 className="card-title" id="cutoffTitle">
-          Cut-off 06:00 – 24:00 <span className="badge badge-neutral">{entries.length} mốc</span>
+          Cut-off 06:00 – 24:00 <span className="badge badge-neutral">{entries.length} {t("mốc", "milestones")}</span>
         </h2>
-        <div className="ot-legend" aria-label="Chú thích">
+        <div className="ot-legend" aria-label={t("Chú thích", "Legend")}>
           <span className="lg">
             <i className="ot-mark cfs" />
             CFS cut-off
@@ -44,7 +46,7 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
           </span>
           <span className="lg">
             <i className="ot-mark si red" />
-            SI chưa cập nhật
+            {t("SI chưa cập nhật", "SI not updated")}
           </span>
         </div>
       </header>
@@ -72,8 +74,8 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
             const si = cutoffMinutes(c.siCutoff);
             const hasBoth = cfs !== null && si !== null;
             const docText = c.docsUpdated
-              ? "Đã cập nhật"
-              : `Chưa cập nhật${c.docsNote ? `: ${c.docsNote}` : ""}`;
+              ? t("Đã cập nhật", "Updated")
+              : `${t("Chưa cập nhật", "Not updated")}${c.docsNote ? `: ${c.docsNote}` : ""}`;
             return (
               <div className="ot-row" key={c.id} data-cut-id={c.id} data-cut-ship={c.shipmentId}>
                 <div className="ot-label">
@@ -96,10 +98,10 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
                     <span
                       className={`mark si${c.docsUpdated ? "" : " red"}`}
                       style={{ left: `${pct(si)}%` }}
-                      title={`SI cut-off ${c.siCutoff}${c.docsUpdated ? "" : " — chứng từ chưa cập nhật"}`}
+                      title={`SI cut-off ${c.siCutoff}${c.docsUpdated ? "" : ` — ${t("chứng từ chưa cập nhật", "documents not updated")}`}`}
                     />
                   )}
-                  {!hasBoth && <span className="ot-none">Không có mốc</span>}
+                  {!hasBoth && <span className="ot-none">{t("Không có mốc", "No milestone")}</span>}
                 </div>
                 <div
                   className={c.docsUpdated ? "ot-doc" : "ot-doc missing"}
@@ -114,8 +116,7 @@ export function CutoffTimeline({ entries }: { entries: CutOffDeadline[] }) {
       </div>
 
       <p className="ot-foot-note">
-        Mốc cut-off theo dữ liệu mẫu. Trục giờ hiển thị 06:00–24:00; di chuột vào mốc để xem giờ
-        chính xác.
+        {t("Mốc cut-off theo dữ liệu mẫu. Trục giờ hiển thị 06:00–24:00; di chuột vào mốc để xem giờ chính xác.", "Cut-off milestones from sample data. The timeline spans 06:00–24:00; hover a milestone to see the exact time.")}
       </p>
     </section>
   );

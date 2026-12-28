@@ -5,7 +5,13 @@ Nguồn tham khảo: Biểu thuế XNK 2026 trên https://help.ecus.net.vn/BieuT
 cho các mã HS dùng trong app + một số mã minh hoạ chính sách đặc thù). Luôn cần đối chiếu lại
 Biểu thuế XNK / văn bản pháp luật hiện hành trước khi khai hải quan.
 """
+import csv
+import io
+import json
 import re
+from pathlib import Path
+
+from .config import settings
 
 SOURCE_URL = "https://help.ecus.net.vn/BieuThueXNK/index.htm"
 SOURCE_VI = "Tham khảo Biểu thuế XNK 2026 (ECUS — help.ecus.net.vn); chính sách & chứng từ theo quy định hiện hành, cần đối chiếu trước khi khai hải quan."
@@ -208,8 +214,87 @@ def is_valid_hs_code(raw: str) -> bool:
     return bool(re.fullmatch(r"[0-9.\s-]+", (raw or "").strip()))
 
 
+def _document_list(raw) -> list[dict]:
+    if raw is None or raw == "":
+        return _docs()
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return _docs()
+        try:
+            raw = json.loads(text)
+        except Exception:  # noqa: BLE001
+            return [_doc(name, name, name, required=False) for name in (x.strip() for x in text.split(";") if x.strip())] or _docs()
+    if not isinstance(raw, list):
+        return _docs()
+    docs: list[dict] = []
+    for item in raw:
+        if isinstance(item, str):
+            docs.append(_doc(item, item, item, required=False))
+        elif isinstance(item, dict):
+            name_vi = str(item.get("name_vi") or item.get("name") or item.get("code") or "").strip()
+            name_en = str(item.get("name_en") or item.get("name") or item.get("code") or "").strip()
+            docs.append(
+                _doc(
+                    str(item.get("code") or name_vi),
+                    name_vi,
+                    name_en,
+                    required=bool(item.get("required", False)),
+                    note_vi=str(item.get("note_vi") or ""),
+                    note_en=str(item.get("note_en") or ""),
+                )
+            )
+    return docs or _docs()
+
+
+def normalize_import_entry(row: dict) -> dict | None:
+    """Chuẩn hoá 1 dòng ECUS/CSV/JSON thành entry catalog; trả None nếu mã HS không hợp lệ."""
+    if not isinstance(row, dict):
+        return None
+    code = normalize_hs_code(str(row.get("code") or row.get("hs_code") or row.get("hsCode") or row.get("ma_hs") or ""))
+    if not is_valid_hs_code(code):
+        return None
+    description_vi = str(row.get("description_vi") or row.get("descriptionVi") or row.get("description") or "").strip()
+    description_en = str(row.get("description_en") or row.get("descriptionEn") or "").strip()
+    if not description_vi and not description_en:
+        return None
+    return {
+        "code": code,
+        "description_vi": description_vi,
+        "description_en": description_en,
+        "policy_vi": str(row.get("policy_vi") or row.get("policyVi") or "").strip(),
+        "policy_en": str(row.get("policy_en") or row.get("policyEn") or "").strip(),
+        "notes_vi": str(row.get("notes_vi") or row.get("notesVi") or "").strip(),
+        "notes_en": str(row.get("notes_en") or row.get("notesEn") or "").strip(),
+        "documents": _document_list(row.get("documents")),
+        "source": str(row.get("source") or "ECUS import").strip(),
+        "source_url": str(row.get("source_url") or SOURCE_URL).strip(),
+    }
+
+
+def _extra_entries() -> list[dict]:
+    path = Path(settings.ecus_hs_path)
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        rows = raw.get("entries", []) if isinstance(raw, dict) else raw
+        if not isinstance(rows, list):
+            return []
+        return [e for e in (normalize_import_entry(r) for r in rows) if e]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _all_entries() -> list[dict]:
+    merged: dict[str, dict] = {e["code"]: dict(e) for e in _CATALOG}
+    for entry in _extra_entries():
+        merged[entry["code"]] = entry
+    return list(merged.values())
+
+
 def _by_code() -> dict[str, dict]:
-    return {e["code"]: e for e in _CATALOG}
+    return {e["code"]: e for e in _all_entries()}
 
 
 def _with_meta(entry: dict) -> dict:
@@ -221,7 +306,7 @@ def _with_meta(entry: dict) -> dict:
 
 
 def list_entries() -> list[dict]:
-    return [_with_meta(e) for e in sorted(_CATALOG, key=lambda x: x["code"])]
+    return [_with_meta(e) for e in sorted(_all_entries(), key=lambda x: x["code"])]
 
 
 def _generic(code: str) -> dict:
@@ -260,3 +345,70 @@ def lookup(raw_code: str) -> dict:
         if len(matches) == 1:
             return _with_meta(matches[0])
     return _generic(norm)
+
+
+def _parse_ecus_rows(filename: str, data: bytes) -> list[dict]:
+    ext = Path(filename or "").suffix.lower()
+    if ext == ".json":
+        payload = json.loads(data.decode("utf-8-sig"))
+        if isinstance(payload, dict):
+            payload = payload.get("entries") or payload.get("items") or payload.get("records") or payload.get("hsCodes") or []
+        if not isinstance(payload, list):
+            raise ValueError("File JSON phải là mảng entry hoặc object có entries/items/records.")
+        return payload
+    if ext in (".csv", ".tsv"):
+        text = data.decode("utf-8-sig")
+        delimiter = "\t" if ext == ".tsv" else ","
+        return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+    if ext in (".xlsx", ".xlsm"):
+        try:
+            from openpyxl import load_workbook
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError("Cần cài openpyxl để nhập ECUS XLSX (hoặc xuất CSV/JSON).") from exc
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        try:
+            sheet = wb.active
+            rows = list(sheet.iter_rows(values_only=True))
+        finally:
+            wb.close()
+        if len(rows) < 2:
+            raise ValueError("Sheet XLSX trống hoặc thiếu dòng tiêu đề.")
+        headers = [str(h).strip() if h is not None else "" for h in rows[0]]
+        out: list[dict] = []
+        for values in rows[1:]:
+            if values is None or all(v is None or str(v).strip() == "" for v in values):
+                continue
+            out.append({headers[i]: values[i] for i in range(min(len(headers), len(values))) if headers[i]})
+        return out
+    raise ValueError("Chỉ hỗ trợ .csv, .tsv, .json, .xlsx (ECUS export).")
+
+
+def ingest_ecus_bytes(filename: str, data: bytes) -> dict:
+    raw_rows = _parse_ecus_rows(filename, data)
+    entries = [e for e in (normalize_import_entry(r) for r in raw_rows) if e]
+    if not entries:
+        raise ValueError("Không tìm thấy mã HS hợp lệ (cần code + description_vi/description_en).")
+    path = Path(settings.ecus_hs_path)
+    existing = {e["code"]: e for e in _extra_entries()}
+    created = updated = 0
+    for entry in entries:
+        if entry["code"] in existing:
+            updated += 1
+        else:
+            created += 1
+        existing[entry["code"]] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(list(existing.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {
+        "imported": created,
+        "updated": updated,
+        "total": len(existing),
+        "received": len(raw_rows),
+        "invalid": len(raw_rows) - len(entries),
+        "file": str(path),
+    }
+
+
+def ingest_ecus_file(path: str | Path) -> dict:
+    p = Path(path)
+    return ingest_ecus_bytes(p.name, p.read_bytes())

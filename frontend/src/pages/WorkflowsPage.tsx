@@ -4,8 +4,10 @@ import { useRunWorkflow, useUpdateWorkflow, useWorkflowRuns, useWorkflows } from
 import type { Workflow } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { GmailCard } from "../components/GmailCard";
+import { useI18n } from "../lib/i18n";
 
 export function WorkflowsPage() {
+  const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const workflowsQuery = useWorkflows();
@@ -16,13 +18,13 @@ export function WorkflowsPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [openLogs, setOpenLogs] = useState<Record<string, boolean>>({});
 
-  if (workflowsQuery.isLoading) return <LoadingCard text="Đang tải quy trình tự động hóa…" />;
+  if (workflowsQuery.isLoading) return <LoadingCard text={t("Đang tải quy trình tự động hóa…", "Loading automation workflows…")} />;
   if (workflowsQuery.error) {
     return (
       <div className="page">
         <Banner kind="error">{errorText(workflowsQuery.error)}</Banner>
         <button type="button" className="btn btn-outline" onClick={() => void workflowsQuery.refetch()}>
-          Thử lại
+          {t("Thử lại", "Retry")}
         </button>
       </div>
     );
@@ -38,7 +40,7 @@ export function WorkflowsPage() {
       const updated = await updateWorkflow.mutateAsync({ id: wf.id, active: !wf.active });
       setMessages((m) => ({
         ...m,
-        [wf.id]: `Đã ${updated.active ? "bật" : "tắt"} quy trình "${updated.name}".`,
+        [wf.id]: t("Đã {action} quy trình \"{name}\".", "Workflow \"{name}\" {action}.", { action: updated.active ? t("bật", "enabled") : t("tắt", "disabled"), name: updated.name }),
       }));
     } catch (err) {
       setErrors((e) => ({ ...e, [wf.id]: errorText(err) }));
@@ -58,13 +60,13 @@ export function WorkflowsPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Quy trình tự động hóa Logistics & XNK"
-        subtitle="Bật/tắt quy trình và chạy thử thật (tạo task, thông báo, audit). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note. Tắt/bật yêu cầu Quản trị."
-        badge={<span className="badge badge-info">{activeCount}/{workflows.length} đang bật</span>}
+        title={t("Quy trình tự động hóa Logistics & XNK", "Logistics & Trade Automation Workflows")}
+        subtitle={t("Bật/tắt quy trình và chạy thử thật (tạo task, thông báo, audit). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note. Tắt/bật yêu cầu Quản trị.", "Enable/disable workflows and run real tests (create tasks, notifications, audit logs). Real events: document upload, ETA change, Debit Note reconciliation. Toggling requires Admin.")}
+        badge={<span className="badge badge-info">{activeCount}/{workflows.length} {t("đang bật", "enabled")}</span>}
       />
 
       {!isAdmin && (
-        <Banner kind="info">Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.</Banner>
+        <Banner kind="info">{t("Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.", "You are in the Staff role — you can view and test-run workflows, but cannot enable/disable them.")}</Banner>
       )}
 
       <GmailCard />
@@ -77,21 +79,21 @@ export function WorkflowsPage() {
                 <div className="wf-head-top">
                   <span className="badge badge-info">{wf.category}</span>
                   <span className={`badge ${wf.active ? "badge-success" : "badge-neutral"}`}>
-                    {wf.active ? "Đang bật" : "Đang tắt"}
+                    {wf.active ? t("Đang bật", "Enabled") : t("Đang tắt", "Disabled")}
                   </span>
                 </div>
                 <h2 className="card-title wf-name" id={`wf-${wf.id}`}>
                   {wf.name}
                 </h2>
-                <p className="cell-sub">Trigger: {wf.trigger}</p>
+                <p className="cell-sub">{t("Trigger:", "Trigger:")} {wf.trigger}</p>
               </div>
               <div className="wf-actions">
                 <button
                   type="button"
                   role="switch"
                   aria-checked={wf.active}
-                  aria-label={`${wf.active ? "Tắt" : "Bật"} quy trình ${wf.name}`}
-                  title={isAdmin ? (wf.active ? "Tắt quy trình" : "Bật quy trình") : "Chỉ Quản trị được bật/tắt"}
+                  aria-label={t("{action} quy trình {name}", "{action} workflow {name}", { action: wf.active ? t("Tắt", "Disable") : t("Bật", "Enable"), name: wf.name })}
+                  title={isAdmin ? (wf.active ? t("Tắt quy trình", "Disable workflow") : t("Bật quy trình", "Enable workflow")) : t("Chỉ Quản trị được bật/tắt", "Only Admins can enable/disable")}
                   className={`switch${wf.active ? " on" : ""}`}
                   disabled={!isAdmin || updateWorkflow.isPending}
                   onClick={() => void toggle(wf)}
@@ -104,7 +106,7 @@ export function WorkflowsPage() {
                   disabled={runWorkflow.isPending}
                   onClick={() => void run(wf)}
                 >
-                  {runWorkflow.isPending && runWorkflow.variables === wf.id ? "Đang chạy…" : "Chạy thử"}
+                  {runWorkflow.isPending && runWorkflow.variables === wf.id ? t("Đang chạy…", "Running…") : t("Chạy thử", "Test run")}
                 </button>
               </div>
             </header>
@@ -115,20 +117,20 @@ export function WorkflowsPage() {
 
               <div className="wf-meta">
                 <span>
-                  Hôm nay: <strong>{wf.runsToday}</strong> lượt
+                  {t("Hôm nay:", "Today:")} <strong>{wf.runsToday}</strong> {t("lượt", "runs")}
                 </span>
                 <span>
-                  Tiết kiệm: <strong>{wf.timeSaved}</strong>
+                  {t("Tiết kiệm:", "Saved:")} <strong>{wf.timeSaved}</strong>
                 </span>
                 <span>
-                  Sự kiện: <strong>{(wf.event ?? "manual") === "manual" ? "Chạy tay" : wf.event}</strong>
+                  {t("Sự kiện:", "Event:")} <strong>{(wf.event ?? "manual") === "manual" ? t("Chạy tay", "Manual") : wf.event}</strong>
                 </span>
               </div>
 
               <ol className="wf-nodes">
                 {wf.nodes.map((n, i) => (
                   <li key={`${wf.id}-${i}`} className="wf-node">
-                    <span className="wf-node-step">Bước {i + 1}</span>
+                    <span className="wf-node-step">{t("Bước", "Step")} {i + 1}</span>
                     <strong>{n.label}</strong>
                     <span className="cell-sub">{n.sub}</span>
                   </li>
@@ -143,7 +145,7 @@ export function WorkflowsPage() {
                     aria-expanded={Boolean(openLogs[wf.id])}
                     onClick={() => setOpenLogs((o) => ({ ...o, [wf.id]: !o[wf.id] }))}
                   >
-                    {openLogs[wf.id] ? "Ẩn nhật ký mẫu" : "Xem nhật ký mẫu"}
+                    {openLogs[wf.id] ? t("Ẩn nhật ký mẫu", "Hide sample log") : t("Xem nhật ký mẫu", "View sample log")}
                   </button>
                   {openLogs[wf.id] && (
                     <ul className="wf-logs">
@@ -161,16 +163,16 @@ export function WorkflowsPage() {
                 return (
                   <div className="wf-runs">
                     <h3 className="sub-title">
-                      Nhật ký thực thi thật <span className="badge badge-neutral">{wfRuns.length}</span>
+                      {t("Nhật ký thực thi thật", "Real execution history")} <span className="badge badge-neutral">{wfRuns.length}</span>
                     </h3>
                     {wfRuns.slice(0, 3).map((run) => (
                       <div key={run.id} className="wf-run" data-run-id={run.id}>
                         <div className="wf-run-head">
                           <span className={`badge ${run.status === "success" ? "badge-success" : "badge-danger"}`}>
-                            {run.status === "success" ? "Thành công" : "Lỗi"}
+                            {run.status === "success" ? t("Thành công", "Success") : t("Lỗi", "Error")}
                           </span>
                           <span className="badge badge-neutral">
-                            {run.triggerEvent === "manual" ? "Chạy thử" : `Tự động · ${run.triggerEvent}`}
+                            {run.triggerEvent === "manual" ? t("Chạy thử", "Test run") : `${t("Tự động", "Automatic")} · ${run.triggerEvent}`}
                           </span>
                           <span className="cell-sub">
                             {run.startedAt} · {Math.round(run.durationMs)} ms · {run.triggeredBy}
@@ -194,9 +196,8 @@ export function WorkflowsPage() {
       </div>
 
       <p className="page-footnote">
-        <code>GET /workflows</code>, <code>PATCH /workflows/:id</code> (bật/tắt — admin), <code>POST /workflows/:id/run</code>{" "}
-        (chạy thật các bước: task/thông báo/audit), <code>GET /workflow-runs</code> (lịch sử thực thi). Sự kiện thật: upload
-        tài liệu, đổi ETA, đối soát Debit Note; thông báo đẩy realtime qua SSE (không gửi email/Zalo thật).
+        <code>GET /workflows</code>, <code>PATCH /workflows/:id</code> ({t("bật/tắt — admin", "enable/disable — admin")}), <code>POST /workflows/:id/run</code>{" "}
+        ({t("chạy thật các bước: task/thông báo/audit", "executes real steps: task/notification/audit")}), <code>GET /workflow-runs</code> ({t("lịch sử thực thi", "execution history")}). {t("Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note; thông báo đẩy realtime qua SSE (không gửi email/Zalo thật).", "Real events: document upload, ETA change, Debit Note reconciliation; notifications are pushed in real time via SSE (no real email/Zalo sending).")}
       </p>
     </div>
   );

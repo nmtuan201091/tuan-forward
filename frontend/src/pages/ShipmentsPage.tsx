@@ -16,6 +16,7 @@ import { ShipmentFormModal } from "../components/ShipmentFormModal";
 import { Banner, LoadingCard, Modal, PageHeader, errorText } from "../components/ui";
 import type { AppOutletContext } from "../layout/AppLayout";
 import { formatVnd } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageBadgeClass, stageLabel } from "../lib/shipment";
 
 type FormState = { mode: "create" } | { mode: "edit"; shipment: Shipment } | null;
@@ -23,6 +24,7 @@ type FormState = { mode: "create" } | { mode: "edit"; shipment: Shipment } | nul
 const PAGE_SIZE = 30;
 
 export function ShipmentsPage() {
+  const { t } = useI18n();
   const { opsId, operations } = useOutletContext<AppOutletContext>();
   const { user } = useAuth();
   const role = user?.role ?? "staff";
@@ -70,19 +72,19 @@ export function ShipmentsPage() {
   const columns: ColumnDef<Shipment>[] = [
     {
       accessorKey: "id",
-      header: "Mã lô",
+      header: t("Mã lô", "Shipment ID"),
       size: 120,
       cell: ({ row }) => <span className="mono fw-600">{row.original.id}</span>,
     },
     {
       accessorKey: "customer",
-      header: "Khách hàng",
+      header: t("Khách hàng", "Customer"),
       size: 170,
       cell: ({ row }) => row.original.customer,
     },
     {
       accessorKey: "route",
-      header: "Tuyến / Phương thức",
+      header: t("Tuyến / Phương thức", "Route / Mode"),
       size: 200,
       cell: ({ row }) => (
         <>
@@ -106,7 +108,7 @@ export function ShipmentsPage() {
     },
     {
       accessorKey: "stage",
-      header: "Chặng",
+      header: t("Chặng", "Stage"),
       size: 130,
       cell: ({ row }) => (
         <span className={`badge ${stageBadgeClass(row.original.stage)}`}>{stageLabel(row.original.stage)}</span>
@@ -114,24 +116,24 @@ export function ShipmentsPage() {
     },
     {
       accessorKey: "invoiceAmount",
-      header: "Hoá đơn",
+      header: t("Hoá đơn", "Invoice"),
       size: 145,
       cell: ({ row }) => (
         <>
           <div className="tabular fw-600">{formatVnd(row.original.invoiceAmount)}</div>
-          <div className="cell-sub">Đã thu: {formatVnd(row.original.paidAmount)}</div>
+          <div className="cell-sub">{t("Đã thu:", "Paid:")} {formatVnd(row.original.paidAmount)}</div>
         </>
       ),
     },
     {
       accessorKey: "owner",
-      header: "Phụ trách",
+      header: t("Phụ trách", "Owner"),
       size: 110,
       cell: ({ row }) => row.original.owner,
     },
     {
       id: "actions",
-      header: "Thao tác",
+      header: t("Thao tác", "Actions"),
       size: 140,
       enableSorting: false,
       cell: ({ row }) => (
@@ -145,7 +147,7 @@ export function ShipmentsPage() {
               setFormState({ mode: "edit", shipment: row.original });
             }}
           >
-            Sửa
+            {t("Sửa", "Edit")}
           </button>
           {role === "admin" && (
             <button
@@ -157,7 +159,7 @@ export function ShipmentsPage() {
                 setPendingDelete(row.original);
               }}
             >
-              Xoá
+              {t("Xoá", "Delete")}
             </button>
           )}
         </div>
@@ -232,10 +234,10 @@ export function ShipmentsPage() {
       const payload: ShipmentInput = { ...values };
       if (formState?.mode === "edit") {
         await updateShipment.mutateAsync({ id: formState.shipment.id, patch: payload });
-        setBanner(`Đã cập nhật lô ${formState.shipment.id}.`);
+        setBanner(t("Đã cập nhật lô {id}.", "Shipment {id} updated.", { id: formState.shipment.id }));
       } else {
         const created = await createShipment.mutateAsync(payload);
-        setBanner(`Đã tạo lô ${created.id} (${created.customer}).`);
+        setBanner(t("Đã tạo lô {id} ({customer}).", "Shipment {id} created ({customer}).", { id: created.id, customer: created.customer }));
         setSelectedId(created.id);
       }
       setFormState(null);
@@ -252,19 +254,19 @@ export function ShipmentsPage() {
       await deleteShipment.mutateAsync(id);
       if (selectedId === id) setSelectedId(null);
       setPendingDelete(null);
-      setBanner(`Đã xoá lô ${id}.`);
+      setBanner(t("Đã xoá lô {id}.", "Shipment {id} deleted.", { id }));
     } catch (err) {
       setActionError(errorText(err));
     }
   };
 
-  if (shipmentsQuery.isLoading) return <LoadingCard text="Đang tải danh sách lô hàng…" />;
+  if (shipmentsQuery.isLoading) return <LoadingCard text={t("Đang tải danh sách lô hàng…", "Loading shipments…")} />;
   if (shipmentsQuery.isError && rowsData.length === 0) {
     return (
       <div className="page">
         <Banner kind="error">{errorText(shipmentsQuery.error)}</Banner>
         <button type="button" className="btn btn-outline" onClick={() => void shipmentsQuery.refetch()}>
-          Thử lại
+          {t("Thử lại", "Retry")}
         </button>
       </div>
     );
@@ -276,11 +278,11 @@ export function ShipmentsPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Lô hàng & Booking"
-        subtitle="Danh sách lô theo mảng vận hành đang chọn — phân trang/lọc/sắp xếp phía server (TanStack Query infinite), bảng ảo hoá (TanStack Table + Virtual), sửa/tạo/xoá bằng form có kiểm tra dữ liệu."
+        title={t("Lô hàng & Booking", "Shipments & Booking")}
+        subtitle={t("Danh sách lô theo mảng vận hành đang chọn — phân trang/lọc/sắp xếp phía server (TanStack Query infinite), bảng ảo hoá (TanStack Table + Virtual), sửa/tạo/xoá bằng form có kiểm tra dữ liệu.", "Shipments for the selected operating area — server-side paging/filtering/sorting (TanStack Query infinite), virtualized table (TanStack Table + Virtual), and validated create/edit/delete forms.")}
         actions={
           <button type="button" className="btn btn-primary" onClick={openCreate}>
-            + Thêm lô hàng
+            {t("+ Thêm lô hàng", "+ Add shipment")}
           </button>
         }
       />
@@ -290,39 +292,39 @@ export function ShipmentsPage() {
       <section className="card" aria-labelledby="shipTableTitle">
         <header className="card-header">
           <h2 className="card-title" id="shipTableTitle">
-            Danh sách lô hàng{" "}
+            {t("Danh sách lô hàng", "Shipments")}{" "}
             <span className="badge badge-neutral">
               {rows.length}/{total}
             </span>
           </h2>
-          <span className="cell-sub">Bảng ảo hoá — cuộn dọc để tải thêm · phím ↑/↓ chọn lô</span>
+          <span className="cell-sub">{t("Bảng ảo hoá — cuộn dọc để tải thêm · phím ↑/↓ chọn lô", "Virtualized table — scroll to load more · ↑/↓ selects a shipment")}</span>
         </header>
 
         <div className="toolbar">
           <input
             type="search"
             className="input toolbar-search"
-            placeholder="Tìm mã lô, khách hàng, tuyến, phụ trách, booking, hoá đơn…"
-            aria-label="Tìm lô hàng"
+            placeholder={t("Tìm mã lô, khách hàng, tuyến, phụ trách, booking, hoá đơn…", "Search shipment ID, customer, route, owner, booking, invoice…")}
+            aria-label={t("Tìm lô hàng", "Search shipments")}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
           <select
             className="input"
-            aria-label="Lọc theo chặng"
+            aria-label={t("Lọc theo chặng", "Filter by stage")}
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value)}
           >
-            <option value="">Tất cả chặng</option>
+            <option value="">{t("Tất cả chặng", "All stages")}</option>
             {STAGE_OPTIONS.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {stageLabel(s.id)}
               </option>
             ))}
           </select>
           <span className="toolbar-note">
-            Tổng {total} lô · trang {loadedPages}/{pagesCount || 1}
-            {shipmentsQuery.isFetching && !isFetchingNextPage ? " · đang tải…" : ""}
+            {t("Tổng {total} lô · trang {loaded}/{pages}", "Total {total} shipments · page {loaded}/{pages}", { total, loaded: loadedPages, pages: pagesCount || 1 })}
+            {shipmentsQuery.isFetching && !isFetchingNextPage ? ` · ${t("đang tải…", "loading…")}` : ""}
           </span>
         </div>
 
@@ -330,7 +332,7 @@ export function ShipmentsPage() {
           className="vt-scroll"
           ref={scrollRef}
           tabIndex={0}
-          aria-label="Bảng lô hàng — dùng phím mũi tên Lên/Xuống để chọn lô, cuộn dọc để xem thêm"
+          aria-label={t("Bảng lô hàng — dùng phím mũi tên Lên/Xuống để chọn lô, cuộn dọc để xem thêm", "Shipments table — use Up/Down arrow keys to select a shipment, scroll to see more")}
           onKeyDown={handleTableKeyDown}
         >
           <div className="vt-table" style={{ minWidth: totalWidth }}>
@@ -342,7 +344,7 @@ export function ShipmentsPage() {
                       type="button"
                       className={`sort-btn${header.column.getIsSorted() ? " is-active" : ""}`}
                       onClick={header.column.getToggleSortingHandler()}
-                      aria-label={`Sắp xếp theo ${typeof header.column.columnDef.header === "string" ? header.column.columnDef.header : header.column.id}`}
+                      aria-label={t("Sắp xếp theo {column}", "Sort by {column}", { column: typeof header.column.columnDef.header === "string" ? header.column.columnDef.header : header.column.id })}
                     >
                       {flexRender(header.column.columnDef.header, header.getContext())}
                       <span className="sort-ind" aria-hidden="true">
@@ -387,8 +389,8 @@ export function ShipmentsPage() {
 
         <div className="vt-footer">
           <span className="toolbar-note">
-            Hiển thị {rows.length}/{total} lô · trang {loadedPages}/{pagesCount || 1}
-            {isFetchingNextPage ? " · đang tải thêm…" : ""}
+            {t("Hiển thị {shown}/{total} lô · trang {loaded}/{pages}", "Showing {shown}/{total} shipments · page {loaded}/{pages}", { shown: rows.length, total, loaded: loadedPages, pages: pagesCount || 1 })}
+            {isFetchingNextPage ? ` · ${t("đang tải thêm…", "loading more…")}` : ""}
           </span>
           {hasNextPage ? (
             <button
@@ -397,13 +399,13 @@ export function ShipmentsPage() {
               disabled={isFetchingNextPage}
               onClick={() => void fetchNextPage()}
             >
-              Tải thêm {remaining > PAGE_SIZE ? PAGE_SIZE : remaining} lô
+              {t("Tải thêm {count} lô", "Load {count} more", { count: remaining > PAGE_SIZE ? PAGE_SIZE : remaining })}
             </button>
           ) : rows.length > 0 ? (
-            <span className="cell-sub">Đã tải hết {total} lô</span>
+            <span className="cell-sub">{t("Đã tải hết {total} lô", "Loaded all {total} shipments", { total })}</span>
           ) : null}
         </div>
-        {rows.length === 0 && <p className="empty-note">Không có lô phù hợp bộ lọc hiện tại.</p>}
+        {rows.length === 0 && <p className="empty-note">{t("Không có lô phù hợp bộ lọc hiện tại.", "No shipments match the current filters.")}</p>}
       </section>
 
       {selected && (
@@ -431,22 +433,22 @@ export function ShipmentsPage() {
 
       <Modal
         open={pendingDelete !== null}
-        title="Xoá lô hàng"
+        title={t("Xoá lô hàng", "Delete shipment")}
         onClose={() => setPendingDelete(null)}
         footer={
           <>
             <button type="button" className="btn btn-outline" onClick={() => setPendingDelete(null)} disabled={deleteShipment.isPending}>
-              Huỷ
+              {t("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn btn-danger" onClick={() => void handleDelete()} disabled={deleteShipment.isPending}>
-              {deleteShipment.isPending ? "Đang xoá…" : "Xoá lô"}
+              {deleteShipment.isPending ? t("Đang xoá…", "Deleting…") : t("Xoá lô", "Delete shipment")}
             </button>
           </>
         }
       >
         <p>
-          Bạn chắc chắn muốn xoá lô <strong className="mono">{pendingDelete?.id}</strong> ({pendingDelete?.customer})?
-          Hành động này không hoàn tác.
+          {t("Bạn chắc chắn muốn xoá lô", "Are you sure you want to delete shipment")} <strong className="mono">{pendingDelete?.id}</strong> ({pendingDelete?.customer})?
+          {" "}{t("Hành động này không hoàn tác.", "This action cannot be undone.")}
         </p>
         {actionError && (
           <p className="form-error" role="alert">
@@ -456,9 +458,7 @@ export function ShipmentsPage() {
       </Modal>
 
       <p className="page-footnote">
-        Dữ liệu lấy từ <code>GET /shipments?opsId&amp;stage&amp;q&amp;sort&amp;order&amp;page&amp;pageSize</code> (phân trang
-        server); tạo/sửa/xoá qua <code>POST/PATCH/DELETE /shipments</code> (TanStack Query mutation + invalidate). Xoá yêu cầu
-        vai trò Quản trị.
+        {t("Dữ liệu lấy từ", "Data comes from")} <code>GET /shipments?opsId&amp;stage&amp;q&amp;sort&amp;order&amp;page&amp;pageSize</code> ({t("phân trang server", "server-side paging")}); {t("tạo/sửa/xoá qua", "create/edit/delete via")} <code>POST/PATCH/DELETE /shipments</code> (TanStack Query mutation + invalidate). {t("Xoá yêu cầu vai trò Quản trị.", "Deleting requires the Admin role.")}
       </p>
     </div>
   );

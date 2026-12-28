@@ -1,31 +1,36 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { Operation, Shipment, ShipmentInput } from "../api/types";
-import { STAGE_OPTIONS } from "../lib/shipment";
+import { useI18n } from "../lib/i18n";
+import { STAGE_OPTIONS, stageLabel } from "../lib/shipment";
 import { Field, Modal } from "./ui";
 
 const datePattern = /^\d{2}\/\d{2}\/\d{4}$/;
 
-export const shipmentFormSchema = z.object({
-  opsId: z.string().min(1, "Chọn mảng vận hành"),
-  customer: z.string().trim().min(2, "Nhập tên khách hàng (≥ 2 ký tự)"),
-  route: z.string().trim().min(3, "Nhập tuyến (ví dụ: Hải Phòng → Los Angeles)"),
-  mode: z.string().trim().min(2, "Nhập phương thức (ví dụ: FCL 2×40'HC)"),
-  service: z.string(),
-  incoterm: z.string(),
-  etd: z.string().regex(datePattern, "Định dạng dd/mm/yyyy"),
-  eta: z.string().regex(datePattern, "Định dạng dd/mm/yyyy"),
-  owner: z.string().trim().min(2, "Nhập người phụ trách"),
-  cargo: z.string(),
-  hsCode: z.string(),
-  cartons: z.number({ error: "Nhập số kiện hợp lệ" }).min(0, "Số kiện ≥ 0"),
-  grossKg: z.number({ error: "Nhập trọng lượng hợp lệ" }).min(0, "Trọng lượng ≥ 0"),
-  cbm: z.number({ error: "Nhập CBM hợp lệ" }).min(0, "CBM ≥ 0"),
-  note: z.string(),
-  stage: z.string().min(1, "Chọn chặng hiện tại"),
-});
+function makeShipmentFormSchema(translate: (vi: string, en: string) => string) {
+  return z.object({
+    opsId: z.string().min(1, translate("Chọn mảng vận hành", "Select an operating area")),
+    customer: z.string().trim().min(2, translate("Nhập tên khách hàng (≥ 2 ký tự)", "Enter customer name (≥ 2 characters)")),
+    route: z.string().trim().min(3, translate("Nhập tuyến (ví dụ: Hải Phòng → Los Angeles)", "Enter route (e.g. Hai Phong → Los Angeles)")),
+    mode: z.string().trim().min(2, translate("Nhập phương thức (ví dụ: FCL 2×40'HC)", "Enter mode (e.g. FCL 2×40'HC)")),
+    service: z.string(),
+    incoterm: z.string(),
+    etd: z.string().regex(datePattern, translate("Định dạng dd/mm/yyyy", "Format dd/mm/yyyy")),
+    eta: z.string().regex(datePattern, translate("Định dạng dd/mm/yyyy", "Format dd/mm/yyyy")),
+    owner: z.string().trim().min(2, translate("Nhập người phụ trách", "Enter owner")),
+    cargo: z.string(),
+    hsCode: z.string(),
+    cartons: z.number({ error: translate("Nhập số kiện hợp lệ", "Enter a valid package count") }).min(0, translate("Số kiện ≥ 0", "Packages ≥ 0")),
+    grossKg: z.number({ error: translate("Nhập trọng lượng hợp lệ", "Enter a valid weight") }).min(0, translate("Trọng lượng ≥ 0", "Weight ≥ 0")),
+    cbm: z.number({ error: translate("Nhập CBM hợp lệ", "Enter a valid CBM") }).min(0, translate("CBM ≥ 0", "CBM ≥ 0")),
+    note: z.string(),
+    stage: z.string().min(1, translate("Chọn chặng hiện tại", "Select current stage")),
+  });
+}
+
+export const shipmentFormSchema = makeShipmentFormSchema((vi) => vi);
 
 export type ShipmentFormValues = z.infer<typeof shipmentFormSchema>;
 
@@ -89,13 +94,15 @@ export function ShipmentFormModal({
   onClose: () => void;
   onSubmit: (values: ShipmentInput) => Promise<void>;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeShipmentFormSchema(t), [t]);
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors },
   } = useForm<ShipmentFormValues>({
-    resolver: zodResolver(shipmentFormSchema),
+    resolver: zodResolver(schema),
     defaultValues: defaultsFor(opsId, shipment),
   });
 
@@ -116,15 +123,15 @@ export function ShipmentFormModal({
   return (
     <Modal
       open={open}
-      title={shipment ? `Sửa lô ${shipment.id}` : "Thêm lô hàng mới"}
+      title={shipment ? t("Sửa lô {id}", "Edit shipment {id}", { id: shipment.id }) : t("Thêm lô hàng mới", "Add new shipment")}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={pending}>
-            Huỷ
+            {t("Huỷ", "Cancel")}
           </button>
           <button type="submit" form="shipmentForm" className="btn btn-primary" disabled={pending}>
-            {pending ? "Đang lưu…" : shipment ? "Lưu thay đổi" : "Tạo lô hàng"}
+            {pending ? t("Đang lưu…", "Saving…") : shipment ? t("Lưu thay đổi", "Save changes") : t("Tạo lô hàng", "Create shipment")}
           </button>
         </>
       }
@@ -135,7 +142,7 @@ export function ShipmentFormModal({
             {error}
           </p>
         )}
-        <Field label="Mảng vận hành" htmlFor="sf-ops" error={errors.opsId?.message}>
+        <Field label={t("Mảng vận hành", "Operating area")} htmlFor="sf-ops" error={errors.opsId?.message}>
           <select id="sf-ops" {...register("opsId")}>
             {operations.map((o) => (
               <option key={o.id} value={o.id}>
@@ -144,25 +151,25 @@ export function ShipmentFormModal({
             ))}
           </select>
         </Field>
-        <Field label="Chặng hiện tại" htmlFor="sf-stage" error={errors.stage?.message}>
+        <Field label={t("Chặng hiện tại", "Current stage")} htmlFor="sf-stage" error={errors.stage?.message}>
           <select id="sf-stage" {...register("stage")}>
             {STAGE_OPTIONS.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {stageLabel(s.id)}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Khách hàng" htmlFor="sf-customer" error={errors.customer?.message} className="form-grid-full">
-          <input id="sf-customer" type="text" {...register("customer")} placeholder="Ví dụ: Điện tử VinaTech Bắc Ninh" />
+        <Field label={t("Khách hàng", "Customer")} htmlFor="sf-customer" error={errors.customer?.message} className="form-grid-full">
+          <input id="sf-customer" type="text" {...register("customer")} placeholder={t("Ví dụ: Điện tử VinaTech Bắc Ninh", "e.g. VinaTech Electronics Bac Ninh")} />
         </Field>
-        <Field label="Tuyến" htmlFor="sf-route" error={errors.route?.message}>
-          <input id="sf-route" type="text" {...register("route")} placeholder="Hải Phòng → Los Angeles" />
+        <Field label={t("Tuyến", "Route")} htmlFor="sf-route" error={errors.route?.message}>
+          <input id="sf-route" type="text" {...register("route")} placeholder={t("Hải Phòng → Los Angeles", "Hai Phong → Los Angeles")} />
         </Field>
-        <Field label="Phương thức" htmlFor="sf-mode" error={errors.mode?.message}>
+        <Field label={t("Phương thức", "Mode")} htmlFor="sf-mode" error={errors.mode?.message}>
           <input id="sf-mode" type="text" {...register("mode")} placeholder="FCL 2×40'HC" />
         </Field>
-        <Field label="Dịch vụ" htmlFor="sf-service" error={errors.service?.message}>
+        <Field label={t("Dịch vụ", "Service")} htmlFor="sf-service" error={errors.service?.message}>
           <input id="sf-service" type="text" {...register("service")} placeholder="FCL export" />
         </Field>
         <Field label="Incoterm" htmlFor="sf-incoterm" error={errors.incoterm?.message}>
@@ -174,29 +181,28 @@ export function ShipmentFormModal({
         <Field label="ETA (dd/mm/yyyy)" htmlFor="sf-eta" error={errors.eta?.message}>
           <input id="sf-eta" type="text" {...register("eta")} placeholder="06/01/2027" />
         </Field>
-        <Field label="Người phụ trách" htmlFor="sf-owner" error={errors.owner?.message}>
+        <Field label={t("Người phụ trách", "Owner")} htmlFor="sf-owner" error={errors.owner?.message}>
           <input id="sf-owner" type="text" {...register("owner")} placeholder="Nguyễn Thu Hà" />
         </Field>
-        <Field label="Mặt hàng" htmlFor="sf-cargo" error={errors.cargo?.message}>
-          <input id="sf-cargo" type="text" {...register("cargo")} placeholder="Linh kiện điện tử" />
+        <Field label={t("Mặt hàng", "Cargo")} htmlFor="sf-cargo" error={errors.cargo?.message}>
+          <input id="sf-cargo" type="text" {...register("cargo")} placeholder={t("Linh kiện điện tử", "Electronic components")} />
         </Field>
         <Field label="HS Code" htmlFor="sf-hs" error={errors.hsCode?.message}>
           <input id="sf-hs" type="text" {...register("hsCode")} placeholder="8544.42.00" />
         </Field>
-        <Field label="Số kiện" htmlFor="sf-cartons" error={errors.cartons?.message}>
+        <Field label={t("Số kiện", "Packages")} htmlFor="sf-cartons" error={errors.cartons?.message}>
           <input id="sf-cartons" type="number" inputMode="numeric" min={0} {...register("cartons", { valueAsNumber: true })} />
         </Field>
-        <Field label="Trọng lượng (kg)" htmlFor="sf-kg" error={errors.grossKg?.message}>
+        <Field label={t("Trọng lượng (kg)", "Weight (kg)")} htmlFor="sf-kg" error={errors.grossKg?.message}>
           <input id="sf-kg" type="number" inputMode="decimal" min={0} step="0.1" {...register("grossKg", { valueAsNumber: true })} />
         </Field>
-        <Field label="Thể tích (CBM)" htmlFor="sf-cbm" error={errors.cbm?.message}>
+        <Field label={t("Thể tích (CBM)", "Volume (CBM)")} htmlFor="sf-cbm" error={errors.cbm?.message}>
           <input id="sf-cbm" type="number" inputMode="decimal" min={0} step="0.1" {...register("cbm", { valueAsNumber: true })} />
         </Field>
-        <Field label="Ghi chú" htmlFor="sf-note" error={errors.note?.message} className="form-grid-full">
-          <textarea id="sf-note" rows={2} {...register("note")} placeholder="Ghi chú vận hành (không bắt buộc)" />
+        <Field label={t("Ghi chú", "Notes")} htmlFor="sf-note" error={errors.note?.message} className="form-grid-full">
+          <textarea id="sf-note" rows={2} {...register("note")} placeholder={t("Ghi chú vận hành (không bắt buộc)", "Operating notes (optional)")} />
         </Field>
       </form>
     </Modal>
   );
 }
-

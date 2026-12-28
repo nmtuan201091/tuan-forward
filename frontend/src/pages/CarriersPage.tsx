@@ -3,6 +3,7 @@ import { useCarriers } from "../api/hooks";
 import type { Carrier } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { formatMoneyM } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 
 function carrierStatusBadge(status: string): string {
   if (status === "warning") return "badge-warning";
@@ -29,16 +30,17 @@ function ScoreBar({ label, score }: { label: string; score: number }) {
 }
 
 export function CarriersPage() {
+  const { t } = useI18n();
   const carriersQuery = useCarriers();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  if (carriersQuery.isLoading) return <LoadingCard text="Đang tải đánh giá nhà vận chuyển…" />;
+  if (carriersQuery.isLoading) return <LoadingCard text={t("Đang tải đánh giá nhà vận chuyển…", "Loading carrier scorecards…")} />;
   if (carriersQuery.error) {
     return (
       <div className="page">
         <Banner kind="error">{errorText(carriersQuery.error)}</Banner>
         <button type="button" className="btn btn-outline" onClick={() => void carriersQuery.refetch()}>
-          Thử lại
+          {t("Thử lại", "Retry")}
         </button>
       </div>
     );
@@ -50,30 +52,30 @@ export function CarriersPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Đánh giá Nhà vận chuyển"
-        subtitle="Điểm chất lượng dịch vụ theo OTIF, khiếu nại, giá và chứng từ; chẩn đoán rủi ro theo hãng tàu/đại lý."
+        title={t("Đánh giá Nhà vận chuyển", "Carrier Scorecards")}
+        subtitle={t("Điểm chất lượng dịch vụ theo OTIF, khiếu nại, giá và chứng từ; chẩn đoán rủi ro theo hãng tàu/đại lý.", "Service quality scores across OTIF, claims, price, and documents; risk diagnosis by carrier/agent.")}
       />
 
       <section className="card" aria-labelledby="carriersTitle">
         <header className="card-header">
           <h2 className="card-title" id="carriersTitle">
-            Nhà vận chuyển <span className="badge badge-neutral">{carriers.length}</span>
+            {t("Nhà vận chuyển", "Carriers")} <span className="badge badge-neutral">{carriers.length}</span>
           </h2>
-          <span className="cell-sub">Bấm “Xem chẩn đoán” để xem điểm chi tiết và nhận định AI</span>
+          <span className="cell-sub">{t("Bấm “Xem chẩn đoán” để xem điểm chi tiết và nhận định AI", "Click “View diagnosis” to see detailed scores and AI insights")}</span>
         </header>
         <div className="table-wrap">
           <table className="data-table data-table-wide">
             <thead>
               <tr>
-                <th>Hãng / Đại lý</th>
-                <th>Tuyến phụ trách</th>
-                <th>Lô tháng</th>
-                <th>Chi tiêu tháng</th>
-                <th>Điểm AI</th>
+                <th>{t("Hãng / Đại lý", "Carrier / Agent")}</th>
+                <th>{t("Tuyến phụ trách", "Assigned routes")}</th>
+                <th>{t("Lô tháng", "Shipments this month")}</th>
+                <th>{t("Chi tiêu tháng", "Monthly spend")}</th>
+                <th>{t("Điểm AI", "AI score")}</th>
                 <th>OTIF</th>
-                <th>Khiếu nại mở</th>
-                <th>Trạng thái</th>
-                <th>Thao tác</th>
+                <th>{t("Khiếu nại mở", "Open claims")}</th>
+                <th>{t("Trạng thái", "Status")}</th>
+                <th>{t("Thao tác", "Action")}</th>
               </tr>
             </thead>
             <tbody>
@@ -94,7 +96,7 @@ export function CarriersPage() {
                     </span>
                   </td>
                   <td className="tabular">
-                    {c.otifScore}% <span className="cell-sub">({c.onTimeTrips}/{c.totalTrips} chuyến)</span>
+                    {c.otifScore}% <span className="cell-sub">({c.onTimeTrips}/{c.totalTrips} {t("chuyến", "trips")})</span>
                   </td>
                   <td className="tabular">{c.openClaims}</td>
                   <td>
@@ -107,7 +109,7 @@ export function CarriersPage() {
                       aria-pressed={selectedId === c.id}
                       onClick={() => setSelectedId(selectedId === c.id ? null : c.id)}
                     >
-                      {selectedId === c.id ? "Ẩn chẩn đoán" : "Xem chẩn đoán"}
+                      {selectedId === c.id ? t("Ẩn chẩn đoán", "Hide diagnosis") : t("Xem chẩn đoán", "View diagnosis")}
                     </button>
                   </td>
                 </tr>
@@ -121,24 +123,24 @@ export function CarriersPage() {
         <section className="card" aria-labelledby="carrierDetailTitle">
           <header className="card-header">
             <h2 className="card-title" id="carrierDetailTitle">
-              {selected.name} — chẩn đoán chất lượng
+              {selected.name} — {t("chẩn đoán chất lượng", "quality diagnosis")}
             </h2>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedId(null)}>
-              Đóng
+              {t("Đóng", "Close")}
             </button>
           </header>
           <div className="card-body carrier-detail">
             <div className="score-list">
               <ScoreBar label="OTIF" score={selected.otifScore} />
-              <ScoreBar label="Không khiếu nại" score={selected.claimFreeScore} />
-              <ScoreBar label="Giá cước" score={selected.priceScore} />
-              <ScoreBar label="Chứng từ" score={selected.docsScore} />
+              <ScoreBar label={t("Không khiếu nại", "Claim-free")} score={selected.claimFreeScore} />
+              <ScoreBar label={t("Giá cước", "Freight pricing")} score={selected.priceScore} />
+              <ScoreBar label={t("Chứng từ", "Documents")} score={selected.docsScore} />
             </div>
             <div className="carrier-info">
-              <div><span>Liên hệ</span><strong>{selected.contactName || "—"}</strong></div>
-              <div><span>Điện thoại</span><strong>{selected.phone || "—"}</strong></div>
+              <div><span>{t("Liên hệ", "Contact")}</span><strong>{selected.contactName || "—"}</strong></div>
+              <div><span>{t("Điện thoại", "Phone")}</span><strong>{selected.phone || "—"}</strong></div>
               <div><span>Email</span><strong>{selected.email || "—"}</strong></div>
-              <div><span>Chuyến đúng hẹn</span><strong>{selected.onTimeTrips}/{selected.totalTrips}</strong></div>
+              <div><span>{t("Chuyến đúng hẹn", "On-time trips")}</span><strong>{selected.onTimeTrips}/{selected.totalTrips}</strong></div>
             </div>
             {selected.aiDiagnosis && <p className="carrier-diagnosis">{selected.aiDiagnosis}</p>}
           </div>
@@ -146,7 +148,7 @@ export function CarriersPage() {
       )}
 
       <p className="page-footnote">
-        <code>GET /carriers</code> — điểm và chẩn đoán là dữ liệu mẫu, không phải kết quả AI thật.
+        <code>GET /carriers</code> — {t("điểm và chẩn đoán là dữ liệu mẫu, không phải kết quả AI thật.", "scores and diagnoses are sample data, not real AI results.")}
       </p>
     </div>
   );

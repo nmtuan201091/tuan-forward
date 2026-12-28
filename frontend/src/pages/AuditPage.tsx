@@ -16,17 +16,19 @@ import { DebitNoteFormModal } from "../components/DebitNoteFormModal";
 import { RateCardFormModal } from "../components/RateCardFormModal";
 import { Banner, LoadingCard, Modal, PageHeader, errorText } from "../components/ui";
 import { formatMoneyM, formatVnd } from "../lib/format";
+import { t as globalT, useI18n } from "../lib/i18n";
 import { riskBadgeClass } from "../lib/shipment";
 
 function noteStatus(status: string): { cls: string; label: string } {
-  if (status === "audited") return { cls: "badge-success", label: "Đã đối soát" };
-  return { cls: "badge-warning", label: "Chờ đối soát" };
+  if (status === "audited") return { cls: "badge-success", label: globalT("Đã đối soát", "Reconciled") };
+  return { cls: "badge-warning", label: globalT("Chờ đối soát", "Pending reconciliation") };
 }
 
 type NoteFormState = { mode: "create" } | { mode: "edit"; note: DebitNote } | null;
 type CardFormState = { mode: "create" } | { mode: "edit"; card: RateCard } | null;
 
 export function AuditPage() {
+  const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const notesQuery = useDebitNotes();
@@ -55,7 +57,7 @@ export function AuditPage() {
     if (!selectedId && notes.length > 0) setSelectedId(notes[0].id);
   }, [notes, selectedId]);
 
-  if (notesQuery.isLoading || cardsQuery.isLoading) return <LoadingCard text="Đang tải Debit Note & rate card…" />;
+  if (notesQuery.isLoading || cardsQuery.isLoading) return <LoadingCard text={t("Đang tải Debit Note & rate card…", "Loading Debit Notes & rate cards…")} />;
   if (notesQuery.error || cardsQuery.error) {
     return (
       <div className="page">
@@ -68,7 +70,7 @@ export function AuditPage() {
             void cardsQuery.refetch();
           }}
         >
-          Thử lại
+          {t("Thử lại", "Retry")}
         </button>
       </div>
     );
@@ -93,11 +95,11 @@ export function AuditPage() {
     try {
       if (noteForm?.mode === "edit") {
         const updated = await updateNote.mutateAsync({ id: noteForm.note.id, patch: input });
-        setMessage(`Đã cập nhật ${updated.id} — ${updated.code}.`);
+        setMessage(t("Đã cập nhật {id} — {code}.", "Updated {id} — {code}.", { id: updated.id, code: updated.code }));
         setSelectedId(updated.id);
       } else {
         const created = await createNote.mutateAsync(input);
-        setMessage(`Đã tạo ${created.id} (lệch ${formatMoneyM(created.discrepancyM)}).`);
+        setMessage(t("Đã tạo {id} (lệch {amount}).", "Created {id} (difference {amount}).", { id: created.id, amount: formatMoneyM(created.discrepancyM) }));
         setSelectedId(created.id);
       }
       setNoteForm(null);
@@ -111,10 +113,10 @@ export function AuditPage() {
     try {
       if (cardForm?.mode === "edit") {
         const updated = await updateCard.mutateAsync({ id: cardForm.card.id, patch: input });
-        setMessage(`Đã cập nhật rate card ${updated.id} (${updated.mode}).`);
+        setMessage(t("Đã cập nhật rate card {id} ({mode}).", "Rate card {id} updated ({mode}).", { id: updated.id, mode: updated.mode }));
       } else {
         const created = await createCard.mutateAsync(input);
-        setMessage(`Đã thêm rate card ${created.id} (${created.mode}).`);
+        setMessage(t("Đã thêm rate card {id} ({mode}).", "Rate card {id} added ({mode}).", { id: created.id, mode: created.mode }));
       }
       setCardForm(null);
     } catch (err) {
@@ -130,7 +132,7 @@ export function AuditPage() {
       await deleteNote.mutateAsync(id);
       if (selectedId === id) setSelectedId(null);
       setPendingDeleteNote(null);
-      setMessage(`Đã xoá Debit Note ${id}.`);
+      setMessage(t("Đã xoá Debit Note {id}.", "Debit Note {id} deleted.", { id }));
     } catch (err) {
       setActionError(errorText(err));
     }
@@ -143,7 +145,7 @@ export function AuditPage() {
       const { id, mode } = pendingDeleteCard;
       await deleteCard.mutateAsync(id);
       setPendingDeleteCard(null);
-      setMessage(`Đã xoá rate card ${id} (${mode}).`);
+      setMessage(t("Đã xoá rate card {id} ({mode}).", "Rate card {id} deleted ({mode}).", { id, mode }));
     } catch (err) {
       setActionError(errorText(err));
     }
@@ -152,8 +154,8 @@ export function AuditPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Kiểm soát bảng giá cước & Đối soát Debit Note"
-        subtitle="Đối chiếu Debit Note của hãng tàu/nhà xe với Rate Card hợp đồng, phát hiện phụ phí tính thừa trước khi thanh toán."
+        title={t("Kiểm soát bảng giá cước & Đối soát Debit Note", "Freight Rate Control & Debit Note Reconciliation")}
+        subtitle={t("Đối chiếu Debit Note của hãng tàu/nhà xe với Rate Card hợp đồng, phát hiện phụ phí tính thừa trước khi thanh toán.", "Reconcile carrier/trucking Debit Notes against contract Rate Cards and catch overcharges before payment.")}
         actions={
           <button
             type="button"
@@ -163,7 +165,7 @@ export function AuditPage() {
               setNoteForm({ mode: "create" });
             }}
           >
-            + Thêm Debit Note
+            {t("+ Thêm Debit Note", "+ Add Debit Note")}
           </button>
         }
       />
@@ -190,11 +192,11 @@ export function AuditPage() {
               <div className="cell-sub">{n.vendor} · {n.shipment}</div>
               <div className="note-card-amounts">
                 <div>
-                  <span>NCC đề nghị thanh toán</span>
+                  <span>{t("NCC đề nghị thanh toán", "Vendor billed")}</span>
                   <strong>{formatMoneyM(n.billedAmountM)}</strong>
                 </div>
                 <div>
-                  <span>Chênh lệch phát hiện</span>
+                  <span>{t("Chênh lệch phát hiện", "Detected difference")}</span>
                   <strong className={n.discrepancyM > 0 ? "text-danger" : ""}>{formatMoneyM(n.discrepancyM)}</strong>
                 </div>
               </div>
@@ -218,7 +220,7 @@ export function AuditPage() {
                   setNoteForm({ mode: "edit", note: selected });
                 }}
               >
-                Sửa
+                {t("Sửa", "Edit")}
               </button>
               {isAdmin && (
                 <button
@@ -229,7 +231,7 @@ export function AuditPage() {
                     setPendingDeleteNote(selected);
                   }}
                 >
-                  Xoá
+                  {t("Xoá", "Delete")}
                 </button>
               )}
               <button
@@ -238,26 +240,26 @@ export function AuditPage() {
                 disabled={reconcile.isPending}
                 onClick={() => void runReconcile(selected)}
               >
-                {reconcile.isPending ? "Đang đối soát…" : "Chạy đối soát Rate Card"}
+                {reconcile.isPending ? t("Đang đối soát…", "Reconciling…") : t("Chạy đối soát Rate Card", "Reconcile against Rate Card")}
               </button>
             </div>
           </header>
           <div className="card-body">
             <p className="cell-sub">
-              Nhà cung cấp: <strong>{selected.vendor}</strong> · Lô: <strong>{selected.shipment || "—"}</strong> · Ngày gửi:{" "}
+              {t("Nhà cung cấp:", "Vendor:")} <strong>{selected.vendor}</strong> · {t("Lô:", "Shipment:")} <strong>{selected.shipment || "—"}</strong> · {t("Ngày gửi:", "Submitted:")}{" "}
               {selected.submittedDate}
             </p>
             <div className="table-wrap">
               <table className="data-table data-table-wide">
                 <thead>
                   <tr>
-                    <th>Mã phí</th>
-                    <th>Khoản mục cước &amp; phụ phí</th>
-                    <th>SL</th>
-                    <th>Đơn giá hợp đồng</th>
-                    <th>Đơn giá NCC ghi</th>
-                    <th>Chênh lệch</th>
-                    <th>Kết luận đối soát</th>
+                    <th>{t("Mã phí", "Charge code")}</th>
+                    <th>{t("Khoản mục cước & phụ phí", "Freight & surcharge item")}</th>
+                    <th>{t("SL", "Qty")}</th>
+                    <th>{t("Đơn giá hợp đồng", "Contract rate")}</th>
+                    <th>{t("Đơn giá NCC ghi", "Vendor billed rate")}</th>
+                    <th>{t("Chênh lệch", "Difference")}</th>
+                    <th>{t("Kết luận đối soát", "Reconciliation result")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -276,7 +278,7 @@ export function AuditPage() {
                       <td className="tabular fw-600">{it.diffM > 0 ? `+${formatMoneyM(it.diffM)}` : "—"}</td>
                       <td>
                         <span className={`badge ${riskBadgeClass(it.severity)}`}>
-                          {it.severity === "high" ? "Sai lệch nghiêm trọng" : it.severity === "medium" ? "Cần kiểm tra" : "Khớp"}
+                          {it.severity === "high" ? t("Sai lệch nghiêm trọng", "Critical discrepancy") : it.severity === "medium" ? t("Cần kiểm tra", "Needs review") : t("Khớp", "Matched")}
                         </span>
                       </td>
                     </tr>
@@ -286,15 +288,15 @@ export function AuditPage() {
             </div>
             <div className="dn-summary">
               <div>
-                <span>NCC đề nghị</span>
+                <span>{t("NCC đề nghị", "Vendor requested")}</span>
                 <strong>{formatMoneyM(selected.billedAmountM)}</strong>
               </div>
               <div>
-                <span>Giá trị đúng theo hợp đồng</span>
+                <span>{t("Giá trị đúng theo hợp đồng", "Contract-valid amount")}</span>
                 <strong>{formatMoneyM(selected.aiVerifiedAmountM)}</strong>
               </div>
               <div>
-                <span>Chênh lệch cần xử lý</span>
+                <span>{t("Chênh lệch cần xử lý", "Difference to resolve")}</span>
                 <strong className="text-danger">{formatMoneyM(selected.discrepancyM)}</strong>
               </div>
             </div>
@@ -305,7 +307,7 @@ export function AuditPage() {
       <section className="card" aria-labelledby="rateCardsTitle">
         <header className="card-header">
           <h2 className="card-title" id="rateCardsTitle">
-            Rate card hợp đồng <span className="badge badge-neutral">{cards.length}</span>
+            {t("Rate card hợp đồng", "Contract rate cards")} <span className="badge badge-neutral">{cards.length}</span>
           </h2>
           {isAdmin ? (
             <button
@@ -316,33 +318,33 @@ export function AuditPage() {
                 setCardForm({ mode: "create" });
               }}
             >
-              + Thêm rate card
+              {t("+ Thêm rate card", "+ Add rate card")}
             </button>
           ) : (
-            <span className="cell-sub">Chỉ Quản trị được thêm/sửa/xoá rate card</span>
+            <span className="cell-sub">{t("Chỉ Quản trị được thêm/sửa/xoá rate card", "Only Admins can add/edit/delete rate cards")}</span>
           )}
         </header>
         <div className="table-wrap">
           <table className="data-table data-table-wide">
             <thead>
               <tr>
-                <th>Chế độ</th>
-                <th>Loại / Đơn vị</th>
-                <th>Số cont</th>
-                <th>Cước biển</th>
+                <th>{t("Chế độ", "Mode")}</th>
+                <th>{t("Loại / Đơn vị", "Type / Unit")}</th>
+                <th>{t("Số cont", "Containers")}</th>
+                <th>{t("Cước biển", "Ocean freight")}</th>
                 <th>THC</th>
                 <th>CFS</th>
-                <th>Phí chứng từ</th>
-                <th>Hiệu lực</th>
-                <th>Ghi chú</th>
-                {isAdmin && <th>Thao tác</th>}
+                <th>{t("Phí chứng từ", "Document fee")}</th>
+                <th>{t("Hiệu lực", "Effective")}</th>
+                <th>{t("Ghi chú", "Notes")}</th>
+                {isAdmin && <th>{t("Thao tác", "Action")}</th>}
               </tr>
             </thead>
             <tbody>
               {cards.length === 0 && (
                 <tr>
                   <td colSpan={isAdmin ? 10 : 9} className="empty-cell">
-                    Chưa có rate card nào.
+                    {t("Chưa có rate card nào.", "No rate cards yet.")}
                   </td>
                 </tr>
               )}
@@ -373,7 +375,7 @@ export function AuditPage() {
                             setCardForm({ mode: "edit", card: c });
                           }}
                         >
-                          Sửa
+                          {t("Sửa", "Edit")}
                         </button>
                         <button
                           type="button"
@@ -383,7 +385,7 @@ export function AuditPage() {
                             setPendingDeleteCard(c);
                           }}
                         >
-                          Xoá
+                          {t("Xoá", "Delete")}
                         </button>
                       </div>
                     </td>
@@ -397,7 +399,7 @@ export function AuditPage() {
 
       <p className="page-footnote">
         <code>GET/POST/PATCH/DELETE /debit-notes</code> · <code>POST /debit-notes/:id/reconcile</code> ·{" "}
-        <code>GET/POST/PATCH/DELETE /rate-cards</code> (sửa/xoá rate card: Quản trị). Đối soát mô phỏng theo dữ liệu mẫu.
+        <code>GET/POST/PATCH/DELETE /rate-cards</code> ({t("sửa/xoá rate card: Quản trị", "edit/delete rate card: Admin")}). {t("Đối soát mô phỏng theo dữ liệu mẫu.", "Reconciliation is simulated on sample data.")}
       </p>
 
       <DebitNoteFormModal
@@ -419,21 +421,21 @@ export function AuditPage() {
 
       <Modal
         open={pendingDeleteNote !== null}
-        title="Xoá Debit Note"
+        title={t("Xoá Debit Note", "Delete Debit Note")}
         onClose={() => setPendingDeleteNote(null)}
         footer={
           <>
             <button type="button" className="btn btn-outline" onClick={() => setPendingDeleteNote(null)} disabled={deleteNote.isPending}>
-              Huỷ
+              {t("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn btn-danger" onClick={() => void confirmDeleteNote()} disabled={deleteNote.isPending}>
-              {deleteNote.isPending ? "Đang xoá…" : "Xoá Debit Note"}
+              {deleteNote.isPending ? t("Đang xoá…", "Deleting…") : t("Xoá Debit Note", "Delete Debit Note")}
             </button>
           </>
         }
       >
         <p>
-          Xoá Debit Note <strong>{pendingDeleteNote?.code}</strong> ({pendingDeleteNote?.id})? Hành động này không hoàn tác.
+          {t("Xoá Debit Note", "Delete Debit Note")} <strong>{pendingDeleteNote?.code}</strong> ({pendingDeleteNote?.id})? {t("Hành động này không hoàn tác.", "This action cannot be undone.")}
         </p>
         {actionError && (
           <p className="form-error" role="alert">
@@ -444,21 +446,21 @@ export function AuditPage() {
 
       <Modal
         open={pendingDeleteCard !== null}
-        title="Xoá rate card"
+        title={t("Xoá rate card", "Delete rate card")}
         onClose={() => setPendingDeleteCard(null)}
         footer={
           <>
             <button type="button" className="btn btn-outline" onClick={() => setPendingDeleteCard(null)} disabled={deleteCard.isPending}>
-              Huỷ
+              {t("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn btn-danger" onClick={() => void confirmDeleteCard()} disabled={deleteCard.isPending}>
-              {deleteCard.isPending ? "Đang xoá…" : "Xoá rate card"}
+              {deleteCard.isPending ? t("Đang xoá…", "Deleting…") : t("Xoá rate card", "Delete rate card")}
             </button>
           </>
         }
       >
         <p>
-          Xoá rate card <strong>{pendingDeleteCard?.mode}</strong> ({pendingDeleteCard?.id})?
+          {t("Xoá rate card", "Delete rate card")} <strong>{pendingDeleteCard?.mode}</strong> ({pendingDeleteCard?.id})?
         </p>
         {actionError && (
           <p className="form-error" role="alert">
