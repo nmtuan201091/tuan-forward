@@ -4,12 +4,12 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 
 ## 1. Trạng thái hiện tại (đã push lên GitHub)
 
-- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **105 test (101 passed, 4 skipped khi thiếu Tesseract)** trên SQLite, **10 migration** Alembic (`alembic check` sạch trên SQLite; chưa chạy lại suite mới trên PostgreSQL).
+- **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **118 test pass** trên cả SQLite & PostgreSQL (host có Tesseract; thiếu Tesseract test OCR tự skip), **10 migration** Alembic (`alembic check` sạch).
 - **Frontend:** React 19 + Vite 6 + TS strict — **i18n toàn giao diện VI/EN** (mặc định VI, toggle ở topbar/login, `lib/i18n.ts`); `tsc --noEmit` + `vite build` PASS (235 modules).
 - **E2E full-stack:** **99/99 PASS** (backend PostgreSQL + Vite + Chromium, DB sạch).
 - **QA:** `qa-responsive` ALL PASS (66/66), `qa-contrast` ALL PASS (22/22) — đã chạy lại sau khi thêm GmailCard; đã sửa lỗi tương phản badge `.notif-count` ở dark theme.
 - **Tính năng đã xong:** OCR Tesseract local thật (vie+eng; PDF text/scan), tra cứu mã HS VI/EN (12 mã mẫu + ingest ECUS), RAG hybrid BM25 + vector in-memory + citations (LLM tuỳ chọn), workflow engine thật (9 quy trình; 6 sự kiện qua **outbox bền**, Idempotency-Key payment/approval, scheduler quét cut-off/DEM-DET; lưu `workflow_runs`), thông báo realtime SSE (Redis pub/sub tùy chọn), **kết nối Gmail POC (IMAP nhận chứng từ + SMTP gửi email)**, **i18n toàn giao diện VI/EN**, backup scheduler + `/ready`/`/metrics`, quản lý người dùng, hướng dẫn cài Windows/macOS/Linux + Docker.
-- **Gmail:** `backend/app/gmail.py`, `backend/app/document_ingest.py`, thẻ `GmailCard` trên `/workflows`, migration `362823eb3ad6_gmail_email_intake`; **8 test dùng fake IMAP/SMTP, chưa nghiệm thu với Gmail thật** (cần bạn cấu hình credentials thật).
+- **Gmail:** `backend/app/gmail.py`, `backend/app/document_ingest.py`, thẻ `GmailCard` trên `/workflows`, migration `362823eb3ad6_gmail_email_intake`; **13 test dùng fake IMAP/SMTP, chưa nghiệm thu với Gmail thật**; đã merge hardening Codex review round 2 (TLS verify, EHLO XOAUTH2, chặn dev-auth trừ `GMAIL_ALLOW_DEV_AUTH=true`, allowlist `GMAIL_ALLOWED_SENDERS`/Danh bạ → rejected, `BODY.PEEK[]` + claim Message-ID + ack sau ghi DB, partial SMTP refusal, folder IMAP UTF-7, Date lỗi chuẩn hoá, `send_email` chỉ gửi khi sự kiện thật).
 
 ## 2. Bắt đầu trên Windows
 
@@ -38,7 +38,7 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 5. **Baseline kiểm thử trên Windows:**
    ```powershell
    cd backend
-   .\.venv\Scripts\python.exe -m pytest -q          # kỳ vọng 101 passed, 4 skipped (test OCR thật tự skip nếu thiếu Tesseract/eng)
+   .\.venv\Scripts\python.exe -m pytest -q          # kỳ vọng 118 passed (test OCR thật tự skip nếu thiếu Tesseract/eng)
    cd ..\frontend
    npm run typecheck; npm run build
    ```
@@ -87,9 +87,18 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 ## 4. Giới hạn đã biết (tóm tắt)
 
 - **Gmail:** chỉ Gmail IMAP/SMTP; poll UNSEEN (không push tức thời), 1 hộp thư; test tự động dùng fake IMAP/SMTP chưa phải Gmail thật; email `unmatched` bị dedupe theo Message-ID nên không tự nhập lại.
-- **Workflow/SSE (cập nhật 28/12/2026):** đã có outbox bền + retry, Idempotency-Key payment/approval, Redis pub/sub tùy chọn (chưa test Redis server thật), scheduler in-process theo chu kỳ giây và 6 loại sự kiện; vẫn chưa có lease phân tán multi-worker/cron biểu thức/editor điều kiện; E2E script chưa chạy lại trên máy có Chromium.
+- **Workflow/SSE (cập nhật 28/12/2026):** đã có outbox bền + retry, Idempotency-Key payment/approval, Redis pub/sub tùy chọn (chưa test Redis server thật), scheduler in-process theo chu kỳ giây và 6 loại sự kiện; vẫn chưa có lease phân tán multi-worker/cron biểu thức/editor điều kiện. **Đã chạy lại E2E 99/99 & QA responsive/contrast trên Docker sau khi merge hardening review round 2.**
 - **RAG (cập nhật 28/12/2026):** hybrid BM25 + embedding vector in-memory (hash local hoặc OpenAI-compatible, fallback hash), ingest ECUS CSV/TSV/JSON/XLSX; chưa có vector DB chuyên dụng/rerank/crawl ECUS tự động; LLM mặc định chưa cấu hình.
 - **OCR:** Tesseract local (vie+eng) chạy thật cho ảnh/PDF scan; PDF cần poppler (`pdftotext`/`pdftoppm`); thiếu binary/lang → fallback mock; bảng biểu phức tạp/ảnh nghiêng chính xác kém OCR chuyên dụng.
 - **Tra cứu HS:** 12 mã curated, ECUS trang tĩnh không API — cần đối chiếu quy định trước khi khai hải quan.
 - **Hạ tầng:** Docker stack cơ bản đã nghiệm thu thật (db/api/web + E2E + QA, 28/12/2026); chưa nghiệm thu Keycloak/S3 profile thật; E2E/QA chỉ Chromium headless; SSE multi-worker đã có Redis pub/sub tùy chọn (`REDIS_URL`) nhưng chưa test Redis server thật; outbox/scheduler chưa có lease phân tán; backup JSON chưa thay `pg_dump`/PITR.
 - **i18n:** dữ liệu mẫu `data/*`/`mockApi.ts` và message lỗi backend không dịch; E2E/QA responsive-contrast chưa chạy lại sau khi thêm i18n; chỉ mới xác minh typecheck/build tĩnh.
+
+## 5. Review round 2 đã merge & còn tồn
+
+- **Đã merge (`220626b` + docs):** toàn bộ fix Codex review round 2 vào nhánh `main` (rebased trên outbox/scheduler/i18n/hybrid RAG/production hardening của bạn). Backend: Gmail TLS verify/allowlist/dev-auth guard/durable intake `BODY.PEEK[]` + claim Message-ID + ack, SMTP partial refusal, folder UTF-7, Date lỗi; SQLite transaction BEGIN cho SAVEPOINT; realtime chỉ publish outer commit; SSE revalidate token/account/role; upload OCR worker thread; SQLite auto bổ sung cột thiếu; ETA/Debit event chỉ phát khi transition; OCR `pdftotext` trước Tesseract, UTF-8, `-scale-to 2400`, quality gate bỏ preview; xoá storage object khi lỗi; RAG chặn mã HS lạ + lock; sửa HS 5208.12.00. Frontend: GmailCard blocked banner/validate/refused/intake error + polling; WorkflowsPage lịch sử thật theo từng workflow (không bị cắt bởi global limit), failed run banner lỗi, refresh 15s; SSE key theo token + OIDC renew + backoff ready + abort; HS retry; RAG 2–500; html lang giữ vi + card lang; useLang memory fallback; mock admin/validation/mock doc/HS decode.
+- **Test sau merge:** backend **118 passed** SQLite & PostgreSQL (10 migration, alembic check sạch); frontend typecheck/build PASS; **E2E 99/99 ALL PASS qua Docker stack**; **QA responsive 66/66 & contrast 22/22 ALL PASS qua Docker web**; Docker stack `db/api/web` healthy.
+- **Còn tồn sau review (ưu tiên):**
+  - Gmail: test tài khoản Gmail thật (App Password/OAuth2) trên Docker: điền `.env` gốc `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `GMAIL_OPS_EMAIL`, `GMAIL_POLL_SECONDS=60`, `GMAIL_ALLOW_DEV_AUTH=true` (chỉ local `AUTH_MODE=dev`), `GMAIL_ALLOWED_SENDERS=...` rồi `docker compose up -d api`; test connection/sync/send thực tế. Retry/gán lại email `unmatched`/`rejected`/row `processing`; Gmail IDLE push; email khách từ Danh bạ cho `send_email`.
+  - Hạ tầng: test `--profile oidc` (Keycloak thật) & `--profile s3` (MinIO/S3 thật) trên Docker; Redis pub/sub thật; lease phân tán outbox/scheduler cho multi-worker; sandbox CPU/RAM OCR & cắt output TSV; backfill `created_epoch`; sort `email_intake` theo epoch.
+  - RAG/HS/i18n/khác: semantic embedding + LLM thật, ingest full ECUS định kỳ qua CI, test Firefox/Safari/Edge & screen reader, `pg_dump`/PITR/backup offsite, monitoring/alerting, CI/CD deploy thật.

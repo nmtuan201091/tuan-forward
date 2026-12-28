@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%20105%20%28101%20passed%2C%204%20skipped%29-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%20118%20%C2%B7%20E2E%2099%2F99-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-66%2F66%20%C2%B7%2022%2F22-1c6b45)
 
 </div>
@@ -18,7 +18,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 - **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (10 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
 - **Frontend:** React 19 + Vite 6 + TypeScript strict, TanStack Query v5, TanStack Table v8 + Virtual v3, React Hook Form + Zod v4, React Router v7, `oidc-client-ts`.
-- **Chất lượng:** pytest **105 test (101 passed, 4 skipped khi thiếu Tesseract)** trên SQLite (full suite PostgreSQL đã chạy trước mốc 28/12/2026), E2E Chromium 99 check, QA responsive 66 tổ hợp & contrast WCAG AA (light/dark), CI GitHub Actions, tài liệu vận hành đầy đủ.
+- **Chất lượng:** pytest **118 passed** trên cả SQLite & PostgreSQL (10 migration, `alembic check` sạch; test OCR thật tự skip nếu thiếu Tesseract), E2E Chromium **99/99 PASS**, QA responsive **66/66** & contrast **22/22** WCAG AA (light/dark) — E2E/QA đã chạy lại qua Docker stack; CI GitHub Actions, tài liệu vận hành đầy đủ.
 
 ## Ảnh giao diện
 
@@ -91,8 +91,9 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - **Nhận chứng từ:** quét email UNSEEN (tự động mỗi `GMAIL_POLL_SECONDS` giây nếu > 0, hoặc bấm **Đồng bộ hộp thư ngay** / `POST /email/sync`); tìm mã lô `SHP-xxxxxx`/`IMP-xxxxxx` trong tiêu đề + nội dung + tên tệp (hoặc `GMAIL_DEFAULT_SHIPMENT`); tệp đính kèm → tài liệu lô + **OCR Tesseract** + audit (`source: gmail`) + kích hoạt workflow `document.uploaded`; chống trùng theo `Message-ID` trong bảng `email_intake`; email không khớp lô → `unmatched` + thông báo SSE (không nhập bừa); không có tệp → `ignored`; tệp > `MAX_UPLOAD_MB` bị bỏ qua.
 - **Gửi email:** `POST /email/send` (admin), nút **Gửi email thử** trong thẻ Gmail, workflow action `send_email` (quy trình `lwf-prealert` gửi tới `GMAIL_OPS_EMAIL` khi đổi ETA; chưa cấu hình Gmail → bước `skipped`). `GET /email/status` (không trả secret), `GET /email/intake`, `POST /email/test-connection` (admin); chưa cấu hình → API 503 với thông báo rõ, UI hiển thị hướng dẫn + nút disable.
 - **UI:** thẻ **Kết nối Gmail** trên trang `/workflows` (trạng thái, tài khoản, kiểu xác thực, chế độ quét, đồng bộ/kiểm tra/gửi thử, bảng Email Gmail gần đây); mock API có dữ liệu mẫu. Hướng dẫn tạo App Password/OAuth2 + xử lý lỗi: **[docs/GMAIL.md](docs/GMAIL.md)**.
-- **Kiểm thử:** `tests/test_gmail.py` (8 test, dùng fake IMAP/SMTP — chưa gọi Gmail thật) → pytest **92 passed** SQLite & PostgreSQL (9 migration, `alembic check` sạch); E2E **99/99 PASS** (thêm 2 check: Gmail card chưa cấu hình + docs hint/nút disable; API `/email/status` unconfigured + `/email/sync` 503 + `/email/intake` list); mock probe Gmail (đồng bộ/kiểm tra/gửi thử) OK; QA responsive 66/66 & contrast 22/22 ALL PASS (đã sửa tương phản badge `.notif-count` dark theme).
-- **Giới hạn:** chỉ Gmail (chưa Outlook/Office 365/Microsoft Graph, Zalo OA); poll UNSEEN (không IDLE push tức thời), 1 hộp thư; cấu hình qua `.env` + restart (chưa có UI lưu credential); email `unmatched` được dedupe theo Message-ID nên không tự nhập lại; chưa có test với tài khoản Gmail thật trong môi trường dev.
+- **Hardening sau Codex review (đã merge 28/12/2026):** TLS verify IMAP/SMTP; EHLO trước XOAUTH2; chặn Gmail thật ở `AUTH_MODE=dev` trừ khi `GMAIL_ALLOW_DEV_AUTH=true` (403 + UI banner); ủy quyền người gửi `GMAIL_ALLOWED_SENDERS`/Danh bạ → `rejected` + thông báo admin; đọc bằng `BODY.PEEK[]` + claim Message-ID trước side effect + `_mark_seen` sau khi ghi DB bền + tiến độ từng tệp; partial SMTP refusal trả `refused` + workflow failed; Date lỗi chuẩn hoá; folder IMAP modified UTF-7; `send_email` chỉ gửi khi sự kiện thật (chạy thử → skipped).
+- **Kiểm thử:** `tests/test_gmail.py` **13 test** (dùng fake IMAP/SMTP — **chưa gọi Gmail thật**) → pytest **118 passed** SQLite & PostgreSQL (10 migration, `alembic check` sạch); E2E **99/99 PASS**; QA responsive **66/66** & contrast **22/22** ALL PASS; mock probe OK.
+- **Giới hạn:** chỉ Gmail (chưa Outlook/Office 365/Microsoft Graph, Zalo OA); poll UNSEEN (không IDLE push tức thời), 1 hộp thư; cấu hình qua `.env` + restart (chưa có UI lưu credential); email `unmatched`/`rejected` được dedupe theo Message-ID nên không tự nhập lại; **chưa test với tài khoản Gmail thật**; bật Gmail thật ở local `AUTH_MODE=dev` cần `GMAIL_ALLOW_DEV_AUTH=true` + `GMAIL_ALLOWED_SENDERS` (hoặc thêm email vào Danh bạ).
 
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
@@ -168,10 +169,10 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 92 test (SQLite)
+# Backend — 118 test (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 92 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — 118 test trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
@@ -180,7 +181,7 @@ cd frontend && npm run typecheck && npm run build
 
 # E2E full-stack (backend + vite đang chạy, DB sạch): 99/99 PASS
 node scripts/e2e-check.cjs
-# QA responsive 60/60 & contrast 20/20 (light/dark, kể cả /login)
+# QA responsive 66/66 & contrast 22/22 (light/dark, kể cả /login)
 node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ```
 
@@ -223,3 +224,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **CI** đã có tại `.github/workflows/ci.yml`; cần push lên GitHub (token/SSH có quyền cập nhật workflow) để bật runner thật.
 - **Cross-browser:** mới chạy Chromium headless; chưa test Firefox/Safari/Edge thật hoặc screen reader.
 - **Dev login / người dùng cục bộ:** tài khoản trong bảng `users` (mặc định `admin`/`123456`, `user`/`123456`) chỉ dùng cho chế độ dev/demo; production dùng `AUTH_MODE=oidc` (người dùng quản lý trên IdP). Token dev là `dev-{user.id}` (không có danh sách thu hồi phiên: đổi mật khẩu **không** làm token cũ hết hiệu lực, còn khoá/xoá tài khoản thì token bị từ chối ngay). Phân quyền theo vai trò admin/staff, chưa có phân quyền chi tiết từng quyền cho từng user.
+
+## Codex review round 2 (đã merge 28/12/2026)
+
+- Gọi 2 review độc lập (backend logic/security + frontend/API contract); đã sửa P1 + phần lớn P2/P3 và merge lên nhánh `main` sau khi rebase với outbox/scheduler/i18n/hybrid RAG/production hardening: Gmail TLS verify/allowlist/dev-auth guard/durable intake (`BODY.PEEK[]` + claim + ack), SMTP partial refusal/folder encoding/date; SQLite SAVEPOINT transaction đúng; realtime chỉ publish outer commit + SSE revalidate token/account/role; upload OCR chạy worker thread; `_ensure_sqlite_columns` cho SQLite dev DB cũ; ETA/Debit event chỉ emit đúng transition; OCR PDF text trước Tesseract, UTF-8 subprocess, `-scale-to 2400`, quality gate bỏ preview, xoá storage object khi lỗi; RAG chặn mã HS lạ + lock; sửa HS 5208.12.00; frontend GmailCard/WorkflowsPage per-card history/SSE token & backoff/HS retry/RAG length/lang attr/memory fallback/mock admin; test tổng **118**.
+- **Còn tồn sau review:** retry/gán lại email `unmatched`/`rejected`/row `processing`; Gmail IDLE push; email khách từ Danh bạ cho `send_email`; sandbox CPU/RAM OCR; backfill `created_epoch`; sort `email_intake` theo epoch; lease phân tán outbox/scheduler; test Gmail thật; Keycloak/S3 profile thật; RAG semantic embedding/LLM thật; test Firefox/Safari/Edge/screen reader (xem [docs/TIEP-TUC-WINDOWS.md](docs/TIEP-TUC-WINDOWS.md)).
