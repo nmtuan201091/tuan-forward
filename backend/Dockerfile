@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY seed_data.json alembic.ini ./
 COPY alembic ./alembic
+COPY knowledge ./knowledge
 COPY app ./app
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh

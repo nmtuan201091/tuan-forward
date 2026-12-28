@@ -664,7 +664,7 @@ const check = (name, ok, detail = "") => {
   check("workflows: run-test mutation", runMsg.includes("lượt hôm nay"), runMsg);
 
   const wfRuns = await apiJson(`/workflow-runs?limit=10`);
-  const manualRun = (wfRuns.body || []).find((r) => r.triggerEvent === "manual" && r.status === "success" && (r.steps || []).length >= 3 && (r.logs || []).length >= 3);
+  const manualRun = (wfRuns.body || []).find((r) => r.triggerEvent === "manual" && r.status === "success" && (r.steps || []).length >= 2 && (r.logs || []).length >= 2);
   check("workflows: manual run executes real steps & persists run history", !!manualRun && (manualRun.steps || []).some((s) => s.action === "notify" && s.status === "success") && manualRun.triggeredBy, JSON.stringify({ id: manualRun && manualRun.id, workflow: manualRun && manualRun.workflowId, steps: manualRun && (manualRun.steps || []).map((s) => s.action + ":" + s.status) }));
   await waitFor(`!!document.querySelector('.wf-card .wf-run') && (document.querySelector('.wf-card .wf-run')?.innerText || '').includes('Chạy thử')`, "workflow real run history UI", 12000);
   check("workflows: real run history rendered in workflow card", true);

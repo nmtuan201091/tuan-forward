@@ -75,3 +75,6 @@ frontend/.env.*.local
 
 # Dữ liệu ngôn ngữ Tesseract local (tải bằng backend/scripts/setup_tesseract.py)
 backend/tessdata/
+
+# Docker client config/cache local (DOCKER_CONFIG trong môi trường sandbox)
+.docker-config/
