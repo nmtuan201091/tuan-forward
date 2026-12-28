@@ -37,7 +37,7 @@ export function HsCodeCard({ initialCode }: { initialCode?: string }) {
       );
       return;
     }
-    if (raw === queryCode.trim() && !lookupQuery.isError) {
+    if (raw === queryCode.trim()) {
       void lookupQuery.refetch();
     } else {
       setQueryCode(raw);
@@ -49,7 +49,7 @@ export function HsCodeCard({ initialCode }: { initialCode?: string }) {
   const shownError = localError || (lookupQuery.error ? errorText(lookupQuery.error) : null);
 
   return (
-    <section className="card hs-card" aria-labelledby="hsTitle">
+    <section className="card hs-card" aria-labelledby="hsTitle" lang={lang}>
       <header className="card-header hs-head">
         <h2 className="card-title" id="hsTitle">
           {en ? "HS code — goods description & policy" : "Mô tả hàng hoá & chính sách theo mã HS"}

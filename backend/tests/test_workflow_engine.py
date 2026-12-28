@@ -148,18 +148,42 @@ def test_eta_changed_event_triggers_prealert(client, staff, admin):
 
 
 def test_debit_note_reconciled_event_triggers_freight_audit(client, staff, admin):
-    notes = client.get("/debit-notes", headers=staff).json()
-    note = next(n for n in notes if n["id"] == "DN-2026-089")
-    r = client.post("/debit-notes/DN-2026-089/reconcile", headers=staff)
-    assert r.status_code == 200, r.text
-    runs = client.get("/workflows/lwf-freight-audit/runs", headers=staff).json()
-    assert runs and runs[0]["triggerEvent"] == "debit_note.reconciled" and runs[0]["entityType"] == "debit_note"
-    assert runs[0]["status"] == "success"
-    notifs = client.get("/notifications", headers=staff).json()
-    assert any(n["title"] == "Đối soát Debit Note tự động" and "Debit Note #089" in n["detail"] for n in notifs)
-    detail = client.get("/shipments/SHP-261211", headers=staff).json()
-    assert any("Xử lý chênh lệch Debit Note" in t["title"] and "42.8" in t["title"] for t in detail["tasks"])
-    assert note["discrepancyM"] >= 10
+    # Tạo Debit Note riêng (tránh phụ thuộc DN-089 đã bị test_api reconcile trước đó)
+    created = client.post(
+        "/debit-notes",
+        json={
+            "code": "Debit Note #WF-E2E-089",
+            "vendor": "CMA CGM Vietnam",
+            "shipment": "SHP-261211 (An Cường Pro)",
+            "items": [
+                {"feeCode": "OCF-40HC", "desc": "Ocean freight test", "unit": "Cont", "qty": 4, "contractRateM": 80, "billedRateM": 92}
+            ],
+        },
+        headers=staff,
+    )
+    assert created.status_code == 201, created.text
+    note = created.json()
+    note_id = note["id"]
+    try:
+        before_runs = client.get("/workflows/lwf-freight-audit/runs", params={"limit": 50}, headers=staff).json()
+        r = client.post(f"/debit-notes/{note_id}/reconcile", headers=staff)
+        assert r.status_code == 200, r.text
+        runs = client.get("/workflows/lwf-freight-audit/runs", params={"limit": 50}, headers=staff).json()
+        assert len(runs) == len(before_runs) + 1
+        assert runs[0]["triggerEvent"] == "debit_note.reconciled" and runs[0]["entityType"] == "debit_note"
+        assert runs[0]["status"] == "success"
+        note_code = note["code"]
+        notifs = client.get("/notifications", headers=staff).json()
+        assert any(n["title"] == "Đối soát Debit Note tự động" and note_code in n["detail"] for n in notifs)
+        detail = client.get("/shipments/SHP-261211", headers=staff).json()
+        assert any("Xử lý chênh lệch Debit Note" in t["title"] and note_code in t["title"] for t in detail["tasks"])
+
+        # Gọi lại khi đã audited: không phát event / tạo thêm run
+        assert client.post(f"/debit-notes/{note_id}/reconcile", headers=staff).status_code == 200
+        runs_after = client.get("/workflows/lwf-freight-audit/runs", params={"limit": 50}, headers=staff).json()
+        assert len(runs_after) == len(runs)
+    finally:
+        assert client.delete(f"/debit-notes/{note_id}", headers=admin).status_code == 204
 
 
 def test_scheduler_runs_configured_active_workflow(client, staff, admin, monkeypatch):
@@ -326,3 +350,61 @@ def test_stage_changed_event_triggers_workflow(client, staff):
             ship_obj = db.get(models.Shipment, "SHP-261204")
             ship_obj.stage = old_stage
             db.commit()
+
+def test_manual_debit_workflow_does_not_pick_unrelated_note(client, staff):
+    r = client.post("/workflows/lwf-freight-audit/run", json={"shipmentId": "IMP-261198"}, headers=staff)
+    assert r.status_code == 200, r.text
+    run = r.json()["run"]
+    step = next(s for s in run["steps"] if s["action"] == "audit_debit_note")
+    assert step["status"] == "skipped" and "Debit Note" in step["message"]
+    assert run["status"] == "success"
+
+def test_ocr_quality_gate_ignores_preview_only_fields(monkeypatch, client, staff, admin):
+    from app import ocr
+
+    def fake_ocr(filename, content_type, data):
+        return {
+            "status": "done",
+            "provider": "pdf-text",
+            "confidence": 0.97,
+            "fields": [
+                {"label": "Văn bản OCR (trích)", "value": "text preview only", "confidence": 0.97},
+                {"label": "Loại tài liệu", "value": "Không nhận dạng được trường chuẩn — xem văn bản OCR", "confidence": 0.97},
+            ],
+            "note": "test",
+        }
+
+    monkeypatch.setattr(ocr, "run_ocr", fake_ocr)
+    up = client.post(
+        "/shipments/SHP-261204/documents",
+        files={"file": ("preview-only.txt", b"no business fields", "text/plain")},
+        headers=staff,
+    )
+    assert up.status_code == 201, up.text
+    doc_id = up.json()["id"]
+    try:
+        runs = client.get("/workflows/lwf-doc-check/runs", params={"limit": 10}, headers=staff).json()
+        run = next(r for r in runs if r["triggerEvent"] == "document.uploaded" and r["entityId"] == "SHP-261204")
+        step = next(s for s in run["steps"] if s["action"] == "check_ocr_quality")
+        assert step["status"] == "success" and step["detail"].get("lowQuality") is True
+        assert step["detail"].get("fieldCount") == 0 and step["detail"].get("taskId")
+        # task thật được tạo cho tài liệu OCR chỉ có preview
+        detail = client.get("/shipments/SHP-261204", headers=staff).json()
+        assert any("Kiểm tra OCR tài liệu preview-only.txt" in t["title"] for t in detail["tasks"])
+    finally:
+        assert client.delete(f"/shipments/SHP-261204/documents/{doc_id}", headers=staff).status_code == 204
+
+def test_ensure_sqlite_columns_upgrades_old_schema(tmp_path):
+    from sqlalchemy import create_engine, inspect
+
+    from app.main import _ensure_sqlite_columns
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with eng.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE workflows (id VARCHAR(60) PRIMARY KEY, name VARCHAR(300))")
+        conn.exec_driver_sql("CREATE TABLE shipment_documents (id VARCHAR(50) PRIMARY KEY, name VARCHAR(200))")
+    _ensure_sqlite_columns(eng)
+    cols = {c["name"] for c in inspect(eng).get_columns("workflows")}
+    assert {"event", "steps"} <= cols
+    dcols = {c["name"] for c in inspect(eng).get_columns("shipment_documents")}
+    assert "ocr_provider" in dcols

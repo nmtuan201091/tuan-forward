@@ -104,3 +104,49 @@ async def _unsubscribe(loop):
 def test_stream_endpoint_requires_auth(client):
     r = client.get("/notifications/stream")
     assert r.status_code == 401
+
+
+def test_nested_savepoint_does_not_publish_early(monkeypatch, client):
+    from app import models
+    from app.database import SessionLocal
+
+    published = []
+    monkeypatch.setattr(realtime.broker, "publish", lambda payload: published.append(payload))
+
+    # Queue notification ngoài, release savepoint (after_commit của nested) KHÔNG được publish
+    with SessionLocal() as db:
+        notif = realtime.queue_notification(db, "Nested test", "chỉ gửi khi outer commit", "info", "all")
+        nid = notif.id
+        with db.begin_nested():
+            db.execute(__import__("sqlalchemy").text("select 1"))
+        assert published == []
+        db.commit()
+    assert len(published) == 1 and published[0]["id"] == nid
+
+    # Rollback outer: không publish, pending bị xoá
+    published.clear()
+    with SessionLocal() as db:
+        realtime.queue_notification(db, "Nested rollback", "không gửi", "info", "all")
+        with db.begin_nested():
+            db.execute(__import__("sqlalchemy").text("select 1"))
+        assert published == []
+        db.rollback()
+    assert published == []
+
+    with SessionLocal() as db:
+        row = db.get(models.Notification, nid)
+        if row is not None:
+            db.delete(row)
+            db.commit()
+
+
+def test_stream_user_revalidation(client, admin):
+    import time
+
+    from app import auth
+    from app import main as app_main
+
+    assert app_main._stream_user_still_valid(auth.CurrentUser(name="x", email="", role="admin", mode="oidc", expires_at=time.time() - 1)) is False
+    assert app_main._stream_user_still_valid(auth.CurrentUser(name="x", email="", role="admin", mode="oidc", expires_at=time.time() + 60)) is True
+    assert app_main._stream_user_still_valid(auth.CurrentUser(name="Admin", email="", role="admin", mode="dev", user_id="usr-001")) is True
+    assert app_main._stream_user_still_valid(auth.CurrentUser(name="Admin", email="", role="staff", mode="dev", user_id="usr-001")) is False

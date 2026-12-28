@@ -36,7 +36,7 @@ export function AppLayout() {
 
   const { user, isDev, switchDevUser, logout } = useAuth();
   const notificationsQuery = useNotifications(user?.role);
-  useNotificationStream(user?.role);
+  useNotificationStream(user?.role, user?.token);
   const markNotification = useMarkNotificationRead();
   const markAllNotifications = useMarkAllNotificationsRead();
   const [notifOpen, setNotifOpen] = useState(false);

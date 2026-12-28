@@ -196,3 +196,20 @@ def test_document_upload_ocr_endpoint_with_tesseract(tesseract_settings, client,
     logs = client.get("/audit-logs", params={"entityType": "shipment", "entityId": "SHP-261204", "limit": 200}, headers=admin).json()
     assert any(l["action"] == "Chạy OCR tài liệu" and l["detail"].get("provider") == "tesseract" for l in logs)
     assert client.delete(f"/shipments/SHP-261204/documents/{doc['id']}", headers=staff).status_code == 204
+
+
+def test_ocr_pdf_text_without_tesseract(monkeypatch, tesseract_settings):
+    # PDF có lớp text đọc bằng pdftotext ngay cả khi thiếu Tesseract (không fallback mock)
+    monkeypatch.setattr(ocr, "_tesseract_cmd", lambda: None)
+    monkeypatch.setattr(ocr, "_pdf_text", lambda data: "\n".join(INVOICE_LINES))
+    result = ocr.run_ocr("invoice.pdf", "application/pdf", b"%PDF-1.4 fake")
+    assert result["provider"] == "pdf-text" and result["confidence"] == 0.97
+    labels = {f["label"]: f["value"] for f in result["fields"]}
+    assert labels["Số hoá đơn"] == "INV-2612-888"
+
+
+def test_hs_5208_description_corrected(client, staff):
+    body = client.get("/hs-codes/5208.12.00", headers=staff).json()
+    assert "chưa tẩy trắng" in body["descriptionVi"].lower() and "dệt trơn" in body["descriptionVi"].lower()
+    assert "unbleached" in body["descriptionEn"].lower() and "plain weave" in body["descriptionEn"].lower()
+    assert "nhuộm" not in body["descriptionVi"].lower() and "dyed" not in body["descriptionEn"].lower()

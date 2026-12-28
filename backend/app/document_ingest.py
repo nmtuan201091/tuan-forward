@@ -45,36 +45,44 @@ def create_shipment_document(
     storage_key = f"shipments/{ship.id}/{doc_id}-{safe}"
     doc_kind = kind if kind in DOC_KINDS else doc_kind_for(original_name, content_type)
     storage.save_bytes(storage_key, data, content_type)
-    ocr_result = ocr.run_ocr(original_name, content_type, data)
-    doc = models.ShipmentDocument(
-        id=doc_id,
-        shipment_id=ship.id,
-        name=original_name,
-        kind=doc_kind,
-        size=len(data),
-        content_type=content_type,
-        storage_key=storage_key,
-        uploaded_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
-        uploaded_by=getattr(user, "name", "Hệ thống"),
-        ocr_status=ocr_result["status"],
-        ocr_confidence=ocr_result["confidence"],
-        ocr_fields=ocr_result["fields"],
-        ocr_provider=ocr_result.get("provider", "mock"),
-    )
-    db.add(doc)
-    ship.updated_at = datetime.now().strftime("%d/%m/%Y")
-    detail = {
-        "documentId": doc_id,
-        "name": original_name,
-        "size": len(data),
-        "ocrStatus": doc.ocr_status,
-        "ocrConfidence": doc.ocr_confidence,
-        "ocrProvider": doc.ocr_provider,
-    }
-    if source != "web":
-        detail["source"] = source
-    log_audit(db, user, "Tải lên tài liệu", "shipment", ship.id, detail)
-    return doc
+    try:
+        ocr_result = ocr.run_ocr(original_name, content_type, data)
+        doc = models.ShipmentDocument(
+            id=doc_id,
+            shipment_id=ship.id,
+            name=original_name,
+            kind=doc_kind,
+            size=len(data),
+            content_type=content_type,
+            storage_key=storage_key,
+            uploaded_at=datetime.now().strftime("%d/%m/%Y %H:%M"),
+            uploaded_by=getattr(user, "name", "Hệ thống"),
+            ocr_status=ocr_result["status"],
+            ocr_confidence=ocr_result["confidence"],
+            ocr_fields=ocr_result["fields"],
+            ocr_provider=ocr_result.get("provider", "mock"),
+        )
+        db.add(doc)
+        ship.updated_at = datetime.now().strftime("%d/%m/%Y")
+        detail = {
+            "documentId": doc_id,
+            "name": original_name,
+            "size": len(data),
+            "ocrStatus": doc.ocr_status,
+            "ocrConfidence": doc.ocr_confidence,
+            "ocrProvider": doc.ocr_provider,
+        }
+        if source != "web":
+            detail["source"] = source
+        log_audit(db, user, "Tải lên tài liệu", "shipment", ship.id, detail)
+        return doc
+    except Exception:
+        # OCR/DB lỗi → xoá object vừa ghi để không để lại tệp mồ côi chứa dữ liệu khách
+        try:
+            storage.delete_object(storage_key)
+        except Exception:  # noqa: BLE001
+            pass
+        raise
 
 
 def doc_kind_for(filename: str, content_type: str) -> str:

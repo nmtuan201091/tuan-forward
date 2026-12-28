@@ -957,6 +957,10 @@ class GmailStatusOut(CamelModel):
     default_shipment: str = ""
     ops_email: str = ""
     max_messages: int = 10
+    allow_dev_auth: bool = False
+    auth_blocked: bool = False
+    sender_policy: str = ""
+    allowed_senders: str = ""
 
 
 class EmailIntakeOut(CamelModel):
@@ -978,6 +982,7 @@ class GmailSyncOut(CamelModel):
     processed: int = 0
     imported: int = 0
     unmatched: int = 0
+    rejected: int = 0
     ignored: int = 0
     duplicates: int = 0
     failed: int = 0
@@ -1018,6 +1023,7 @@ class GmailSendOut(CamelModel):
     cc: str = ""
     subject: str = ""
     auth_mode: str = ""
+    refused: dict[str, str] = {}
     message: str = ""
 
 

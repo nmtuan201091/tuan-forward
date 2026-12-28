@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiBaseUrl, apiDelete, apiGet, apiPatch, apiPost, apiUpload, getAuthTokenValue, isMockMode } from "./client";
+import { apiBaseUrl, apiDelete, apiGet, apiPatch, apiPost, apiUpload, isMockMode } from "./client";
 import type {
   AdminUser,
   Approval,
@@ -452,6 +452,7 @@ export function useWorkflows() {
     queryKey: queryKeys.workflows,
     queryFn: ({ signal }) => apiGet<Workflow[]>("/workflows", signal),
     staleTime: 15_000,
+    refetchInterval: 15_000, // workflow có thể chạy tự động từ sự kiện/Gmail poller
   });
 }
 
@@ -481,9 +482,19 @@ export function useRunWorkflow() {
 
 export function useWorkflowRuns(limit = 30) {
   return useQuery({
-    queryKey: [...queryKeys.workflowRuns, limit],
+    queryKey: [...queryKeys.workflowRuns, "global", limit],
     queryFn: ({ signal }) => apiGet<WorkflowRunDetail[]>(`/workflow-runs?limit=${limit}`, signal),
     staleTime: 5_000,
+  });
+}
+
+/** Lịch sử thực thi thật riêng từng workflow (không bị cửa sổ global 30 run che mất) */
+export function useWorkflowRunsFor(workflowId: string, limit = 3) {
+  return useQuery({
+    queryKey: [...queryKeys.workflowRuns, "wf", workflowId, limit],
+    queryFn: ({ signal }) => apiGet<WorkflowRunDetail[]>(`/workflows/${workflowId}/runs?limit=${limit}`, signal),
+    staleTime: 5_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -680,33 +691,40 @@ export function useRagAsk() {
 /**
  * Kết nối SSE `/notifications/stream` bằng fetch + ReadableStream (gửi được Authorization header).
  * Thông báo mới được chèn ngay vào React Query cache → bell/panel cập nhật không cần refresh.
- * Tự reconnect với backoff; polling 30s trong useNotifications vẫn là fallback. Mock mode bỏ qua.
+ * Key theo token để reconnect khi OIDC silent renew; backoff chỉ reset sau khi nhận event ready;
+ * polling 30s trong useNotifications vẫn là fallback. Mock mode bỏ qua.
  */
-export function useNotificationStream(role?: string) {
+declare global {
+  interface Window {
+    __tunforwarderSseReady?: boolean;
+  }
+}
+
+export function useNotificationStream(role?: string, token?: string | null) {
   const qc = useQueryClient();
   useEffect(() => {
-    if (!role || isMockMode()) return;
+    if (!role || !token || isMockMode()) return;
     let aborted = false;
     let controller: AbortController | null = null;
     let retryTimer: number | undefined;
     let attempt = 0;
 
     const connect = async () => {
-      const token = getAuthTokenValue();
-      if (!token) return;
       controller = new AbortController();
+      let healthy = false;
       try {
         const res = await fetch(`${apiBaseUrl()}/notifications/stream`, {
           headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
           signal: controller.signal,
         });
-        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
-        attempt = 0;
+        const ctype = res.headers.get("content-type") || "";
+        if (!res.ok || !res.body || !ctype.includes("text/event-stream")) throw new Error(`stream ${res.status}`);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
         while (!aborted) {
           const { value, done } = await reader.read();
+          if (aborted) break;
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           let sep: number;
@@ -719,7 +737,12 @@ export function useNotificationStream(role?: string) {
               if (line.startsWith("event:")) event = line.slice(6).trim();
               else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
             }
-            if (event === "notification" && dataLines.length > 0) {
+            if (event === "ready") {
+              healthy = true;
+              attempt = 0;
+              window.__tunforwarderSseReady = true;
+            } else if (event === "notification" && dataLines.length > 0) {
+              if (aborted) break;
               try {
                 const n = JSON.parse(dataLines.join("\n")) as NotificationItem;
                 qc.setQueryData<NotificationItem[]>(queryKeys.notifications(role), (old) => {
@@ -736,19 +759,22 @@ export function useNotificationStream(role?: string) {
         }
       } catch (err) {
         if (aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+      } finally {
+        window.__tunforwarderSseReady = false;
       }
       if (!aborted) {
-        attempt += 1;
+        if (!healthy) attempt += 1;
         retryTimer = window.setTimeout(() => void connect(), Math.min(15000, 1000 * 2 ** Math.min(attempt, 4)));
       }
     };
     void connect();
     return () => {
       aborted = true;
+      window.__tunforwarderSseReady = false;
       controller?.abort();
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [role, qc]);
+  }, [role, token, qc]);
 }
 
 
@@ -762,11 +788,12 @@ export function useGmailStatus() {
   });
 }
 
-export function useGmailIntake(limit = 20) {
+export function useGmailIntake(limit = 20, pollSeconds = 0) {
   return useQuery({
     queryKey: [...queryKeys.gmailIntake, limit],
     queryFn: ({ signal }) => apiGet<EmailIntake[]>(`/email/intake?limit=${limit}`, signal),
     staleTime: 10_000,
+    refetchInterval: pollSeconds > 0 ? Math.max(5000, pollSeconds * 1000) : false,
   });
 }
 
@@ -779,6 +806,7 @@ export function useGmailSync() {
       void qc.invalidateQueries({ queryKey: ["notifications"] });
       void qc.invalidateQueries({ queryKey: ["shipment"] });
       void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.workflows });
     },
   });
 }

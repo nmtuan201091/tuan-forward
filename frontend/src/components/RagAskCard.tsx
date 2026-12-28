@@ -34,8 +34,8 @@ export function RagAskCard() {
     e?.preventDefault();
     setLocalError(null);
     const q = (preset ?? question).trim();
-    if (q.length < 2) {
-      setLocalError(en ? "Question must be at least 2 characters." : "Câu hỏi phải có ít nhất 2 ký tự.");
+    if (q.length < 2 || q.length > 500) {
+      setLocalError(en ? "Question must be between 2 and 500 characters." : "Câu hỏi phải từ 2 đến 500 ký tự.");
       return;
     }
     if (preset) setQuestion(preset);
@@ -49,7 +49,7 @@ export function RagAskCard() {
   const shownError = localError || (ask.error ? errorText(ask.error) : null);
 
   return (
-    <section className="card rag-card" aria-labelledby="ragTitle">
+    <section className="card rag-card" aria-labelledby="ragTitle" lang={lang}>
       <header className="card-header hs-head">
         <h2 className="card-title" id="ragTitle">
           {en ? "Ask about documents & policy" : "Hỏi đáp chứng từ & chính sách"}{" "}
@@ -82,6 +82,7 @@ export function RagAskCard() {
             }}
             placeholder={en ? "e.g. What documents are required for cotton men's overcoat?" : "VD: Áo jacket nam bằng bông cần chứng từ gì?"}
             aria-label={en ? "RAG question" : "Câu hỏi RAG"}
+            maxLength={500}
           />
         </div>
         <button type="submit" className="btn btn-primary rag-submit" disabled={ask.isPending}>

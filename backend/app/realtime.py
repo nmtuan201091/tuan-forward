@@ -181,6 +181,10 @@ def queue_notification(db: Session, title: str, detail: str = "", kind: str = "i
 
 
 def _after_commit(session: Session) -> None:
+    # SQLAlchemy phát after_commit cả khi release SAVEPOINT (workflow engine dùng begin_nested).
+    # Chỉ publish khi transaction ngoài cùng commit thật sự.
+    if session.in_nested_transaction():
+        return
     pending = session.info.pop("pending_notifications", None)
     if not pending:
         return
@@ -192,6 +196,9 @@ def _after_commit(session: Session) -> None:
 
 
 def _after_rollback(session: Session) -> None:
+    # Rollback savepoint: workflow engine tự cắt pending của bước lỗi; không xoá pending các bước trước.
+    if session.in_nested_transaction():
+        return
     session.info.pop("pending_notifications", None)
 
 

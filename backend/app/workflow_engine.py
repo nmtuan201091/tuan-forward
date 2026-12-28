@@ -113,11 +113,19 @@ def act_check_ocr_quality(db, ctx, state, params, actor):
         return "skipped", "Không có tài liệu trong ngữ cảnh để kiểm tra OCR", {}
     conf = doc.ocr_confidence
     fields = doc.ocr_fields or []
+    # Chỉ đếm các trường nghiệp vụ thật; bỏ preview "Văn bản OCR (trích)"/"Loại tài liệu"/placeholder
+    ignored_labels = {"Văn bản OCR (trích)", "Loại tài liệu", "Kết quả OCR"}
+    meaningful = [
+        f for f in fields
+        if str(f.get("label", "")) not in ignored_labels
+        and "cần người" not in str(f.get("value", "")).lower()
+        and "không nhận dạng" not in str(f.get("value", "")).lower()
+    ]
     min_conf = float(params.get("minConfidence", 0.8))
     pct = _pct(conf)
     state.update({"documentName": doc.name, "ocrProvider": doc.ocr_provider or "mock", "ocrConfidence": pct})
-    low = conf is None or float(conf) < min_conf or len(fields) == 0
-    detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(fields), "lowQuality": low}
+    low = conf is None or float(conf) < min_conf or len(meaningful) == 0
+    detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(meaningful), "lowQuality": low}
     if not low:
         return "success", f"OCR đạt ngưỡng ({pct} · {doc.ocr_provider or 'mock'})", detail
     if params.get("createTaskOnLow", True) and ctx.get("shipmentId"):
@@ -225,7 +233,9 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
     def norm(v: str) -> str:
         return re.sub(r"[^a-z0-9]", "", (v or "").lower())
 
-    card = next((c for c in cards if norm(c.mode) and norm(c.mode) in norm(ship.mode)), cards[0])
+    card = next((c for c in cards if norm(c.mode) and norm(c.mode) in norm(ship.mode)), None)
+    if card is None:
+        return "skipped", f"Không có rate card phù hợp mode '{ship.mode}' — bỏ qua báo giá", {"shipmentMode": ship.mode}
     total = (float(card.ocean_unit_price) + float(card.thc_unit_price) + float(card.cfs_unit_price)) * max(1, int(card.containers or 1)) + float(card.docs_fee)
     quote = f"{total:,.0f}".replace(",", ".") + " ₫"
     state.update({"rateCard": card.mode, "quoteTotal": quote, "shipmentMode": ship.mode})
@@ -240,8 +250,15 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
 def act_send_email(db, ctx, state, params, actor):
     from . import gmail
 
-    if not gmail.is_configured():
+    # Chạy thử tay không gửi email thật (tránh gửi nhầm khi bấm "Chạy thử" trên UI)
+    if ctx.get("triggerEvent") == "manual":
+        return "skipped", "Chạy thử không gửi email thật — bỏ qua (email chỉ gửi khi sự kiện thật)", {}
+    try:
+        gmail._ensure_allowed_for_live()
+    except gmail.GmailNotConfigured:
         return "skipped", "Gmail chưa cấu hình — bỏ qua gửi email", {}
+    except gmail.GmailAuthBlocked as exc:
+        return "skipped", str(exc)[:300], {}
     to = _render(params.get("to", ""), ctx, state).strip() or (settings.gmail_ops_email or "").strip()
     if not to:
         return "skipped", "Thiếu địa chỉ nhận email (GMAIL_OPS_EMAIL hoặc params.to)", {}
@@ -251,6 +268,8 @@ def act_send_email(db, ctx, state, params, actor):
         result = gmail.send_email(to, subject, body)
     except Exception as exc:  # noqa: BLE001
         return "failed", f"Gửi email lỗi: {exc}"[:300], {"to": to}
+    if result.get("refused"):
+        return "failed", (result.get("message") or "Một số người nhận bị từ chối")[:300], {"to": to, "messageId": result.get("message_id", ""), "refused": result.get("refused")}
     return "success", f"Đã gửi email tới {to}", {"to": to, "messageId": result.get("message_id", "")}
 
 
@@ -364,7 +383,10 @@ def build_manual_context(db: Session, wf: models.Workflow, shipment_id: str | No
         notes = db.scalars(select(models.DebitNote).order_by(models.DebitNote.id)).all()
         note = None
         if notes:
-            note = next((n for n in notes if ship is not None and ship.id in (n.shipment or "")), notes[0])
+            if ship is not None:
+                note = next((n for n in notes if ship.id in (n.shipment or "")), None)
+            else:
+                note = notes[0]
         if note is not None:
             ctx.update(
                 {

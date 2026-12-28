@@ -374,6 +374,10 @@ export interface GmailStatus {
   defaultShipment: string;
   opsEmail: string;
   maxMessages: number;
+  allowDevAuth: boolean;
+  authBlocked: boolean;
+  senderPolicy: string;
+  allowedSenders: string;
 }
 
 export interface EmailIntake {
@@ -395,6 +399,7 @@ export interface GmailSyncResult {
   processed: number;
   imported: number;
   unmatched: number;
+  rejected: number;
   ignored: number;
   duplicates: number;
   failed: number;
@@ -415,6 +420,7 @@ export interface GmailSendResult {
   cc: string;
   subject: string;
   authMode: string;
+  refused: Record<string, string>;
   message: string;
 }
 

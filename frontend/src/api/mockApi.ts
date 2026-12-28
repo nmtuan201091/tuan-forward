@@ -358,10 +358,16 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     }
     if (root === "hs-codes") {
       if (!id) return MOCK_HS_CATALOG as T;
-      if (!isValidHsCode(id)) {
+      let rawId = id;
+      try {
+        rawId = decodeURIComponent(id);
+      } catch {
+        rawId = id;
+      }
+      if (!isValidHsCode(rawId)) {
         throw new MockHttpError(422, "Mã HS phải gồm 6–8 chữ số (vd 6201.92.00 hoặc 62019200).");
       }
-      return lookupMockHs(id) as T;
+      return lookupMockHs(rawId) as T;
     }
     if (root === "cutoffs") return state.cutoffs as T;
     if (root === "shipments") {
@@ -457,6 +463,10 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           defaultShipment: "",
           opsEmail: "ops@tunforwarder.dev",
           maxMessages: 10,
+          allowDevAuth: true,
+          authBlocked: false,
+          senderPolicy: "allowlist",
+          allowedSenders: "khach@example.com",
         };
         return mockStatus as T;
       }
@@ -663,6 +673,25 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const stamp = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const docId = `doc-mock-gmail-${(++seq).toString(36)}`;
+      const doc: ShipmentDocument = {
+        id: docId,
+        shipmentId: "SHP-261204",
+        name: "invoice-gmail.pdf",
+        kind: "pdf",
+        size: 1024,
+        contentType: "application/pdf",
+        uploadedAt: stamp,
+        uploadedBy: "Gmail (tự động)",
+        downloadUrl: "#",
+        presignedUrl: null,
+        ocrStatus: "done",
+        ocrConfidence: 0.91,
+        ocrFields: [{ label: "Loại tài liệu", value: "Commercial Invoice (mock Gmail)", confidence: 0.9 }],
+        ocrProvider: "mock",
+      };
+      const docs = state.documents["SHP-261204"] ?? (state.documents["SHP-261204"] = []);
+      docs.unshift(doc);
       const row: EmailIntake = {
         id: `em-mock-${(++seq).toString(36)}`,
         messageId: `<mock-sync-${Date.now()}@example.com>`,
@@ -671,7 +700,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         shipmentId: "SHP-261204",
         status: "imported",
         attachments: ["invoice-gmail.pdf"],
-        documents: [],
+        documents: [docId],
         error: "",
         receivedAt: stamp,
         processedAt: stamp,
@@ -682,15 +711,17 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         processed: 1,
         imported: 1,
         unmatched: 0,
+        rejected: 0,
         ignored: 0,
         duplicates: 0,
         failed: 0,
         messages: [row],
-        message: "Đã quét 1 email: 1 nhập chứng từ, 0 chưa gắn lô, 0 bỏ qua, 0 trùng, 0 lỗi. (mock)",
+        message: "Đã quét 1 email: 1 nhập chứng từ, 0 chưa gắn lô, 0 bị từ chối, 0 bỏ qua, 0 trùng, 0 lỗi. (mock)",
       };
       return result as T;
     }
     if (root === "email" && id === "test-connection" && !action) {
+      requireMockAdmin();
       const result: GmailTestResult = {
         imap: "ok",
         smtp: "ok",
@@ -701,15 +732,25 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       return result as T;
     }
     if (root === "email" && id === "send" && !action) {
+      requireMockAdmin();
       const input = bodyOf<{ to?: string; subject?: string; body?: string; cc?: string }>(body);
       const to = (input.to || "").trim();
-      if (!to) throw new MockHttpError(422, "Thiếu địa chỉ người nhận.");
+      const cc = (input.cc || "").trim();
+      const subject = (input.subject || "").trim();
+      const text = (input.body || "").trim();
+      const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+      const list = to.split(",").map((x) => x.trim()).filter(Boolean);
+      if (list.length === 0 || !list.every(emailOk)) throw new MockHttpError(422, "Địa chỉ email không hợp lệ.");
+      if (cc && !cc.split(",").map((x) => x.trim()).filter(Boolean).every(emailOk)) throw new MockHttpError(422, "Địa chỉ email không hợp lệ.");
+      if (subject.length < 1 || subject.length > 300) throw new MockHttpError(422, "Tiêu đề phải từ 1 đến 300 ký tự.");
+      if (text.length < 1 || text.length > 10000) throw new MockHttpError(422, "Nội dung phải từ 1 đến 10000 ký tự.");
       const result: GmailSendResult = {
         messageId: `<mock-mail-${Date.now()}@tunforwarder.local>`,
         to,
-        cc: (input.cc || "").trim(),
-        subject: (input.subject || "Thông báo TunForwarder").trim(),
+        cc,
+        subject,
         authMode: "app_password",
+        refused: {},
         message: `Đã gửi email tới ${to}. (mock)`,
       };
       return result as T;

@@ -26,6 +26,7 @@ class CurrentUser:
     role: str
     mode: str = "dev"
     user_id: str = ""
+    expires_at: float = 0.0
 
 
 def _jwks_url() -> str:
@@ -84,12 +85,14 @@ def _verify_oidc(token: str) -> CurrentUser:
     role = "admin" if any(r.lower() in settings.admin_roles for r in role_list) else "staff"
 
     name = payload.get("name") or payload.get("preferred_username") or payload.get("sub") or "OIDC user"
+    exp = payload.get("exp")
     return CurrentUser(
         name=str(name),
         email=str(payload.get("email") or ""),
         role=role,
         mode="oidc",
         user_id=str(payload.get("sub") or ""),
+        expires_at=float(exp) if isinstance(exp, (int, float)) else 0.0,
     )
 
 

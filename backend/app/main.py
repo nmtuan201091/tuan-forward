@@ -30,11 +30,72 @@ logger = logging.getLogger("logiai.workflow")
 STARTED_MONOTONIC = time.monotonic()
 
 
+def _ensure_sqlite_columns(target_engine=None) -> None:
+    """SQLite dev: bổ sung cột mới cho DB tạo bằng create_all từ phiên bản cũ (không cần Alembic).
+    PostgreSQL vẫn bắt buộc chạy `alembic upgrade head`."""
+    target = target_engine or engine
+    if target.dialect.name != "sqlite":
+        return
+    insp = inspect(target)
+    if not insp.has_table("workflows"):
+        return
+    additions = {
+        "workflows": {"event": "VARCHAR(60) NOT NULL DEFAULT 'manual'", "steps": "JSON NOT NULL DEFAULT '[]'"},
+        "shipment_documents": {"ocr_provider": "VARCHAR(30) NOT NULL DEFAULT 'mock'"},
+        "workflow_runs": {"created_epoch": "FLOAT NOT NULL DEFAULT 0"},
+    }
+    with target.begin() as conn:
+        for table, cols in additions.items():
+            if not insp.has_table(table):
+                continue
+            existing = {c["name"] for c in inspect(conn).get_columns(table)}
+            for col, ddl in cols.items():
+                if col not in existing:
+                    conn.exec_driver_sql(f'ALTER TABLE "{table}" ADD COLUMN "{col}" {ddl}')
+
+
+def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, data: bytes, kind, user) -> str:
+    """Lưu tài liệu + OCR + audit + ghi outbox workflow trong worker thread (session riêng)."""
+    with SessionLocal() as db:
+        ship = db.get(models.Shipment, ship_id)
+        if ship is None or ship.deleted_at is not None:
+            raise LookupError("Không tìm thấy lô hàng.")
+        doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
+        workflow_engine.queue_event(
+            db,
+            "document.uploaded",
+            "shipment",
+            ship.id,
+            {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
+            actor=user,
+        )
+        db.commit()
+        db.refresh(doc)
+        doc_id = doc.id
+    with SessionLocal() as db:
+        try:
+            workflow_engine.dispatch_outbox(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("Outbox dispatch sau upload lỗi")
+    return doc_id
+
+
+def _stream_user_still_valid(user: auth.CurrentUser) -> bool:
+    """Kiểm tra lại quyền/phiên cho SSE stream dài hạn (token OIDC hết hạn / user bị khoá, đổi vai trò)."""
+    if user.mode == "oidc":
+        return not (user.expires_at and time.time() >= user.expires_at)
+    if user.user_id:
+        with SessionLocal() as db:
+            row = db.get(models.User, user.user_id)
+        return row is not None and bool(row.active) and row.role == user.role
+    return True
+
+
 def _gmail_poll_once() -> None:
     with SessionLocal() as db:
         try:
             gmail.sync_inbox(db)
-        except gmail.GmailNotConfigured:
+        except (gmail.GmailNotConfigured, gmail.GmailAuthBlocked):
             return
         except Exception:  # noqa: BLE001
             logger.exception("Gmail poll lỗi")
@@ -132,6 +193,7 @@ async def lifespan(_app: FastAPI):
             "Database chưa có schema. Hãy chạy `alembic upgrade head` trước khi khởi động API "
             "(hoặc đặt AUTO_CREATE_TABLES=true nếu muốn tạo bảng tự động trong môi trường dev)."
         )
+    _ensure_sqlite_columns()
     with SessionLocal() as db:
         seed_if_empty(db)
         ensure_default_users(db)
@@ -146,7 +208,7 @@ async def lifespan(_app: FastAPI):
     outbox_task: asyncio.Task | None = None
     backup_task: asyncio.Task | None = None
     redis_handle = None
-    if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured():
+    if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured() and not gmail.live_auth_blocked():
         poller = asyncio.create_task(_gmail_poll_loop())
     if int(settings.workflow_scheduler_seconds or 0) > 0:
         scheduler = asyncio.create_task(_workflow_scheduler_loop())
@@ -601,11 +663,12 @@ def update_shipment(
     data = payload.model_dump(exclude_unset=True)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
+    eta_updated = "eta" in data and data.get("eta") != old_eta
     for key, value in data.items():
         setattr(ship, key, value)
     ship.updated_at = today()
     log_audit(db, user, "Cập nhật lô hàng", "shipment", ship.id, {"fields": sorted(data.keys())})
-    if old_eta != ship.eta:
+    if eta_updated and old_eta != ship.eta:
         workflow_engine.queue_event(
             db,
             "shipment.eta_changed",
@@ -915,7 +978,8 @@ async def upload_document(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id)
+    get_ship(db, ship_id)
+    db.rollback()  # đóng transaction đọc trước khi worker ghi (tránh SQLite lock & giữ session ngắn)
     limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
     data = await file.read(limit_bytes + 1)
     if not data:
@@ -927,22 +991,16 @@ async def upload_document(
     content_type = (file.content_type or "application/octet-stream").strip() or "application/octet-stream"
 
     try:
-        doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
-    except Exception as exc:
-        db.rollback()
+        # OCR + storage + workflow là I/O/subprocess nặng → chạy trong worker thread, không chặn event loop/SSE
+        doc_id = await asyncio.to_thread(_ingest_upload_sync, ship_id, original_name, content_type, data, kind, user)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
 
-    workflow_engine.queue_event(
-        db,
-        "document.uploaded",
-        "shipment",
-        ship.id,
-        {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
-        actor=user,
-    )
-    db.commit()
-    db.refresh(doc)
-    _dispatch_outbox(db)
+    doc = db.get(models.ShipmentDocument, doc_id)
+    if doc is None:
+        raise HTTPException(500, "Không tìm thấy tài liệu vừa tạo.")
     return _doc_out(doc)
 
 
@@ -1176,14 +1234,15 @@ def reconcile_debit_note(
     already = note.status == "audited"
     note.status = "audited"
     log_audit(db, user, "Đối soát Debit Note", "debit_note", note.id, {"status": "audited", "discrepancyM": note.discrepancy_m})
-    workflow_engine.queue_event(
-        db,
-        "debit_note.reconciled",
-        "debit_note",
-        note.id,
-        {"noteId": note.id, "noteCode": note.code, "discrepancyM": float(note.discrepancy_m or 0), "shipment": note.shipment},
-        actor=user,
-    )
+    if not already:
+        workflow_engine.queue_event(
+            db,
+            "debit_note.reconciled",
+            "debit_note",
+            note.id,
+            {"noteId": note.id, "noteCode": note.code, "discrepancyM": float(note.discrepancy_m or 0), "shipment": note.shipment},
+            actor=user,
+        )
     db.commit()
     db.refresh(note)
     _dispatch_outbox(db)
@@ -1284,6 +1343,8 @@ def gmail_intake(
 def gmail_sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
     try:
         return gmail.sync_inbox(db, actor=user)
+    except gmail.GmailAuthBlocked as exc:
+        raise HTTPException(403, str(exc)) from exc
     except gmail.GmailNotConfigured as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -1294,6 +1355,8 @@ def gmail_sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user
 def gmail_test_connection(_admin=Depends(auth.require_admin)):
     try:
         return gmail.test_connection()
+    except gmail.GmailAuthBlocked as exc:
+        raise HTTPException(403, str(exc)) from exc
     except gmail.GmailNotConfigured as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -1304,6 +1367,8 @@ def gmail_test_connection(_admin=Depends(auth.require_admin)):
 def gmail_send(payload: schemas.GmailSendIn, admin=Depends(auth.require_admin), db: Session = Depends(get_db)):
     try:
         result = gmail.send_email(payload.to, payload.subject, payload.body, payload.cc)
+    except gmail.GmailAuthBlocked as exc:
+        raise HTTPException(403, str(exc)) from exc
     except gmail.GmailNotConfigured as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
@@ -1521,23 +1586,32 @@ def list_notifications(db: Session = Depends(get_db), user=Depends(auth.get_curr
 
 @app.get("/notifications/stream")
 async def notifications_stream(request: Request, user=Depends(auth.get_current_user)):
-    """SSE: đẩy thông báo mới realtime theo role (fallback polling phía frontend vẫn giữ)."""
+    """SSE: đẩy thông báo mới realtime theo role; tự đóng khi phiên/token hết hiệu lực (kiểm tra định kỳ)."""
     loop = asyncio.get_running_loop()
-    queue = realtime.broker.subscribe(user.role, loop)
 
     async def event_generator():
+        queue = None
         try:
+            if not _stream_user_still_valid(user):
+                return
+            queue = realtime.broker.subscribe(user.role, loop)
             yield "event: ready\ndata: " + json.dumps({"ok": True, "role": user.role}) + "\n\n"
             while True:
-                if await request.is_disconnected():
+                if await request.is_disconnected() or not _stream_user_still_valid(user):
                     break
                 try:
                     payload = await asyncio.wait_for(queue.get(), timeout=15.0)
-                    yield "event: notification\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
                 except asyncio.TimeoutError:
+                    if not _stream_user_still_valid(user):
+                        break
                     yield ": ping\n\n"
+                    continue
+                if not _stream_user_still_valid(user):
+                    break
+                yield "event: notification\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
         finally:
-            realtime.broker.unsubscribe(loop, queue)
+            if queue is not None:
+                realtime.broker.unsubscribe(loop, queue)
 
     return StreamingResponse(
         event_generator(),

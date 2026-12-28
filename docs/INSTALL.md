@@ -288,7 +288,7 @@ pdftoppm -v
 | `OCR_PDF_MAX_PAGES` / `OCR_PDF_DPI` | `3` / `200` | Giới hạn trang/DPI khi render PDF scan |
 | `OCR_TIMEOUT_SECONDS` | `30` | Timeout gọi Tesseract/poppler |
 
-- Biến tuỳ chọn khác: `TRAQO_API_KEY` (thiếu → sandbox/offline, không chặn), `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` + `RAG_LLM_API_KEY` (OpenAI-compatible/Ollama; thiếu → trả lời trích xuất), **Gmail** `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD` (hoặc `GMAIL_OAUTH_*`) + `GMAIL_OPS_EMAIL` + `GMAIL_POLL_SECONDS` — xem **[GMAIL.md](GMAIL.md)** (không cần Outlook trên Linux), `AUTH_MODE=dev` (mặc định) / `oidc`.
+- Biến tuỳ chọn khác: `TRAQO_API_KEY` (thiếu → sandbox/offline, không chặn), `RAG_LLM_BASE_URL` + `RAG_LLM_MODEL` + `RAG_LLM_API_KEY` (OpenAI-compatible/Ollama; thiếu → trả lời trích xuất), **Gmail** `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD` (hoặc `GMAIL_OAUTH_*`) + `GMAIL_OPS_EMAIL` + `GMAIL_POLL_SECONDS` + `GMAIL_ALLOW_DEV_AUTH=true` (chỉ local `AUTH_MODE=dev`) + `GMAIL_ALLOWED_SENDERS` — xem **[GMAIL.md](GMAIL.md)** (không cần Outlook trên Linux), `AUTH_MODE=dev` (mặc định) / `oidc`.
 
 ---
 

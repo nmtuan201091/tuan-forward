@@ -245,12 +245,12 @@ export const MOCK_HS_CATALOG: HsCodeInfo[] = [
   {
     "code": "5208.12.00",
     "found": true,
-    "descriptionVi": "Vải dệt thoi từ bông, đã nhuộm, khổ ≤ 165 cm, trọng lượng ≤ 200 g/m²",
-    "descriptionEn": "Woven fabrics of cotton, dyed, width ≤ 165 cm, weight ≤ 200 g/m²",
+    "descriptionVi": "Vải dệt thoi từ bông, chưa tẩy trắng, dệt trơn (plain weave), trọng lượng > 100 g/m² (nhóm 5208: ≤ 200 g/m²)",
+    "descriptionEn": "Woven fabrics of cotton, unbleached, plain weave, weighing more than 100 g/m² (heading 5208: ≤ 200 g/m²)",
     "policyVi": "Hàng thông thường — không cần giấy phép xuất/nhập khẩu; C/O cần cho ưu đãi thuế.",
     "policyEn": "Regular goods — no export/import licence required; C/O is required for preferential duty.",
-    "notesVi": "Kiểm tra mô tả kỹ thuật (khổ vải, trọng lượng, nhuộm) khớp hợp đồng; kết quả thử nghiệm chất lượng nếu khách yêu cầu.",
-    "notesEn": "Ensure technical specs (width, weight, dyed) match the contract; quality test report if requested by buyer.",
+    "notesVi": "Kiểm tra mô tả kỹ thuật (chưa tẩy trắng, dệt trơn, trọng lượng > 100 g/m²) khớp hợp đồng; kết quả thử nghiệm chất lượng nếu khách yêu cầu.",
+    "notesEn": "Ensure technical specs (unbleached, plain weave, weight > 100 g/m²) match the contract; quality test report if requested by buyer.",
     "documents": [
       {
         "code": "commercial_invoice",

@@ -203,6 +203,8 @@ def _available_langs() -> list[str]:
             [cmd, "--list-langs"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=settings.ocr_timeout_seconds,
             env=_ocr_env(),
         )
@@ -313,6 +315,8 @@ def _pdf_text(data: bytes) -> str:
             [cmd, "-layout", str(pdf_path), "-"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=settings.ocr_timeout_seconds,
         )
         return (r.stdout or "") if r.returncode == 0 else ""
@@ -326,17 +330,6 @@ def _pdf_text(data: bytes) -> str:
 
 
 def _ocr_pdf(data: bytes, langs: list[str], missing_note: str) -> dict | None:
-    text = _pdf_text(data)
-    if len(re.sub(r"\s+", "", text)) >= 25:
-        fields = _extract_fields(text)
-        return _pack(
-            "pdf-text",
-            0.97,
-            fields,
-            text,
-            "Trích trực tiếp lớp text của PDF bằng pdftotext (không cần OCR ảnh) — kiểm tra lại trước khi dùng.",
-        )
-
     pdftoppm = shutil.which("pdftoppm")
     if not pdftoppm:
         return None
@@ -347,9 +340,24 @@ def _ocr_pdf(data: bytes, langs: list[str], missing_note: str) -> dict | None:
         prefix = tmpdir / "page"
         max_pages = max(1, int(settings.ocr_pdf_max_pages))
         r = subprocess.run(
-            [pdftoppm, "-png", "-r", str(settings.ocr_pdf_dpi), "-f", "1", "-l", str(max_pages), str(pdf_path), str(prefix)],
+            [
+                pdftoppm,
+                "-png",
+                "-r",
+                str(settings.ocr_pdf_dpi),
+                "-scale-to",
+                str(max(300, int(settings.ocr_pdf_max_dimension))),
+                "-f",
+                "1",
+                "-l",
+                str(max_pages),
+                str(pdf_path),
+                str(prefix),
+            ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=settings.ocr_timeout_seconds,
         )
         pages = sorted(tmpdir.glob("page-*.png"))
@@ -405,6 +413,20 @@ def run_ocr(filename: str, content_type: str, data: bytes) -> dict:
         conf = 0.95 if len(fields) >= 2 else (0.85 if fields else 0.7)
         return _pack("text", conf, fields, text_data, "Trích trực tiếp từ tệp văn bản (không cần OCR) — kiểm tra lại.")
 
+    is_pdf = data.startswith(b"%PDF") or (content_type or "") == "application/pdf" or (filename or "").lower().endswith(".pdf")
+    # PDF có lớp text: đọc trực tiếp bằng pdftotext, KHÔNG cần Tesseract
+    if is_pdf:
+        pdf_text = _pdf_text(data)
+        if len(re.sub(r"\s+", "", pdf_text)) >= 25:
+            fields = _extract_fields(pdf_text)
+            return _pack(
+                "pdf-text",
+                0.97,
+                fields,
+                pdf_text,
+                "Trích trực tiếp lớp text của PDF bằng pdftotext (không cần OCR ảnh) — kiểm tra lại trước khi dùng.",
+            )
+
     if not _tesseract_cmd():
         return _fallback_mock(
             filename,
@@ -423,7 +445,6 @@ def run_ocr(filename: str, content_type: str, data: bytes) -> dict:
         )
     missing_note = f" — thiếu ngôn ngữ: {', '.join(missing)}" if missing else ""
 
-    is_pdf = data.startswith(b"%PDF") or (content_type or "") == "application/pdf" or (filename or "").lower().endswith(".pdf")
     result = _ocr_pdf(data, langs, missing_note) if is_pdf else _ocr_image(data, filename, langs, missing_note)
     if result is None:
         return _fallback_mock(

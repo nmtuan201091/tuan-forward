@@ -1,17 +1,63 @@
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { useRunWorkflow, useUpdateWorkflow, useWorkflowRuns, useWorkflows } from "../api/hooks";
+import { useRunWorkflow, useUpdateWorkflow, useWorkflowRunsFor, useWorkflows } from "../api/hooks";
 import type { Workflow } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { GmailCard } from "../components/GmailCard";
 import { useI18n } from "../lib/i18n";
+
+function WorkflowRunHistory({ workflowId }: { workflowId: string }) {
+  const { t } = useI18n();
+  const runsQuery = useWorkflowRunsFor(workflowId, 3);
+  const runs = runsQuery.data ?? [];
+  if (runsQuery.isLoading) return <p className="empty-note">{t("Đang tải nhật ký thực thi…", "Loading execution history…")}</p>;
+  if (runsQuery.error) {
+    return (
+      <Banner kind="error">
+        {errorText(runsQuery.error)}{" "}
+        <button type="button" className="link-btn" onClick={() => void runsQuery.refetch()}>
+          {t("Thử lại", "Retry")}
+        </button>
+      </Banner>
+    );
+  }
+  if (runs.length === 0) return <p className="empty-note">{t("Chưa có lần thực thi thật nào.", "No real executions yet.")}</p>;
+  return (
+    <div className="wf-runs">
+      <h3 className="sub-title">
+        {t("Nhật ký thực thi thật", "Real execution history")} <span className="badge badge-neutral">{runs.length}</span>
+      </h3>
+      {runs.map((run) => (
+        <div key={run.id} className="wf-run" data-run-id={run.id}>
+          <div className="wf-run-head">
+            <span className={`badge ${run.status === "success" ? "badge-success" : "badge-danger"}`}>
+              {run.status === "success" ? t("Thành công", "Success") : t("Lỗi", "Error")}
+            </span>
+            <span className="badge badge-neutral">
+              {run.triggerEvent === "manual" ? t("Chạy thử", "Test run") : `${t("Tự động", "Automatic")} · ${run.triggerEvent}`}
+            </span>
+            <span className="cell-sub">
+              {run.startedAt} · {Math.round(run.durationMs)} ms · {run.triggeredBy}
+              {run.entityId ? ` · ${run.entityId}` : ""}
+            </span>
+          </div>
+          <p className="cell-sub wf-run-summary">{run.summary}</p>
+          <ul className="wf-run-logs">
+            {run.logs.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function WorkflowsPage() {
   const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const workflowsQuery = useWorkflows();
-  const runsQuery = useWorkflowRuns(30);
   const updateWorkflow = useUpdateWorkflow();
   const runWorkflow = useRunWorkflow();
   const [messages, setMessages] = useState<Record<string, string>>({});
@@ -31,11 +77,11 @@ export function WorkflowsPage() {
   }
 
   const workflows = workflowsQuery.data ?? [];
-  const runs = runsQuery.data ?? [];
   const activeCount = workflows.filter((w) => w.active).length;
 
   const toggle = async (wf: Workflow) => {
     setErrors((e) => ({ ...e, [wf.id]: "" }));
+    setMessages((m) => ({ ...m, [wf.id]: "" }));
     try {
       const updated = await updateWorkflow.mutateAsync({ id: wf.id, active: !wf.active });
       setMessages((m) => ({
@@ -49,9 +95,14 @@ export function WorkflowsPage() {
 
   const run = async (wf: Workflow) => {
     setErrors((e) => ({ ...e, [wf.id]: "" }));
+    setMessages((m) => ({ ...m, [wf.id]: "" }));
     try {
       const res = await runWorkflow.mutateAsync(wf.id);
-      setMessages((m) => ({ ...m, [wf.id]: res.message }));
+      if (res.run && res.run.status === "failed") {
+        setErrors((e) => ({ ...e, [wf.id]: res.message }));
+      } else {
+        setMessages((m) => ({ ...m, [wf.id]: res.message }));
+      }
     } catch (err) {
       setErrors((e) => ({ ...e, [wf.id]: errorText(err) }));
     }
@@ -61,7 +112,7 @@ export function WorkflowsPage() {
     <div className="page">
       <PageHeader
         title={t("Quy trình tự động hóa Logistics & XNK", "Logistics & Trade Automation Workflows")}
-        subtitle={t("Bật/tắt quy trình và chạy thử thật (tạo task, thông báo, audit). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note. Tắt/bật yêu cầu Quản trị.", "Enable/disable workflows and run real tests (create tasks, notifications, audit logs). Real events: document upload, ETA change, Debit Note reconciliation. Toggling requires Admin.")}
+        subtitle={t("Bật/tắt quy trình và chạy thử thật (audit/task/thông báo; chạy thử không gửi email thật). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note — có thể gửi email tới GMAIL_OPS_EMAIL nếu đã cấu hình Gmail. Tắt/bật yêu cầu Quản trị.", "Enable/disable workflows and run real tests (audit/task/notification; test runs never send real email). Real events: document upload, ETA change, Debit Note reconciliation — email may be sent to GMAIL_OPS_EMAIL if Gmail is configured. Toggling requires Admin.")}
         badge={<span className="badge badge-info">{activeCount}/{workflows.length} {t("đang bật", "enabled")}</span>}
       />
 
@@ -157,39 +208,7 @@ export function WorkflowsPage() {
                 </>
               )}
 
-              {(() => {
-                const wfRuns = runs.filter((r) => r.workflowId === wf.id);
-                if (wfRuns.length === 0) return null;
-                return (
-                  <div className="wf-runs">
-                    <h3 className="sub-title">
-                      {t("Nhật ký thực thi thật", "Real execution history")} <span className="badge badge-neutral">{wfRuns.length}</span>
-                    </h3>
-                    {wfRuns.slice(0, 3).map((run) => (
-                      <div key={run.id} className="wf-run" data-run-id={run.id}>
-                        <div className="wf-run-head">
-                          <span className={`badge ${run.status === "success" ? "badge-success" : "badge-danger"}`}>
-                            {run.status === "success" ? t("Thành công", "Success") : t("Lỗi", "Error")}
-                          </span>
-                          <span className="badge badge-neutral">
-                            {run.triggerEvent === "manual" ? t("Chạy thử", "Test run") : `${t("Tự động", "Automatic")} · ${run.triggerEvent}`}
-                          </span>
-                          <span className="cell-sub">
-                            {run.startedAt} · {Math.round(run.durationMs)} ms · {run.triggeredBy}
-                            {run.entityId ? ` · ${run.entityId}` : ""}
-                          </span>
-                        </div>
-                        <p className="cell-sub wf-run-summary">{run.summary}</p>
-                        <ul className="wf-run-logs">
-                          {run.logs.map((line, i) => (
-                            <li key={i}>{line}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
+              <WorkflowRunHistory workflowId={wf.id} />
             </div>
           </article>
         ))}
@@ -197,7 +216,9 @@ export function WorkflowsPage() {
 
       <p className="page-footnote">
         <code>GET /workflows</code>, <code>PATCH /workflows/:id</code> ({t("bật/tắt — admin", "enable/disable — admin")}), <code>POST /workflows/:id/run</code>{" "}
-        ({t("chạy thật các bước: task/thông báo/audit", "executes real steps: task/notification/audit")}), <code>GET /workflow-runs</code> ({t("lịch sử thực thi", "execution history")}). {t("Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note; thông báo đẩy realtime qua SSE (không gửi email/Zalo thật).", "Real events: document upload, ETA change, Debit Note reconciliation; notifications are pushed in real time via SSE (no real email/Zalo sending).")}
+        ({t("chạy thật các bước audit/task/thông báo; không gửi email khi chạy thử", "executes real audit/task/notification steps; test runs send no email")}),{" "}
+        <code>GET /workflow-runs</code> / <code>GET /workflows/:id/runs</code> ({t("lịch sử thực thi", "execution history")}).{" "}
+        {t("Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note; thông báo đẩy realtime qua SSE; email chỉ gửi khi sự kiện thật và đã cấu hình Gmail + GMAIL_OPS_EMAIL (chưa có Zalo/SMS/push).", "Real events: document upload, ETA change, Debit Note reconciliation; notifications are pushed in real time via SSE; email is sent only on real events with Gmail + GMAIL_OPS_EMAIL configured (no Zalo/SMS/push yet).")}
       </p>
     </div>
   );

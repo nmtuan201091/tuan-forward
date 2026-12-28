@@ -4,10 +4,19 @@ import { useGmailIntake, useGmailSend, useGmailStatus, useGmailSync, useGmailTes
 import { useI18n } from "../lib/i18n";
 import { Banner, errorText } from "./ui";
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validEmailList(raw: string): boolean {
+  const parts = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((x) => EMAIL_RE.test(x));
+}
+
 const STATUS_LABEL: Record<string, { vi: string; en: string; cls: string }> = {
   imported: { vi: "Đã nhập", en: "Imported", cls: "badge-success" },
   unmatched: { vi: "Chưa gắn lô", en: "Unmatched", cls: "badge-warning" },
   ignored: { vi: "Bỏ qua", en: "Ignored", cls: "badge-neutral" },
+  rejected: { vi: "Từ chối", en: "Rejected", cls: "badge-danger" },
+  processing: { vi: "Đang xử lý", en: "Processing", cls: "badge-info" },
   failed: { vi: "Lỗi", en: "Failed", cls: "badge-danger" },
 };
 
@@ -16,7 +25,7 @@ export function GmailCard() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const statusQuery = useGmailStatus();
-  const intakeQuery = useGmailIntake(20);
+  const intakeQuery = useGmailIntake(20, statusQuery.data?.intakeEnabled ? statusQuery.data.pollSeconds : 0);
   const sync = useGmailSync();
   const testConnection = useGmailTestConnection();
   const sendMail = useGmailSend();
@@ -28,6 +37,8 @@ export function GmailCard() {
 
   const status = statusQuery.data;
   const configured = Boolean(status?.configured);
+  const authBlocked = Boolean(status?.authBlocked);
+  const ready = configured && !authBlocked;
   const intake = intakeQuery.data ?? [];
 
   const doSync = async () => {
@@ -55,9 +66,26 @@ export function GmailCard() {
   const doSend = async () => {
     setMessage(null);
     setError(null);
+    const recipient = (to || status?.opsEmail || "").trim();
+    if (!validEmailList(recipient)) {
+      setError(t("Địa chỉ người nhận không hợp lệ (nhập email, nhiều địa chỉ cách nhau dấu phẩy).", "Invalid recipient (enter emails separated by commas)."));
+      return;
+    }
+    if (subject.trim().length < 1 || subject.trim().length > 300) {
+      setError(t("Tiêu đề phải từ 1 đến 300 ký tự.", "Subject must be 1–300 characters."));
+      return;
+    }
+    if (body.trim().length < 1 || body.trim().length > 10000) {
+      setError(t("Nội dung phải từ 1 đến 10000 ký tự.", "Body must be 1–10000 characters."));
+      return;
+    }
     try {
-      const res = await sendMail.mutateAsync({ to: to || status?.opsEmail || "", subject, body });
-      setMessage(res.message);
+      const res = await sendMail.mutateAsync({ to: recipient, subject: subject.trim(), body });
+      if (res.refused && Object.keys(res.refused).length > 0) {
+        setError(res.message);
+      } else {
+        setMessage(res.message);
+      }
     } catch (err) {
       setError(errorText(err));
     }
@@ -92,6 +120,14 @@ export function GmailCard() {
         </Banner>
       )}
 
+      {status && authBlocked && (
+        <Banner kind="error">
+          {t("Gmail thật đang bị chặn vì backend chạy", "Live Gmail is blocked because the backend runs")} <code>AUTH_MODE=dev</code> {t("(token demo dễ đoán). Đặt", "(predictable demo tokens). Set")}{" "}
+          <code>GMAIL_ALLOW_DEV_AUTH=true</code> {t("trong", "in")} <code>backend/.env</code> {t("nếu chỉ chạy local/kiểm thử rồi khởi động lại, hoặc dùng", "for local/testing only then restart, or use")}{" "}
+          <code>AUTH_MODE=oidc</code>.
+        </Banner>
+      )}
+
       {status && configured && (
         <div className="gmail-meta">
           <span>
@@ -116,22 +152,32 @@ export function GmailCard() {
               {t("Email nhận cảnh báo workflow:", "Workflow alert email:")} <strong>{status.opsEmail}</strong>
             </span>
           )}
+          <span>
+            {t("Người gửi được phép:", "Allowed senders:")}{" "}
+            <strong>
+              {status.senderPolicy === "allowlist"
+                ? `allowlist (${status.allowedSenders || "—"})`
+                : status.senderPolicy === "contacts"
+                  ? t("chỉ email trong Danh bạ", "only emails in Contacts")
+                  : "—"}
+            </strong>
+          </span>
         </div>
       )}
 
       <div className="gmail-actions">
-        <button type="button" className="btn btn-primary btn-sm" disabled={!configured || sync.isPending} onClick={() => void doSync()}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!ready || sync.isPending} onClick={() => void doSync()}>
           {sync.isPending ? t("Đang đồng bộ…", "Syncing…") : t("Đồng bộ hộp thư ngay", "Sync mailbox now")}
         </button>
         {isAdmin && (
-          <button type="button" className="btn btn-outline btn-sm" disabled={!configured || testConnection.isPending} onClick={() => void doTest()}>
+          <button type="button" className="btn btn-outline btn-sm" disabled={!ready || testConnection.isPending} onClick={() => void doTest()}>
             {testConnection.isPending ? t("Đang kiểm tra…", "Testing…") : t("Kiểm tra kết nối", "Test connection")}
           </button>
         )}
         {!isAdmin && <span className="cell-sub">{t("Kiểm tra kết nối & gửi email thử yêu cầu vai trò Quản trị.", "Testing the connection & sending a test email require the Admin role.")}</span>}
       </div>
 
-      {status && configured && isAdmin && (
+      {status && ready && isAdmin && (
         <div className="gmail-send">
           <h3 className="sub-title">{t("Gửi email thử (SMTP)", "Send test email (SMTP)")}</h3>
           <div className="gmail-send-grid">
@@ -159,7 +205,15 @@ export function GmailCard() {
           {t("Email Gmail gần đây", "Recent Gmail emails")} <span className="badge badge-neutral">{intake.length}</span>
         </h3>
         {intakeQuery.isLoading && <p className="empty-note">{t("Đang tải nhật ký email…", "Loading email log…")}</p>}
-        {!intakeQuery.isLoading && intake.length === 0 && (
+        {intakeQuery.error && (
+          <Banner kind="error">
+            {errorText(intakeQuery.error)}{" "}
+            <button type="button" className="link-btn" onClick={() => void intakeQuery.refetch()}>
+              {t("Thử lại", "Retry")}
+            </button>
+          </Banner>
+        )}
+        {!intakeQuery.isLoading && !intakeQuery.error && intake.length === 0 && (
           <p className="empty-note">{configured ? t("Chưa có email nào được xử lý.", "No emails have been processed yet.") : t("Chưa có email nào được xử lý (cấu hình Gmail để bắt đầu).", "No emails have been processed yet (configure Gmail to start).")}</p>
         )}
         {intake.length > 0 && (

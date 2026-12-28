@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     ocr_psm: int = 3
     ocr_pdf_max_pages: int = 3
     ocr_pdf_dpi: int = 200
+    ocr_pdf_max_dimension: int = 2400  # giới hạn cạnh dài (px) khi render PDF scan để tránh ảnh quá lớn
     ocr_timeout_seconds: int = 30
     # POC RAG: retrieval BM25 trên kho tri thức nội bộ; trả lời trích xuất hoặc LLM OpenAI-compatible (tùy chọn)
     rag_llm_base_url: str = ""
@@ -94,6 +95,8 @@ class Settings(BaseSettings):
     backup_dir: str = "./backups"
     backup_interval_seconds: int = 0
     backup_retain: int = 10
+    gmail_allow_dev_auth: bool = False  # Gmail thật bị chặn mặc định ở AUTH_MODE=dev (token demo dễ đoán); bật true chỉ khi chạy local
+    gmail_allowed_senders: str = ""  # danh sách email/domain cho phép (vd a@x.com,@khach.vn); rỗng = chỉ email có trong Danh bạ
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

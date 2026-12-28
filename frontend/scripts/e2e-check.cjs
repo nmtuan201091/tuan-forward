@@ -257,8 +257,8 @@ const check = (name, ok, detail = "") => {
   // Toggle VI → EN lưu localStorage
   await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'EN').click(); return true; })()`);
   await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Electric conductors') && (document.querySelector('.hs-card')?.innerText || '').includes('Goods policy') && (document.querySelector('.hs-card')?.innerText || '').includes('Required documents')`, "HS EN content");
-  const hsEn = await evaluate(cdp, `({ lang: localStorage.getItem('logiai-frontend-lang'), htmlLang: document.documentElement.lang, hasEnDesc: (document.querySelector('.hs-card')?.innerText || '').includes('Electric conductors') })`);
-  check("hs: VI/EN toggle shows English description & policy (persisted + html lang)", hsEn.lang === "en" && hsEn.htmlLang === "en" && hsEn.hasEnDesc, JSON.stringify(hsEn));
+  const hsEn = await evaluate(cdp, `({ lang: localStorage.getItem('logiai-frontend-lang'), htmlLang: document.documentElement.lang, cardLang: document.querySelector('.hs-card')?.getAttribute('lang') || '', hasEnDesc: (document.querySelector('.hs-card')?.innerText || '').includes('Electric conductors') })`);
+  check("hs: VI/EN toggle shows English description & policy (persisted + card lang, html lang stays vi)", hsEn.lang === "en" && hsEn.htmlLang === "vi" && hsEn.cardLang === "en" && hsEn.hasEnDesc, JSON.stringify(hsEn));
   await evaluate(cdp, `(() => { const btns = Array.from(document.querySelectorAll('.hs-lang-toggle button')); btns.find(b => b.textContent.trim() === 'VI').click(); return true; })()`);
   await waitFor(`(document.querySelector('.hs-card')?.innerText || '').includes('Dây điện có đầu nối')`, "HS back to VI");
 
@@ -738,7 +738,8 @@ const check = (name, ok, detail = "") => {
   await click(".notif-btn");
   await waitFor(`!document.querySelector('.notif-panel')`, "notif panel closed");
 
-  // Thông báo realtime SSE: tạo yêu cầu duyệt bằng token staff → admin nhận thông báo ngay không cần refresh
+  // Thông báo realtime SSE: chờ stream sẵn sàng, rồi tạo yêu cầu duyệt bằng token staff → admin nhận thông báo ngay
+  await waitFor(`window.__tunforwarderSseReady === true`, "SSE stream ready", 8000);
   const sseTrigger = await evaluate(cdp, `fetch('/api/shipments/SHP-261204/approvals', { method: 'POST', headers: { Authorization: 'Bearer dev-staff', 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Duyệt realtime SSE', level: 1 }) }).then((r) => r.status)`);
   await waitFor(`!!document.querySelector('.notif-count') && Number(document.querySelector('.notif-count').textContent) >= 1`, "SSE realtime unread badge", 4000);
   const sseInfo = await evaluate(cdp, `({ count: document.querySelector('.notif-count')?.textContent || '' })`);

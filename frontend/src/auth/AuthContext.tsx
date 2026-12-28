@@ -185,6 +185,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [isDev]);
 
+  // OIDC silent renew: cập nhật user (token mới) khi userLoaded/userUnloaded để SSE & API dùng token mới
+  useEffect(() => {
+    if (isDev || !managerRef.current) return;
+    const mgr = managerRef.current;
+    const onLoaded = (u: User) => setOidcUser(u && !u.expired ? u : null);
+    const onUnloaded = () => setOidcUser(null);
+    mgr.events.addUserLoaded(onLoaded);
+    mgr.events.addUserUnloaded(onUnloaded);
+    return () => {
+      mgr.events.removeUserLoaded(onLoaded);
+      mgr.events.removeUserUnloaded(onUnloaded);
+    };
+  }, [isDev]);
+
   const login = useCallback(async () => {
     if (isDev || !managerRef.current) return;
     setError(null);

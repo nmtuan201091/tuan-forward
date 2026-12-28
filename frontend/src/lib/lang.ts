@@ -5,7 +5,7 @@ export type Lang = "vi" | "en";
 const LANG_KEY = "logiai-frontend-lang";
 const LANG_EVENT = "logiai-lang-change";
 
-export function readLang(): Lang {
+function readStored(): Lang {
   try {
     return localStorage.getItem(LANG_KEY) === "en" ? "en" : "vi";
   } catch {
@@ -13,24 +13,31 @@ export function readLang(): Lang {
   }
 }
 
-/** Ngôn ngữ nội dung HS/chứng từ (VI/EN) — lưu localStorage; sẵn sàng dùng cho i18n toàn app sau này. */
+// Giữ lựa chọn trong bộ nhớ để toggle vẫn hoạt động khi trình duyệt chặn localStorage
+let memoryLang: Lang = readStored();
+
+export function readLang(): Lang {
+  return memoryLang;
+}
+
+/** Ngôn ngữ nội dung HS/chứng từ (VI/EN) — lưu localStorage; <html lang="vi"> giữ nguyên vì phần lớn UI vẫn tiếng Việt. */
 export function useLang(): [Lang, (lang: Lang) => void] {
   const [lang, setLangState] = useState<Lang>(readLang);
 
   useEffect(() => {
-    document.documentElement.lang = readLang();
+    // Chỉ thẻ nội dung song ngữ đặt lang riêng; không đổi ngôn ngữ toàn document (screen reader đọc đúng phần tiếng Việt)
     const handler = () => setLangState(readLang());
     window.addEventListener(LANG_EVENT, handler);
     return () => window.removeEventListener(LANG_EVENT, handler);
   }, []);
 
   const setLang = useCallback((next: Lang) => {
+    memoryLang = next;
     try {
       localStorage.setItem(LANG_KEY, next);
     } catch {
-      // bỏ qua nếu trình duyệt chặn storage
+      // vẫn đổi ngôn ngữ trong phiên nhờ memoryLang
     }
-    document.documentElement.lang = next;
     setLangState(next);
     window.dispatchEvent(new Event(LANG_EVENT));
   }, []);

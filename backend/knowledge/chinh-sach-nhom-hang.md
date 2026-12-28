@@ -24,7 +24,7 @@ Xe ô tô chở người nhập khẩu chịu quản lý chuyên ngành Giao th�
 
 ## Dệt may (HS 6201.92.00, 5208.12.00, 6109.10.00)
 
-Áo khoác nam bằng bông (6201.92.00), vải bông nhuộm (5208.12.00), áo phông bông (6109.10.00) là hàng thông thường — không cần giấy phép xuất/nhập khẩu. Cần C/O cho ưu đãi thuế; kiểm tra nhãn thành phần/xuất xứ; kết quả thử nghiệm chất lượng (formaldehyde, AZO…) nếu khách hàng yêu cầu.
+Áo khoác nam bằng bông (6201.92.00), vải bông chưa tẩy trắng, dệt trơn, trọng lượng > 100 g/m² (5208.12.00), áo phông bông (6109.10.00) là hàng thông thường — không cần giấy phép xuất/nhập khẩu. Cần C/O cho ưu đãi thuế; kiểm tra nhãn thành phần/xuất xứ; kết quả thử nghiệm chất lượng (formaldehyde, AZO…) nếu khách hàng yêu cầu.
 
 ## Linh kiện điện tử và laptop (HS 8544.42.00, 8471.30.00)
 

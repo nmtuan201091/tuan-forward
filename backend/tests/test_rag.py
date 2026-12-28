@@ -126,3 +126,18 @@ def test_rag_tokenizer_and_chunk():
     assert "chung" in toks and "tu" in toks and "hai" in toks and "quan" in toks
     chunks = rag._chunk_text("đoạn một " * 300)
     assert len(chunks) > 1 and all(len(c) <= 820 for c in chunks)
+
+
+def test_rag_explicit_unknown_hs_does_not_return_unrelated(client, staff):
+    r = client.post("/knowledge/ask", json={"question": "Mã 9999.99.99 cần chứng từ gì?"}, headers=staff)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["citations"] == []
+    assert "9999.99.99" in body["answer"] and "chưa có trong danh mục" in body["answer"]
+    assert client.get("/knowledge/search", params={"q": "9999.99.99"}, headers=staff).json() == []
+    r2 = client.post("/knowledge/ask", json={"question": "What documents for HS 9999.99.99?", "lang": "en"}, headers=staff)
+    b2 = r2.json()
+    assert b2["citations"] == [] and "not in TunForwarder" in b2["answer"]
+    # Mã có trong danh mục vẫn trả lời bình thường
+    r3 = client.post("/knowledge/ask", json={"question": "6201.92.00 cần chứng từ gì?"}, headers=staff)
+    assert r3.json()["citations"] and r3.json()["citations"][0]["code"] == "6201.92.00"

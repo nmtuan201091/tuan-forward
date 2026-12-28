@@ -9,6 +9,7 @@
 import hashlib
 import math
 import re
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -27,11 +28,13 @@ _STOPWORDS = {
 }
 
 _INDEX: dict[str, Any] | None = None
+_INDEX_LOCK = threading.RLock()
 
 
 def reset_index() -> None:
     global _INDEX
-    _INDEX = None
+    with _INDEX_LOCK:
+        _INDEX = None
 
 
 def tokenize(text: str) -> list[str]:
@@ -208,8 +211,9 @@ def _build_docs() -> list[dict]:
 
 def _ensure_index() -> dict:
     global _INDEX
-    if _INDEX is not None:
-        return _INDEX
+    with _INDEX_LOCK:
+        if _INDEX is not None:
+            return _INDEX
     docs = _build_docs()
     entries: list[dict] = []
     df: dict[str, int] = {}
@@ -226,7 +230,7 @@ def _ensure_index() -> dict:
     vectors = _embed_texts([f"{e['doc']['title']}\n{e['doc']['text']}" for e in entries])
     for entry, vec in zip(entries, vectors):
         entry["vec"] = vec
-    _INDEX = {
+    built = {
         "entries": entries,
         "df": df,
         "avgdl": (total_len / len(entries)) if entries else 1.0,
@@ -234,7 +238,9 @@ def _ensure_index() -> dict:
         "embedding_provider": _embedding_mode(),
         "embedding_dim": len(vectors[0]) if vectors else _embedding_dim(),
     }
-    return _INDEX
+    with _INDEX_LOCK:
+        _INDEX = built
+    return built
 
 
 def _score(entry: dict, q_tokens: list[str], index: dict, query_lower: str) -> float:
@@ -262,7 +268,34 @@ def _score(entry: dict, q_tokens: list[str], index: dict, query_lower: str) -> f
     return score
 
 
+_EXPLICIT_HS_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{8})\b")
+
+
+def explicit_hs_codes(text: str) -> list[str]:
+    codes = set()
+    for m in _EXPLICIT_HS_RE.finditer(text or ""):
+        digits = re.sub(r"\D", "", m.group(1))
+        if len(digits) in (6, 8):
+            codes.add(digits)
+    return sorted(codes)
+
+
+def _catalog_entry_for_digits(digits: str) -> dict | None:
+    catalog = {re.sub(r"\D", "", e["code"]): e for e in hs_catalog.list_entries()}
+    if digits in catalog:
+        return catalog[digits]
+    if len(digits) == 6:
+        matches = [e for k, e in catalog.items() if k.startswith(digits)]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
 def _search_hits(question: str, top_k: int = 4) -> list[dict]:
+    # Nếu câu hỏi nêu mã HS cụ thể nhưng mã đó không có trong danh mục → không trả về mã khác cho có
+    explicit = explicit_hs_codes(question)
+    if explicit and not any(_catalog_entry_for_digits(c) for c in explicit):
+        return []
     index = _ensure_index()
     q_tokens = tokenize(question)
     if not q_tokens:
@@ -384,6 +417,24 @@ def _extractive_answer(hits: list[dict], en: bool) -> str:
 def answer_question(question: str, top_k: int = 4, lang: str = "vi") -> dict:
     q = question.strip()
     en = lang == "en"
+    explicit = explicit_hs_codes(q)
+    if explicit and not any(_catalog_entry_for_digits(c) for c in explicit):
+        def _fmt(d: str) -> str:
+            return f"{d[:4]}.{d[4:6]}.{d[6:]}" if len(d) == 8 else f"{d[:4]}.{d[4:]}"
+
+        codes = ", ".join(_fmt(c) for c in explicit)
+        return {
+            "question": q,
+            "answer": (
+                f"HS code(s) {codes} are not in TunForwarder's sample catalogue. Look up the Import-Export Tariff (ECUS) or current regulations for description, policy and required documents."
+                if en
+                else f"Mã HS {codes} chưa có trong danh mục mẫu của TunForwarder. Hãy tra cứu Biểu thuế XNK (ECUS) hoặc văn bản pháp luật hiện hành để xác định mô tả hàng hoá, chính sách và chứng từ."
+            ),
+            "citations": [],
+            "mode": "extractive",
+            "model": "",
+            "note": "",
+        }
     hits = _search_hits(q, top_k)
     if not hits:
         return {
