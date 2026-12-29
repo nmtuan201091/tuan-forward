@@ -14,7 +14,7 @@ from urllib.parse import quote
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import String, cast, func, inspect, or_, select, text
+from sqlalchemy import String, cast, delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
@@ -43,6 +43,7 @@ def _ensure_sqlite_columns(target_engine=None) -> None:
         "workflows": {"event": "VARCHAR(60) NOT NULL DEFAULT 'manual'", "steps": "JSON NOT NULL DEFAULT '[]'"},
         "shipment_documents": {"ocr_provider": "VARCHAR(30) NOT NULL DEFAULT 'mock'"},
         "workflow_runs": {"created_epoch": "FLOAT NOT NULL DEFAULT 0"},
+        "users": {"employee_code": "VARCHAR(50) NOT NULL DEFAULT ''", "department": "VARCHAR(100) NOT NULL DEFAULT ''"},
     }
     with target.begin() as conn:
         for table, cols in additions.items():
@@ -1721,6 +1722,8 @@ def _user_out(u: models.User) -> schemas.UserOut:
         username=u.username,
         name=u.name,
         email=u.email,
+        employee_code=u.employee_code or "",
+        department=u.department or "",
         role=u.role,
         active=bool(u.active),
         created_at=u.created_at,
@@ -1753,11 +1756,18 @@ def create_user(payload: schemas.UserCreate, db: Session = Depends(get_db), admi
         raise HTTPException(409, f"Tên đăng nhập '{username}' đã tồn tại.")
     if db.scalars(select(models.User).where(func.lower(models.User.email) == email)).first() is not None:
         raise HTTPException(409, f"Email '{email}' đã được sử dụng.")
+    emp_code = (payload.employee_code or "").strip()
+    if emp_code and db.scalars(
+        select(models.User).where(func.lower(models.User.employee_code) == emp_code.lower())
+    ).first() is not None:
+        raise HTTPException(409, f"Mã số nhân viên '{emp_code}' đã tồn tại.")
     user = models.User(
         id=f"usr-{uuid.uuid4().hex[:8]}",
         username=username,
         name=payload.name.strip(),
         email=email,
+        employee_code=emp_code,
+        department=(payload.department or "").strip(),
         role=payload.role,
         active=bool(payload.active),
         password_hash=hash_password(payload.password),
@@ -1796,6 +1806,20 @@ def update_user(user_id: str, payload: schemas.UserUpdate, db: Session = Depends
         user.email = email
     if "name" in data and data["name"] is not None:
         user.name = data["name"].strip()
+    if "employee_code" in data and data["employee_code"] is not None:
+        emp_code = data["employee_code"].strip()
+        if emp_code:
+            dup_code = db.scalars(
+                select(models.User).where(
+                    func.lower(models.User.employee_code) == emp_code.lower(),
+                    models.User.id != user.id,
+                )
+            ).first()
+            if dup_code is not None:
+                raise HTTPException(409, f"Mã số nhân viên '{emp_code}' đã tồn tại.")
+        user.employee_code = emp_code
+    if "department" in data and data["department"] is not None:
+        user.department = data["department"].strip()
     password_changed = False
     if "password" in data and data["password"]:
         user.password_hash = hash_password(data["password"])
@@ -1835,9 +1859,156 @@ def delete_user(user_id: str, db: Session = Depends(get_db), admin=Depends(auth.
     if user.role == "admin" and user.active and _other_active_admins(db, user.id) == 0:
         raise HTTPException(409, "Phải còn ít nhất một Quản trị đang hoạt động.")
     log_audit(db, admin, "Xoá người dùng", "user", user.id, {"username": user.username})
+    db.execute(
+        delete(models.ChatMessage).where(
+            or_(models.ChatMessage.sender_id == user.id, models.ChatMessage.recipient_id == user.id)
+        )
+    )
     db.delete(user)
     db.commit()
     return Response(status_code=204)
+
+
+# ---------------- Chat nội bộ (1-1 giữa các tài khoản đang hoạt động) ----------------
+
+
+def _chat_user_out(u: models.User) -> schemas.ChatUserOut:
+    return schemas.ChatUserOut(
+        id=u.id,
+        username=u.username,
+        name=u.name,
+        role=u.role,
+        employee_code=u.employee_code or "",
+        department=u.department or "",
+    )
+
+
+def _chat_require_user(db: Session, current: auth.CurrentUser) -> models.User:
+    row = db.get(models.User, current.user_id) if current.user_id else None
+    if row is None and current.email:
+        row = db.scalars(select(models.User).where(func.lower(models.User.email) == current.email.strip().lower())).first()
+    if row is None or not row.active:
+        raise HTTPException(403, "Chat nội bộ chỉ dùng cho tài khoản người dùng đang hoạt động.")
+    return row
+
+
+def _chat_peer(db: Session, peer_id: str, me: models.User) -> models.User:
+    peer = db.get(models.User, peer_id)
+    if peer is None or not peer.active:
+        raise HTTPException(404, "Không tìm thấy người dùng nhận tin nhắn.")
+    if peer.id == me.id:
+        raise HTTPException(400, "Không thể nhắn tin cho chính mình.")
+    return peer
+
+
+def _chat_message_out(m: models.ChatMessage, me_id: str) -> schemas.ChatMessageOut:
+    return schemas.ChatMessageOut(
+        id=m.id,
+        sender_id=m.sender_id,
+        recipient_id=m.recipient_id,
+        body=m.body,
+        created_at=m.created_at,
+        created_epoch=float(m.created_epoch or 0),
+        read_at=m.read_at or "",
+        mine=(m.sender_id == me_id),
+    )
+
+
+@app.get("/chat/contacts", response_model=schemas.ChatContactsOut)
+def list_chat_contacts(db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    rows = db.scalars(select(models.User).where(models.User.active.is_(True), models.User.id != me.id)).all()
+    msgs = db.scalars(
+        select(models.ChatMessage)
+        .where(or_(models.ChatMessage.sender_id == me.id, models.ChatMessage.recipient_id == me.id))
+        .order_by(models.ChatMessage.created_epoch.asc(), models.ChatMessage.id.asc())
+    ).all()
+    last: dict[str, models.ChatMessage] = {}
+    unread: dict[str, int] = {}
+    for m in msgs:
+        peer_id = m.recipient_id if m.sender_id == me.id else m.sender_id
+        last[peer_id] = m
+        if m.recipient_id == me.id and not (m.read_at or ""):
+            unread[peer_id] = unread.get(peer_id, 0) + 1
+    contacts = []
+    for u in rows:
+        lm = last.get(u.id)
+        contacts.append(
+            schemas.ChatContactOut(
+                **_chat_user_out(u).model_dump(),
+                last_message=(lm.body if lm is not None else ""),
+                last_at=(lm.created_at if lm is not None else ""),
+                last_at_epoch=float(lm.created_epoch or 0) if lm is not None else 0.0,
+                unread_count=unread.get(u.id, 0),
+                last_from_me=bool(lm is not None and lm.sender_id == me.id),
+            )
+        )
+    contacts.sort(key=lambda c: (-c.last_at_epoch, (c.name or c.username).lower()))
+    return schemas.ChatContactsOut(me=_chat_user_out(me), contacts=contacts)
+
+
+@app.get("/chat/messages", response_model=list[schemas.ChatMessageOut])
+def list_chat_messages(
+    user_id: str = Query(..., alias="userId", min_length=1, max_length=40),
+    limit: int = Query(default=100, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current=Depends(auth.get_current_user),
+):
+    me = _chat_require_user(db, current)
+    peer = _chat_peer(db, user_id, me)
+    rows = db.scalars(
+        select(models.ChatMessage)
+        .where(
+            or_(
+                (models.ChatMessage.sender_id == me.id) & (models.ChatMessage.recipient_id == peer.id),
+                (models.ChatMessage.sender_id == peer.id) & (models.ChatMessage.recipient_id == me.id),
+            )
+        )
+        .order_by(models.ChatMessage.created_epoch.desc(), models.ChatMessage.id.desc())
+        .limit(limit)
+    ).all()
+    return [_chat_message_out(m, me.id) for m in reversed(rows)]
+
+
+@app.post("/chat/messages", response_model=schemas.ChatMessageOut, status_code=201)
+def send_chat_message(payload: schemas.ChatMessageIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    peer = _chat_peer(db, payload.to_user_id, me)
+    now = datetime.now()
+    msg = models.ChatMessage(
+        id=f"chat-{uuid.uuid4().hex[:12]}",
+        sender_id=me.id,
+        recipient_id=peer.id,
+        body=payload.body,
+        created_at=now.strftime("%d/%m/%Y %H:%M"),
+        created_epoch=now.timestamp(),
+        read_at="",
+        read_epoch=0.0,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    return _chat_message_out(msg, me.id)
+
+
+@app.post("/chat/read", response_model=schemas.ChatReadOut)
+def mark_chat_read(payload: schemas.ChatReadIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    peer = _chat_peer(db, payload.user_id, me)
+    rows = db.scalars(
+        select(models.ChatMessage).where(
+            models.ChatMessage.sender_id == peer.id,
+            models.ChatMessage.recipient_id == me.id,
+            models.ChatMessage.read_at == "",
+        )
+    ).all()
+    now = datetime.now()
+    for m in rows:
+        m.read_at = now.strftime("%d/%m/%Y %H:%M")
+        m.read_epoch = now.timestamp()
+    if rows:
+        db.commit()
+    return schemas.ChatReadOut(updated=len(rows))
 
 
 # ---------------- Tra cứu mã HS (mô tả, chính sách, danh mục chứng từ) ----------------

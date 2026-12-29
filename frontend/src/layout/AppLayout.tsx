@@ -4,6 +4,7 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationSt
 import type { NotificationItem, Operation, UserRole } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { ChatWidget } from "../components/ChatWidget";
 import { LanguageToggle } from "../components/ui";
 import { BellIcon, BrandMark, MenuIcon, NavIcon, ThemeIcon, TrashIcon, UsersIcon, type ViewKey } from "../components/icons";
 import { useI18n } from "../lib/i18n";
@@ -290,6 +291,7 @@ export function AppLayout() {
           </ErrorBoundary>
         </main>
       </div>
+      <ChatWidget />
     </div>
   );
 }

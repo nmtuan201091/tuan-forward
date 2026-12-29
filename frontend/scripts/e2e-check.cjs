@@ -123,13 +123,15 @@ const check = (name, ok, detail = "") => {
   await waitFor(`!!document.querySelector('#user-username')`, "user form modal");
   await setVal('#user-username', "e2e_staff");
   await setVal('#user-name', "E2E Nhân Viên");
+  await setVal('#user-employee-code', "NV-E2E-01");
+  await setVal('#user-department', "Phòng E2E");
   await setVal('#user-email', "e2e-staff@tunforwarder.dev");
   await setVal('#user-password', "123456");
   await clickText(".modal-box button", "Tạo người dùng");
   await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã tạo người dùng "e2e_staff"'); })()`, "user created banner");
   await waitFor(`Array.from(document.querySelectorAll('.user-row')).some(r => r.innerText.includes('e2e_staff'))`, "user row visible");
-  const createdRow = await evaluate(cdp, `(() => { const r = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); return r ? { roleStaff: r.innerText.includes('Nhân viên'), active: r.innerText.includes('Hoạt động') } : null; })()`);
-  check("users: create user (e2e_staff) via form", !!createdRow && createdRow.roleStaff && createdRow.active, JSON.stringify(createdRow));
+  const createdRow = await evaluate(cdp, `(() => { const r = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); return r ? { roleStaff: r.innerText.includes('Nhân viên'), active: r.innerText.includes('Hoạt động'), emp: r.innerText.includes('NV-E2E-01'), dept: r.innerText.includes('Phòng E2E') } : null; })()`);
+  check("users: create user (e2e_staff) via form with employee code & department", !!createdRow && createdRow.roleStaff && createdRow.active && createdRow.emp && createdRow.dept, JSON.stringify(createdRow));
 
   // Cấp quyền admin (sửa role + tên)
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.user-row')).find(r => r.innerText.includes('e2e_staff')); Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sửa').click(); return true; })()`);
@@ -165,6 +167,25 @@ const check = (name, ok, detail = "") => {
   await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã xoá người dùng "e2e_staff"'); })()`, "user deleted banner");
   await waitFor(`!Array.from(document.querySelectorAll('.user-row')).some(r => r.innerText.includes('e2e_staff'))`, "user row gone");
   check("users: delete user (admin)", true);
+
+  /* ---------------- Chat nội bộ ---------------- */
+  await waitFor(`!!document.querySelector('.chat-fab')`, "chat floating button");
+  const chatFabInfo = await evaluate(cdp, `(() => { const b = document.querySelector('.chat-fab'); return { hasSvg: !!b?.querySelector('svg'), aria: b?.getAttribute('aria-label') || '' }; })()`);
+  check("chat: floating bubble button visible with icon", chatFabInfo.hasSvg && chatFabInfo.aria.includes("Chat nội bộ"), JSON.stringify(chatFabInfo));
+  await click(".chat-fab");
+  await waitFor(`!!document.querySelector('.chat-panel') && document.querySelectorAll('.chat-contact').length >= 1`, "chat contact list");
+  const chatContactsInfo = await evaluate(cdp, `(() => { const rows = Array.from(document.querySelectorAll('.chat-contact')); const peer = rows.find(r => r.innerText.includes('Nguyễn Thu Hà')); return { count: rows.length, peerText: peer ? peer.innerText : '', hasSearch: !!document.querySelector('.chat-search input') }; })()`);
+  check("chat: contact list shows colleague with employee code & department", chatContactsInfo.count >= 1 && chatContactsInfo.peerText.includes('NV002') && chatContactsInfo.peerText.includes('Phòng Vận hành') && chatContactsInfo.hasSearch, JSON.stringify(chatContactsInfo));
+  await evaluate(cdp, `(() => { const peer = Array.from(document.querySelectorAll('.chat-contact')).find(r => r.innerText.includes('Nguyễn Thu Hà')); peer.click(); return true; })()`);
+  await waitFor(`!!document.querySelector('.chat-input')`, "chat conversation input");
+  await setVal('.chat-input', "E2E: đã nhập chứng từ lô SHP-261201 chưa?");
+  await click(".chat-send");
+  await waitFor(`Array.from(document.querySelectorAll('.chat-bubble')).some(b => b.textContent.includes('E2E: đã nhập chứng từ'))`, "chat message sent");
+  const chatSentInfo = await evaluate(cdp, `({ hasMine: !!document.querySelector('.chat-msg.mine .chat-bubble'), bubbles: document.querySelectorAll('.chat-bubble').length, hasClose: !!document.querySelector('.chat-close') })`);
+  check("chat: send message renders in conversation", chatSentInfo.hasMine && chatSentInfo.bubbles >= 1 && chatSentInfo.hasClose, JSON.stringify(chatSentInfo));
+  await click(".chat-close");
+  await waitFor(`!document.querySelector('.chat-panel')`, "chat panel closed");
+  check("chat: close button hides panel", true);
 
   /* ---------------- Shipments ---------------- */
   await go("shipments");

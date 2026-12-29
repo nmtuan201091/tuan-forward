@@ -10,6 +10,10 @@ import type {
   ContainerTracking,
   Contact,
   ContactImportResult,
+  ChatContactsResult,
+  ChatMessage,
+  ChatReadResult,
+  ChatSendInput,
   HsCodeInfo,
   RagAnswer,
   GmailStatus,
@@ -72,6 +76,8 @@ export const queryKeys = {
   hsCode: (code: string) => ["hs-codes", code] as const,
   gmailStatus: ["email", "status"] as const,
   gmailIntake: ["email", "intake"] as const,
+  chatContacts: ["chat", "contacts"] as const,
+  chatMessages: ["chat", "messages"] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -830,3 +836,42 @@ export function useGmailSend(provider: EmailProvider = "gmail") {
   });
 }
 
+
+
+/* ---------------- Chat nội bộ ---------------- */
+
+export function useChatContacts(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.chatContacts,
+    queryFn: ({ signal }) => apiGet<ChatContactsResult>("/chat/contacts", signal),
+    enabled,
+    refetchInterval: 5000,
+    retry: false,
+  });
+}
+
+export function useChatMessages(peerId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.chatMessages, peerId],
+    queryFn: ({ signal }) => apiGet<ChatMessage[]>(`/chat/messages?userId=${encodeURIComponent(peerId || "")}&limit=100`, signal),
+    enabled: enabled && Boolean(peerId),
+    refetchInterval: peerId ? 4000 : false,
+    retry: false,
+  });
+}
+
+export function useSendChatMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ChatSendInput) => apiPost<ChatMessage>("/chat/messages", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}
+
+export function useMarkChatRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => apiPost<ChatReadResult>("/chat/read", { userId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}

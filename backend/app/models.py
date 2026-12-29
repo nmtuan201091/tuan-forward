@@ -353,12 +353,29 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(60), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    employee_code: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    department: Mapped[str] = mapped_column(String(100), default="", server_default="")
     role: Mapped[str] = mapped_column(String(20), default="staff")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     password_hash: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[str] = mapped_column(String(30), default="")
     updated_at: Mapped[str] = mapped_column(String(30), default="")
     last_login_at: Mapped[str] = mapped_column(String(30), default="")
+
+
+class ChatMessage(Base):
+    """Tin nhắn chat nội bộ (1-1) giữa các tài khoản người dùng đang hoạt động."""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    sender_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    recipient_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_epoch: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    read_at: Mapped[str] = mapped_column(String(30), default="")
+    read_epoch: Mapped[float] = mapped_column(Float, default=0.0)
 
 
 class WorkflowEventOutbox(Base):

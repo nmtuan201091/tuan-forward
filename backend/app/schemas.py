@@ -756,6 +756,63 @@ class ContainerTrackingOut(CamelModel):
     voyage_plan: list[TrackingVoyageLegOut] = []
 
 
+# ---------------- Chat nội bộ ----------------
+
+
+class ChatUserOut(CamelModel):
+    id: str
+    username: str
+    name: str
+    role: str
+    employee_code: str = ""
+    department: str = ""
+
+
+class ChatContactOut(ChatUserOut):
+    last_message: str = ""
+    last_at: str = ""
+    last_at_epoch: float = 0.0
+    unread_count: int = 0
+    last_from_me: bool = False
+
+
+class ChatContactsOut(CamelModel):
+    me: ChatUserOut
+    contacts: list[ChatContactOut] = []
+
+
+class ChatMessageOut(CamelModel):
+    id: str
+    sender_id: str
+    recipient_id: str
+    body: str
+    created_at: str = ""
+    created_epoch: float = 0.0
+    read_at: str = ""
+    mine: bool = False
+
+
+class ChatMessageIn(CamelModel):
+    to_user_id: str
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def _check_body(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("Nội dung tin nhắn không được để trống.")
+        return v
+
+
+class ChatReadIn(CamelModel):
+    user_id: str
+
+
+class ChatReadOut(CamelModel):
+    updated: int
+
+
 # ---------------- Người dùng & phân quyền (admin) ----------------
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")
@@ -766,6 +823,8 @@ class UserOut(CamelModel):
     username: str
     name: str
     email: str
+    employee_code: str = ""
+    department: str = ""
     role: Literal["admin", "staff"]
     active: bool
     created_at: str = ""
@@ -777,9 +836,16 @@ class UserCreate(CamelModel):
     username: str
     name: str = Field(min_length=2, max_length=120)
     email: str
+    employee_code: str = Field(default="", max_length=50)
+    department: str = Field(default="", max_length=100)
     password: str = Field(min_length=6, max_length=128)
     role: Literal["admin", "staff"] = "staff"
     active: bool = True
+
+    @field_validator("employee_code", "department")
+    @classmethod
+    def _strip_org_fields(cls, v: str) -> str:
+        return (v or "").strip()
 
     @field_validator("username")
     @classmethod
@@ -809,9 +875,16 @@ class UserCreate(CamelModel):
 class UserUpdate(CamelModel):
     name: str | None = Field(default=None, max_length=120)
     email: str | None = None
+    employee_code: str | None = Field(default=None, max_length=50)
+    department: str | None = Field(default=None, max_length=100)
     password: str | None = Field(default=None, max_length=128)
     role: Literal["admin", "staff"] | None = None
     active: bool | None = None
+
+    @field_validator("employee_code", "department")
+    @classmethod
+    def _strip_org_fields(cls, v: str | None) -> str | None:
+        return None if v is None else v.strip()
 
     @field_validator("name")
     @classmethod

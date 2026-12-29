@@ -612,6 +612,8 @@ export interface AdminUser {
   username: string;
   name: string;
   email: string;
+  employeeCode: string;
+  department: string;
   role: UserRole;
   active: boolean;
   createdAt: string;
@@ -623,6 +625,8 @@ export interface UserCreateInput {
   username: string;
   name: string;
   email: string;
+  employeeCode?: string;
+  department?: string;
   password: string;
   role: UserRole;
   active: boolean;
@@ -631,6 +635,8 @@ export interface UserCreateInput {
 export type UserUpdateInput = Partial<{
   name: string;
   email: string;
+  employeeCode: string;
+  department: string;
   password: string;
   role: UserRole;
   active: boolean;
@@ -683,4 +689,47 @@ export interface Me {
   email: string;
   role: UserRole;
   mode: "dev" | "oidc";
+}
+
+
+export interface ChatUser {
+  id: string;
+  username: string;
+  name: string;
+  role: UserRole;
+  employeeCode: string;
+  department: string;
+}
+
+export interface ChatContact extends ChatUser {
+  lastMessage: string;
+  lastAt: string;
+  lastAtEpoch: number;
+  unreadCount: number;
+  lastFromMe: boolean;
+}
+
+export interface ChatContactsResult {
+  me: ChatUser;
+  contacts: ChatContact[];
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  body: string;
+  createdAt: string;
+  createdEpoch: number;
+  readAt: string;
+  mine: boolean;
+}
+
+export interface ChatSendInput {
+  toUserId: string;
+  body: string;
+}
+
+export interface ChatReadResult {
+  updated: number;
 }

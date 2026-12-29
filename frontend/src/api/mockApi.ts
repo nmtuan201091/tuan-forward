@@ -37,6 +37,10 @@ import type {
   DebitNoteReconcileResult,
   Operation,
   ContactImportResult,
+  ChatContact,
+  ChatContactsResult,
+  ChatMessage,
+  ChatSendInput,
   DebitNoteInput,
   DebitNoteItemInput,
   DebitNoteUpdateInput,
@@ -128,8 +132,8 @@ const state = {
   rateCards: structuredClone(mockRateCards) as RateCard[],
   notifications: structuredClone(mockNotifications) as NotificationItem[],
   users: [
-    { id: "usr-001", username: "admin", name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev", role: "admin", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
-    { id: "usr-002", username: "user", name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev", role: "staff", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+    { id: "usr-001", username: "admin", name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev", employeeCode: "NV001", department: "Ban Điều hành", role: "admin", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+    { id: "usr-002", username: "user", name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev", employeeCode: "NV002", department: "Phòng Vận hành", role: "staff", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
   ] as (AdminUser & { password: string })[],
 };
 
@@ -144,6 +148,18 @@ function requireMockAdmin(): void {
 }
 
 let seq = 0;
+
+// Chat nội bộ mock: tin nhắn 1-1 giữa 2 tài khoản demo
+const mockChatMessages: ChatMessage[] = [
+  { id: "chat-mock-1", senderId: "usr-001", recipientId: "usr-002", body: "Chào Hà, bộ chứng từ lô SHP-261201 đã nhập xong chưa?", createdAt: "28/12/2026 09:15", createdEpoch: 1000, readAt: "28/12/2026 09:20", mine: false },
+  { id: "chat-mock-2", senderId: "usr-002", recipientId: "usr-001", body: "Dạ em kiểm tra xong rồi, OCR đã đủ ạ.", createdAt: "28/12/2026 09:22", createdEpoch: 2000, readAt: "", mine: false },
+];
+let chatSeq = 0;
+
+function mockChatMe(): AdminUser {
+  const meId = currentDevRole() === "staff" ? "usr-002" : "usr-001";
+  return state.users.find((u) => u.id === meId) || state.users[0];
+}
 
 function todayStr(): string {
   const d = new Date();
@@ -437,6 +453,42 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const pages = total ? Math.ceil(total / pageSize) : 0;
       const items = list.slice((page - 1) * pageSize, page * pageSize);
       return { items, total, page, pageSize, pages } as T;
+    }
+    if (root === "chat") {
+      const me = mockChatMe();
+      const toChatUser = (u: AdminUser) => ({
+        id: u.id, username: u.username, name: u.name, role: u.role,
+        employeeCode: u.employeeCode || "", department: u.department || "",
+      });
+      if (id === "contacts") {
+        const others = state.users.filter((u) => u.active && u.id !== me.id);
+        const contacts: ChatContact[] = others.map((u) => {
+          const msgs = mockChatMessages.filter((m) => (m.senderId === me.id && m.recipientId === u.id) || (m.senderId === u.id && m.recipientId === me.id));
+          const last = msgs[msgs.length - 1];
+          return {
+            ...toChatUser(u),
+            lastMessage: last?.body || "",
+            lastAt: last?.createdAt || "",
+            lastAtEpoch: last?.createdEpoch || 0,
+            unreadCount: msgs.filter((m) => m.recipientId === me.id && !m.readAt).length,
+            lastFromMe: Boolean(last && last.senderId === me.id),
+          };
+        });
+        contacts.sort((a, b) => b.lastAtEpoch - a.lastAtEpoch || a.name.localeCompare(b.name));
+        return { me: toChatUser(me), contacts } as ChatContactsResult as T;
+      }
+      if (id === "messages") {
+        const peerId = params.get("userId") || "";
+        if (!peerId) throw new MockHttpError(422, "Thiếu userId.");
+        if (peerId === me.id) throw new MockHttpError(400, "Không thể nhắn tin cho chính mình.");
+        if (!state.users.some((u) => u.id === peerId && u.active)) throw new MockHttpError(404, "Không tìm thấy người dùng nhận tin nhắn.");
+        const limit = Math.min(200, Math.max(1, Number(params.get("limit")) || 100));
+        return mockChatMessages
+          .filter((m) => (m.senderId === me.id && m.recipientId === peerId) || (m.senderId === peerId && m.recipientId === me.id))
+          .sort((a, b) => a.createdEpoch - b.createdEpoch || a.id.localeCompare(b.id))
+          .slice(-limit)
+          .map((m) => ({ ...m, mine: m.senderId === me.id })) as T;
+      }
     }
     if (root === "users") {
       requireMockAdmin();
@@ -787,6 +839,43 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "outlook" && ["sync", "test-connection", "send"].includes(id || "") && !action) {
       throw new MockHttpError(503, "Chưa cấu hình Outlook. Điền OUTLOOK_ADDRESS + OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN (OAuth2 bắt buộc) trong backend/.env rồi khởi động lại backend.");
     }
+    if (root === "chat" && id === "messages" && !action) {
+      const me = mockChatMe();
+      const input = bodyOf<ChatSendInput>(body);
+      const toUserId = (input.toUserId || "").trim();
+      const text = (input.body || "").trim();
+      if (!text) throw new MockHttpError(422, "Nội dung tin nhắn không được để trống.");
+      if (text.length > 2000) throw new MockHttpError(422, "Tin nhắn tối đa 2000 ký tự.");
+      if (toUserId === me.id) throw new MockHttpError(400, "Không thể nhắn tin cho chính mình.");
+      if (!state.users.some((u) => u.id === toUserId && u.active)) throw new MockHttpError(404, "Không tìm thấy người dùng nhận tin nhắn.");
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const msg: ChatMessage = {
+        id: `chat-mock-${(++chatSeq).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        senderId: me.id, recipientId: toUserId, body: text,
+        createdAt: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        createdEpoch: now.getTime(), readAt: "", mine: true,
+      };
+      mockChatMessages.push(msg);
+      return msg as T;
+    }
+    if (root === "chat" && id === "read" && !action) {
+      const me = mockChatMe();
+      const input = bodyOf<{ userId?: string }>(body);
+      const peerId = (input.userId || "").trim();
+      if (!peerId) throw new MockHttpError(422, "Thiếu userId.");
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const stamp = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      let updated = 0;
+      for (const m of mockChatMessages) {
+        if (m.senderId === peerId && m.recipientId === me.id && !m.readAt) {
+          m.readAt = stamp;
+          updated += 1;
+        }
+      }
+      return { updated } as T;
+    }
     if (root === "knowledge" && id === "ask" && !action) {
       const input = bodyOf<{ question?: string; topK?: number; lang?: string }>(body);
       const q = (input.question || "").trim();
@@ -825,11 +914,18 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (input.role !== "admin" && input.role !== "staff") throw new MockHttpError(422, "Vai trò không hợp lệ");
       if (state.users.some((u) => u.username.toLowerCase() === username)) throw new MockHttpError(409, `Tên đăng nhập '${username}' đã tồn tại.`);
       if (state.users.some((u) => u.email.toLowerCase() === email)) throw new MockHttpError(409, `Email '${email}' đã được sử dụng.`);
+      const employeeCode = (input.employeeCode || "").trim();
+      const department = (input.department || "").trim();
+      if (employeeCode && state.users.some((u) => (u.employeeCode || "").toLowerCase() === employeeCode.toLowerCase())) {
+        throw new MockHttpError(409, `Mã số nhân viên '${employeeCode}' đã tồn tại.`);
+      }
       const user: AdminUser & { password: string } = {
         id: `usr-${(100 + (++seq)).toString(36)}${Date.now().toString(36).slice(-3)}`,
         username,
         name: (input.name || "").trim(),
         email,
+        employeeCode,
+        department,
         role: input.role,
         active: input.active !== false,
         createdAt: todayStr(),
@@ -1138,6 +1234,16 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (patch.name !== undefined) {
         if (patch.name.trim().length < 2) throw new MockHttpError(422, "Họ tên phải có ít nhất 2 ký tự");
         cur.name = patch.name.trim();
+      }
+      if (patch.employeeCode !== undefined) {
+        const code = patch.employeeCode.trim();
+        if (code && state.users.some((u) => u.id !== id && (u.employeeCode || "").toLowerCase() === code.toLowerCase())) {
+          throw new MockHttpError(409, `Mã số nhân viên '${code}' đã tồn tại.`);
+        }
+        cur.employeeCode = code;
+      }
+      if (patch.department !== undefined) {
+        cur.department = patch.department.trim();
       }
       if (patch.password !== undefined) {
         if (patch.password.length < 6) throw new MockHttpError(422, "Mật khẩu phải có ít nhất 6 ký tự");

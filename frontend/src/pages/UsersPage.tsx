@@ -209,6 +209,8 @@ export function UsersPage() {
               <tr>
                 <th>{t("Tài khoản", "Account")}</th>
                 <th>{t("Họ tên", "Full name")}</th>
+                <th>{t("Mã số NV", "Employee code")}</th>
+                <th>{t("Phòng ban", "Department")}</th>
                 <th>Email</th>
                 <th>{t("Vai trò", "Role")}</th>
                 <th>{t("Trạng thái", "Status")}</th>
@@ -220,7 +222,7 @@ export function UsersPage() {
             <tbody>
               {users.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="empty-cell">
+                  <td colSpan={10} className="empty-cell">
                     {t("Chưa có người dùng nào.", "No users yet.")}
                   </td>
                 </tr>
@@ -234,6 +236,8 @@ export function UsersPage() {
                       {self && <span className="badge badge-info user-self">{t("Bạn", "You")}</span>}
                     </td>
                     <td>{u.name}</td>
+                    <td className="mono">{u.employeeCode || "—"}</td>
+                    <td>{u.department || "—"}</td>
                     <td className="cell-wrap">{u.email}</td>
                     <td>
                       <span className={`badge ${u.role === "admin" ? "badge-warning" : "badge-info"}`}>{roleLabel(u.role)}</span>

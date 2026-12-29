@@ -27,6 +27,8 @@ export function UserFormModal({
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
+  const [department, setDepartment] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"admin" | "staff">("staff");
   const [active, setActive] = useState(true);
@@ -37,6 +39,8 @@ export function UserFormModal({
     setUsername(user?.username ?? "");
     setName(user?.name ?? "");
     setEmail(user?.email ?? "");
+    setEmployeeCode(user?.employeeCode ?? "");
+    setDepartment(user?.department ?? "");
     setPassword("");
     setRole(user?.role ?? "staff");
     setActive(user?.active ?? true);
@@ -52,11 +56,15 @@ export function UserFormModal({
       }
       if (name.trim().length < 2) return setLocalError(t("Họ tên phải có ít nhất 2 ký tự", "Full name must be at least 2 characters"));
       if (!EMAIL_RE.test(email.trim())) return setLocalError(t("Email không hợp lệ", "Invalid email"));
+      if (employeeCode.trim().length > 50) return setLocalError(t("Mã số nhân viên tối đa 50 ký tự", "Employee code must be at most 50 characters"));
+      if (department.trim().length > 100) return setLocalError(t("Phòng ban tối đa 100 ký tự", "Department must be at most 100 characters"));
       if (password.length < 6) return setLocalError(t("Mật khẩu phải có ít nhất 6 ký tự", "Password must be at least 6 characters"));
       await onSubmit({
         username: uname,
         name: name.trim(),
         email: email.trim().toLowerCase(),
+        employeeCode: employeeCode.trim(),
+        department: department.trim(),
         password,
         role,
         active,
@@ -64,8 +72,17 @@ export function UserFormModal({
     } else {
       if (name.trim().length < 2) return setLocalError(t("Họ tên phải có ít nhất 2 ký tự", "Full name must be at least 2 characters"));
       if (!EMAIL_RE.test(email.trim())) return setLocalError(t("Email không hợp lệ", "Invalid email"));
+      if (employeeCode.trim().length > 50) return setLocalError(t("Mã số nhân viên tối đa 50 ký tự", "Employee code must be at most 50 characters"));
+      if (department.trim().length > 100) return setLocalError(t("Phòng ban tối đa 100 ký tự", "Department must be at most 100 characters"));
       if (password && password.length < 6) return setLocalError(t("Mật khẩu mới phải có ít nhất 6 ký tự", "New password must be at least 6 characters"));
-      const patch: UserUpdateInput = { name: name.trim(), email: email.trim().toLowerCase(), role, active };
+      const patch: UserUpdateInput = {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        employeeCode: employeeCode.trim(),
+        department: department.trim(),
+        role,
+        active,
+      };
       if (password) patch.password = password;
       await onSubmit(patch);
     }
@@ -118,6 +135,32 @@ export function UserFormModal({
             onChange={(e) => setName(e.target.value)}
             placeholder="Nguyễn Văn A"
             aria-label={t("Họ tên người dùng", "User full name")}
+          />
+        </Field>
+        <Field label={t("Mã số NV", "Employee code")} htmlFor="user-employee-code">
+          <input
+            id="user-employee-code"
+            className="input mono"
+            type="text"
+            value={employeeCode}
+            onChange={(e) => setEmployeeCode(e.target.value)}
+            placeholder="NV003"
+            maxLength={50}
+            autoComplete="off"
+            aria-label={t("Mã số nhân viên", "Employee code")}
+          />
+        </Field>
+        <Field label={t("Phòng ban", "Department")} htmlFor="user-department">
+          <input
+            id="user-department"
+            className="input"
+            type="text"
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+            placeholder={t("vd: Phòng Vận hành", "e.g. Operations")}
+            maxLength={100}
+            autoComplete="off"
+            aria-label={t("Phòng ban", "Department")}
           />
         </Field>
         <Field label="Email" htmlFor="user-email" className="form-grid-full">

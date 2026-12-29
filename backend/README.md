@@ -42,7 +42,7 @@ docker compose up --build
 ```
 
 **Đã kiểm chứng PostgreSQL thật (26/12/2026):** môi trường phát triển không có Docker daemon/PostgreSQL server nên dùng **embedded PostgreSQL 16.2 qua `pgserver`** (`scripts/with_pg.py`):
-- pytest full suite trên PostgreSQL: **124 passed** (dialect `postgresql`, schema tạo bằng Alembic 11 migration, `alembic check` sạch — gồm OIDC, hardening/outbox/idempotency, backup, parity, đăng nhập dev, Traqo tracking, quản lý người dùng, OCR Tesseract, mã HS, RAG hybrid, workflow engine/scheduler/events, realtime/SSE & Gmail hardened); SQLite vẫn **124 passed**.
+- pytest full suite trên PostgreSQL: **127 passed** (dialect `postgresql`, schema tạo bằng Alembic 11 migration, `alembic check` sạch — gồm OIDC, hardening/outbox/idempotency, backup, parity, đăng nhập dev, Traqo tracking, quản lý người dùng, OCR Tesseract, mã HS, RAG hybrid, workflow engine/scheduler/events, realtime/SSE & Gmail hardened); SQLite vẫn **127 passed**.
 - Backend + frontend E2E trên PostgreSQL: **ALL PASS (99/99)**, `/health` → `{"database":"postgresql"}`, gồm **trang đăng nhập /login**, **theo dõi container Traqo**, **trang quản lý người dùng `/users`** (tạo/cấp quyền/khoá/xoá + RBAC), phân trang server, 8 tab hồ sơ lô, upload/download/xoá tài liệu + OCR Tesseract local (fallback mô phỏng), duyệt 2 cấp + thông báo, thanh toán, lịch sử, thùng rác/khôi phục (RBAC), Debit Note/rate card CRUD, CSV danh bạ, focus trap modal, điều hướng bảng bằng bàn phím.
 - `docker compose config -q` hợp lệ; **`docker compose up --build` chưa chạy được tại đây** vì không có Docker daemon/không sudo (`unix:///var/run/docker.sock: no such file or directory`) — cần máy có Docker để nghiệm thu cuối.
 
@@ -79,8 +79,8 @@ cd backend
 - **`AUTO_CREATE_TABLES`**: bỏ trống → SQLite `true` (dev/test tiện, `create_all`), PostgreSQL `false` (bắt buộc migrate).
   Đặt `AUTO_CREATE_TABLES=false` cho production. Nếu PostgreSQL chưa có bảng và tắt auto-create, API dừng với lỗi rõ: “Database chưa có schema. Hãy chạy `alembic upgrade head`…”.
 - **Docker:** `backend/entrypoint.sh` chạy `alembic upgrade head` rồi mới `exec uvicorn`; `Dockerfile` copy `alembic.ini`, `alembic/`, `entrypoint.sh`; `docker-compose.yml` đặt `AUTO_CREATE_TABLES=false` cho service `api`.
-- **Đã kiểm chứng (28/12/2026 sau merge Codex review):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → pytest **124 passed**; (10 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs` + `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`); pytest **124 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (99/99)**.
-- **Bổ sung 28/12/2026:** migration thứ 10 `9c4f2a7b1d3e_hardening_outbox_idempotency` tạo bảng `workflow_event_outbox` + `idempotency_keys`; migration thứ 11 `449b1ec0e533_email_intake_provider` thêm cột `email_intake.provider` (gmail/outlook); đã kiểm `alembic upgrade head` → `alembic check` → `downgrade base` trên SQLite qua `tests/test_migrations.py`; sau merge Codex review round 2: pytest **124 passed** trên cả SQLite & PostgreSQL (host có Tesseract; thiếu Tesseract thì các test OCR thật tự skip).
+- **Đã kiểm chứng (28/12/2026 sau merge Codex review):** SQLite & PostgreSQL (embedded pgserver): `upgrade head` → `alembic check` → pytest **127 passed**; (10 migration: `b069103d5456_initial_schema` + `af4fb5b6ccbb_shipment_tabs_…` + `2092a8181de2_soft_delete_shipments_and_contacts` + `ab0407f55c0a_rate_cards_notifications_approval_` + `34afaf0031b3_users_table_for_admin_user_management` + `2d976952cefc_document_ocr_provider` + `030e75729e31_workflow_engine_and_runs` + `362823eb3ad6_gmail_email_intake` + `de6984919532_workflow_run_ordering`); pytest **127 passed** trên cả SQLite & PostgreSQL; backend start qua `entrypoint.sh` trên PostgreSQL + frontend E2E → **ALL PASS (99/99)**.
+- **Bổ sung 28/12/2026:** migration thứ 10 `9c4f2a7b1d3e_hardening_outbox_idempotency` tạo bảng `workflow_event_outbox` + `idempotency_keys`; migration thứ 11 `449b1ec0e533_email_intake_provider` thêm cột `email_intake.provider` (gmail/outlook); đã kiểm `alembic upgrade head` → `alembic check` → `downgrade base` trên SQLite qua `tests/test_migrations.py`; sau merge Codex review round 2: pytest **127 passed** trên cả SQLite & PostgreSQL (host có Tesseract; thiếu Tesseract thì các test OCR thật tự skip).
 
 ## RAG nâng cao, ingest ECUS & production hardening (28/12/2026)
 
@@ -343,7 +343,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 - **Workflow `send_email`:** provider chọn theo `params.provider` → `MAIL_SEND_PROVIDER` → Gmail nếu cấu hình, không thì Outlook; email gửi tới `<provider>_OPS_EMAIL`; chạy thử tay không gửi thật.
 - **Cấu hình:** `OUTLOOK_ADDRESS`, `OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN`, `OUTLOOK_TENANT`, `OUTLOOK_IMAP_HOST/PORT`, `OUTLOOK_SMTP_HOST/PORT`, `OUTLOOK_INTAKE_FOLDER`, `OUTLOOK_POLL_SECONDS`, `OUTLOOK_MAX_MESSAGES`, `OUTLOOK_DEFAULT_SHIPMENT`, `OUTLOOK_OPS_EMAIL`, `OUTLOOK_ALLOWED_SENDERS`, `OUTLOOK_ALLOW_DEV_AUTH`, `OUTLOOK_TIMEOUT_SECONDS`; `MAIL_SEND_PROVIDER`. Mẫu trong `.env.example`; Docker compose forward toàn bộ `OUTLOOK_*`/`MAIL_*`.
 - **Hướng dẫn Azure App + refresh token + lỗi thường gặp:** [docs/OUTLOOK.md](../docs/OUTLOOK.md).
-- **Test:** `tests/test_outlook.py` 5 test (fake IMAP/SMTP/httpx): status tách biệt provider + dev-auth block 403; OAuth token Microsoft tenant/scope/cache; IMAP SSL + SMTP STARTTLS 587 + XOAUTH2; `/outlook/sync` nhập tệp/OCR/workflow/notification + từ chối người gửi lạ + lọc intake; `/outlook/send` + `/outlook/test-connection` + phân quyền; Gmail vẫn tách biệt. Tổng pytest **124 passed** SQLite & PostgreSQL (11 migration, alembic check sạch). **Chưa test tài khoản Outlook/Microsoft 365 thật** (chưa có credentials).
+- **Test:** `tests/test_outlook.py` 5 test (fake IMAP/SMTP/httpx): status tách biệt provider + dev-auth block 403; OAuth token Microsoft tenant/scope/cache; IMAP SSL + SMTP STARTTLS 587 + XOAUTH2; `/outlook/sync` nhập tệp/OCR/workflow/notification + từ chối người gửi lạ + lọc intake; `/outlook/send` + `/outlook/test-connection` + phân quyền; Gmail vẫn tách biệt. Tổng pytest **127 passed** SQLite & PostgreSQL (11 migration, alembic check sạch). **Chưa test tài khoản Outlook/Microsoft 365 thật** (chưa có credentials).
 - **Giới hạn:** mỗi provider 1 hộp thư; chưa dùng Microsoft Graph (chỉ IMAP/SMTP OAuth2); chưa IMAP IDLE; app Azure cần consent/IMAP-SMTP bật bởi admin với Microsoft 365.
 
 ## Kết nối Gmail (IMAP intake + SMTP)
@@ -363,7 +363,7 @@ Dữ liệu trả về dùng **camelCase** (alias Pydantic), request body cũng 
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q     # 124 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows (9 quy trình, scheduler, 6 loại sự kiện), soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, Gmail IMAP/SMTP, migrations
+.venv/bin/python -m pytest -q     # 127 test: auth + đăng nhập dev (/auth/login), dashboard, shipments CRUD + RBAC + validate, phân trang/lọc/sort server, tab lô hàng (payments/tasks/approvals/documents/history), cutoffs, contacts, claims/debit/vision, workflows (9 quy trình, scheduler, 6 loại sự kiện), soft-delete/trash/restore, OIDC JWT/JWKS/role, security headers/rate limit, backup/restore, CSV danh bạ, rate card, Debit Note CRUD, notifications, OCR Tesseract local (ảnh/PDF/fallback), Traqo container tracking, quản lý người dùng, tra cứu mã HS, POC RAG, Gmail IMAP/SMTP, migrations
 ```
 
 ## Vận hành: log, rate limit, security headers, backup
@@ -401,4 +401,15 @@ cd backend
   - Không có allowlist → chỉ email trong `Contacts` (Danh bạ).
   - Không có allowlist và không có contact email → không tìm/tải email nào (tránh đánh dấu spam đã đọc).
 - Nhờ vậy hộp thư cá nhân có nhiều email UNSEEN lạ không bị xử lý/đánh dấu đã đọc; test `test_gmail_fetch_filters_by_allowed_senders`. Gmail thật 29/12/2026: 40 email lạ bị poller cũ đánh dấu đã đọc đã được khôi phục `\Unseen` qua IMAP; poll tắt (`GMAIL_POLL_SECONDS=0`) trong `.env` hiện tại.
-- Tổng test: **124 passed** SQLite & PostgreSQL (11 migration, alembic check sạch).
+- Tổng test: **127 passed** SQLite & PostgreSQL (11 migration, alembic check sạch).
+
+## Người dùng: mã NV/phòng ban & Chat nội bộ (29/12/2026)
+
+- **User fields:** `users.employee_code` (String 50, mặc định "") & `users.department` (String 100) — model `User`, `UserCreate`/`UserUpdate` (strip, max length), `UserOut`; `_user_out` trả về; `POST/PATCH /users` kiểm tra mã NV không trùng không phân biệt hoa/thường (rỗng bỏ qua; trùng → 409); seed + migration backfill `NV001/Ban Điều hành` cho `usr-001`, `NV002/Phòng Vận hành` cho `usr-002`; `_ensure_sqlite_columns` tự thêm cột cho SQLite dev cũ.
+- **Chat nội bộ:** model `ChatMessage` bảng `chat_messages` (id, sender_id/recipient_id FK users ondelete CASCADE indexed, body Text, created_at/created_epoch, read_at/read_epoch); migration `73f87b07c3ad_user_employee_code_department_and_chat_messages` (revises `449b1ec0e533`, tổng 12 migration). Endpoints (mọi user đăng nhập, phải có bản ghi `users` active — dev hoặc OIDC email khớp):
+  - `GET /chat/contacts` → `{me, contacts}` gồm đồng nghiệp active (trừ mình), `lastMessage/lastAt/lastAtEpoch/unreadCount/lastFromMe`, có `employeeCode/department`, không trả email;
+  - `GET /chat/messages?userId=<peer>&limit=100` (1..200) → tin 1-1 `createdEpoch` tăng dần, có `mine`;
+  - `POST /chat/messages` `{toUserId, body}` → 201; body trim 1–2000, self 400, người nhận không tồn tại/inactive 404;
+  - `POST /chat/read` `{userId}` → `{updated}` đánh dấu tin chưa đọc từ peer.
+  - Kiểm tra người dùng hiện tại: `user_id` hoặc email khớp bảng users; inactive/không có → 403. Xoá user xoá kèm chat messages (`delete`). Không dùng SSE/notification cho chat (UI polling 5s/4s).
+- **Test:** `tests/test_chat.py` 3 test; full suite **127 passed** SQLite & PostgreSQL (12 migration, `alembic check` sạch).
