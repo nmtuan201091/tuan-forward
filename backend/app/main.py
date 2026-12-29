@@ -1929,6 +1929,8 @@ def _chat_attachment_for_send(db: Session, attachment_id: str, me: models.User) 
     aid = (attachment_id or "").strip()
     if not aid:
         return None
+    if not settings.chat_attachments_enabled:
+        raise HTTPException(403, "Gửi tệp/ảnh trong chat đã tắt; chỉ gửi tin nhắn chữ.")
     att = db.get(models.ChatAttachment, aid)
     if att is None:
         raise HTTPException(404, "Không tìm thấy tệp đính kèm.")
@@ -2184,6 +2186,8 @@ def mark_chat_read(payload: schemas.ChatReadIn, db: Session = Depends(get_db), c
 @app.post("/chat/attachments", response_model=schemas.ChatAttachmentOut, status_code=201)
 async def upload_chat_attachment(file: UploadFile = File(...), db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
     me = _chat_require_user(db, current)
+    if not settings.chat_attachments_enabled:
+        raise HTTPException(403, "Gửi tệp/ảnh trong chat đã tắt; chỉ gửi tin nhắn chữ.")
     limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
     data = await file.read(limit_bytes + 1)
     if not data:
@@ -2237,7 +2241,8 @@ def download_chat_attachment(attachment_id: str, db: Session = Depends(get_db), 
         raise HTTPException(404, "Tệp không còn trên máy chủ.") from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, f"Không đọc được tệp: {exc}") from exc
-    disposition = "inline" if att.content_type.startswith("image/") else "attachment"
+    safe_inline = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"}
+    disposition = "inline" if att.content_type.lower() in safe_inline else "attachment"
     headers = {
         "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(att.name or 'tep-dinh-kem')}",
         "X-Content-Type-Options": "nosniff",

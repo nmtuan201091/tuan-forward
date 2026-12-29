@@ -1,4 +1,11 @@
+import pytest
+
 from app.config import settings
+
+
+@pytest.fixture(autouse=True)
+def _chat_attachments_default(monkeypatch):
+    monkeypatch.setattr(settings, "chat_attachments_enabled", False)
 
 
 def _create_user(client, admin, username, *, role="staff", active=True, employee_code="", department=""):
@@ -160,6 +167,7 @@ def test_chat_requires_auth_excludes_inactive_and_validation(client, admin, staf
 
 
 def test_chat_attachments_upload_send_download_access_validation(monkeypatch, client, admin, staff):
+    monkeypatch.setattr(settings, "chat_attachments_enabled", True)
     # Upload tệp/ảnh
     r = client.post(
         "/chat/attachments",
@@ -232,7 +240,8 @@ def test_chat_attachments_upload_send_download_access_validation(monkeypatch, cl
     assert client.delete(f"/users/{u3.json()['id']}", headers=admin).status_code == 204
 
 
-def test_chat_groups_create_send_members_read_isolation_and_update(client, admin, staff):
+def test_chat_groups_create_send_members_read_isolation_and_update(monkeypatch, client, admin, staff):
+    monkeypatch.setattr(settings, "chat_attachments_enabled", True)
     contacts = client.get("/chat/contacts", headers=admin).json()
     staff_id = next(c["id"] for c in contacts["contacts"] if c["username"] == "user")
     u3 = _create_user(client, admin, "chatgrp3", employee_code="NV-G3", department="Phòng Kho")
@@ -345,3 +354,27 @@ def test_chat_publish_events_targeted_to_users(monkeypatch, client, admin, staff
     published.clear()
     client.post(f"/chat/groups/{g['id']}/messages", json={"body": "SSE group test"}, headers=admin)
     assert {p.get("role") for p in published if p.get("type") == "group" and p.get("event") == "message"} == {f"chat:{me_id}", f"chat:{staff_id}"}
+
+def test_chat_attachments_disabled_by_default(monkeypatch, client, admin, staff):
+    # Mặc định tắt: upload bị 403, tin text vẫn gửi bình thường
+    r = client.post("/chat/attachments", files={"file": ("a.txt", b"abc", "text/plain")}, headers=admin)
+    assert r.status_code == 403 and "đã tắt" in r.json()["detail"]
+    contacts = client.get("/chat/contacts", headers=admin).json()
+    staff_id = next(c["id"] for c in contacts["contacts"] if c["username"] == "user")
+    r_text = client.post("/chat/messages", json={"toUserId": staff_id, "body": "Chat chữ vẫn hoạt động"}, headers=admin)
+    assert r_text.status_code == 201
+    # Bật tạm để có attachment cũ, rồi tắt lại → gửi kèm attachment bị 403, download file cũ vẫn được cho người upload
+    monkeypatch.setattr(settings, "chat_attachments_enabled", True)
+    up = client.post("/chat/attachments", files={"file": ("old.txt", b"old", "text/plain")}, headers=admin)
+    assert up.status_code == 201
+    att_id = up.json()["id"]
+    monkeypatch.setattr(settings, "chat_attachments_enabled", False)
+    r_attach = client.post("/chat/messages", json={"toUserId": staff_id, "attachmentId": att_id}, headers=admin)
+    assert r_attach.status_code == 403 and "đã tắt" in r_attach.json()["detail"]
+    r_group = client.post("/chat/groups", json={"name": "Nhóm chat chữ", "memberIds": [staff_id]}, headers=admin)
+    assert r_group.status_code == 201
+    gid = r_group.json()["id"]
+    r_gattach = client.post(f"/chat/groups/{gid}/messages", json={"attachmentId": att_id}, headers=admin)
+    assert r_gattach.status_code == 403
+    assert client.get(f"/chat/attachments/{att_id}", headers=admin).status_code == 200  # tệp cũ vẫn tải được
+    assert client.post(f"/chat/groups/{gid}/messages", json={"body": "Tin nhóm chữ"}, headers=admin).status_code == 201

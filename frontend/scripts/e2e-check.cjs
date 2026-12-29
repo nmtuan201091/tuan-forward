@@ -199,9 +199,9 @@ const check = (name, ok, detail = "") => {
   await setVal('#chat-group-name', "E2E Nhóm điều phối");
   await evaluate(cdp, `(() => { const cb = document.querySelector('.chat-member-option input[type="checkbox"]'); if (!cb) return false; cb.click(); return true; })()`);
   await click(".chat-group-create-actions .btn-primary");
-  await waitFor(`!!document.querySelector('.chat-input') && !!document.querySelector('.chat-attach-btn')`, "group chat opened");
-  const groupUi = await evaluate(cdp, `({ title: document.querySelector('.chat-peer-info strong')?.textContent || '', attach: !!document.querySelector('.chat-attach-btn'), fileInput: !!document.querySelector('.chat-file-input') })`);
-  check("chat: create group opens group conversation with attachment button", groupUi.title.includes("E2E Nhóm điều phối") && groupUi.attach && groupUi.fileInput, JSON.stringify(groupUi));
+  await waitFor(`!!document.querySelector('.chat-input') && !document.querySelector('.chat-attach-btn')`, "group chat opened");
+  const groupUi = await evaluate(cdp, `({ title: document.querySelector('.chat-peer-info strong')?.textContent || '', noAttachBtn: !document.querySelector('.chat-attach-btn'), noFileInput: !document.querySelector('.chat-file-input'), textInput: !!document.querySelector('.chat-input') })`);
+  check("chat: create group opens group conversation (text-only, no attachment button)", groupUi.title.includes("E2E Nhóm điều phối") && groupUi.noAttachBtn && groupUi.noFileInput && groupUi.textInput, JSON.stringify(groupUi));
   await setVal('.chat-input', "E2E nhóm: chào cả nhóm");
   await click(".chat-send");
   await waitFor(`Array.from(document.querySelectorAll('.chat-bubble')).some(b => b.textContent.includes('E2E nhóm'))`, "group message sent");

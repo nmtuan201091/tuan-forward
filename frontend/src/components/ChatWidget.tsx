@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiDownload, isMockMode } from "../api/client";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useChatContacts,
   useChatGroupMessages,
@@ -11,9 +11,8 @@ import {
   useMarkChatRead,
   useSendChatGroupMessage,
   useSendChatMessage,
-  useUploadChatAttachment,
 } from "../api/hooks";
-import type { ChatAttachment, ChatGroupMessage, ChatMessage } from "../api/types";
+import type { ChatGroupMessage, ChatMessage } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { CHAT_OPEN_EVENT } from "../lib/chatBus";
 import { useI18n } from "../lib/i18n";
@@ -26,88 +25,15 @@ function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function formatBytes(size: number): string {
-  if (!Number.isFinite(size) || size <= 0) return "0 KB";
-  if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
-  return `${(size / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function ChatAttachmentItem({ att }: { att: ChatAttachment }) {
-  const { t } = useI18n();
-  const mock = isMockMode();
-  const isImage = (att.contentType || "").startsWith("image/");
-  const [imgUrl, setImgUrl] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isImage || mock) return;
-    let alive = true;
-    let objectUrl = "";
-    setErr(null);
-    apiDownload(`/chat/attachments/${encodeURIComponent(att.id)}`)
-      .then((file) => {
-        if (!alive) return;
-        objectUrl = URL.createObjectURL(file.blob);
-        setImgUrl(objectUrl);
-      })
-      .catch((e) => {
-        if (alive) setErr(errorText(e));
-      });
-    return () => {
-      alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [att.id, isImage, mock]);
-
-  const download = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const file = await apiDownload(`/chat/attachments/${encodeURIComponent(att.id)}`);
-      const url = URL.createObjectURL(file.blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename || att.name || "tep-dinh-kem";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    } catch (e) {
-      setErr(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="chat-attach">
-      {isImage && imgUrl && (
-        <button type="button" className="chat-attach-preview" onClick={() => void download()} aria-label={t("Tải ảnh {name}", "Download image {name}", { name: att.name })}>
-          <img src={imgUrl} alt={att.name} loading="lazy" />
-        </button>
-      )}
-      <div className="chat-attach-row">
-        <span className="chat-attach-name" title={att.name}>
-          {isImage && !imgUrl ? "🖼" : "📎"} {att.name}
-        </span>
-        <span className="chat-attach-size">{formatBytes(att.size)}</span>
-        <button type="button" className="link-btn chat-attach-dl" disabled={busy} onClick={() => void download()}>
-          {busy ? "…" : t("Tải", "Download")}
-        </button>
-      </div>
-      {isImage && !imgUrl && !mock && !err && <span className="cell-sub">{t("Đang tải ảnh…", "Loading image…")}</span>}
-      {err && <span className="form-error chat-attach-error">{err}</span>}
-    </div>
-  );
-}
-
 function DirectMessageRow({ m }: { m: ChatMessage }) {
   const { t } = useI18n();
   return (
     <div className={`chat-msg${m.mine ? " mine" : ""}`}>
-      {m.body.trim().length > 0 && <div className="chat-bubble">{m.body}</div>}
-      {m.attachment && <ChatAttachmentItem att={m.attachment} />}
+      {m.body.trim().length > 0 ? (
+        <div className="chat-bubble">{m.body}</div>
+      ) : m.attachment ? (
+        <div className="chat-bubble chat-attachment-off">{t("📎 Tệp/ảnh đã bị tắt", "📎 Attachments are off")}</div>
+      ) : null}
       <span className="chat-msg-time">
         {m.createdAt}
         {m.mine && m.readAt ? t(" · Đã xem", " · Seen") : ""}
@@ -117,11 +43,15 @@ function DirectMessageRow({ m }: { m: ChatMessage }) {
 }
 
 function GroupMessageRow({ m }: { m: ChatGroupMessage }) {
+  const { t } = useI18n();
   return (
     <div className={`chat-msg${m.mine ? " mine" : ""}`}>
       {!m.mine && <span className="chat-msg-sender">{m.senderName}</span>}
-      {m.body.trim().length > 0 && <div className="chat-bubble">{m.body}</div>}
-      {m.attachment && <ChatAttachmentItem att={m.attachment} />}
+      {m.body.trim().length > 0 ? (
+        <div className="chat-bubble">{m.body}</div>
+      ) : m.attachment ? (
+        <div className="chat-bubble chat-attachment-off">{t("📎 Tệp/ảnh đã bị tắt", "📎 Attachments are off")}</div>
+      ) : null}
       <span className="chat-msg-time">{m.createdAt}</span>
     </div>
   );
@@ -130,6 +60,7 @@ function GroupMessageRow({ m }: { m: ChatGroupMessage }) {
 export function ChatWidget() {
   const { user } = useAuth();
   const { t } = useI18n();
+  const qc = useQueryClient();
   const enabled = Boolean(user);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"direct" | "group">("direct");
@@ -140,9 +71,7 @@ export function ChatWidget() {
   const [selectedMembers, setSelectedMembers] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const markedRef = useRef("");
   const markedGroupRef = useRef("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -156,7 +85,6 @@ export function ChatWidget() {
   const markRead = useMarkChatRead();
   const markGroupRead = useMarkChatGroupRead();
   const createGroup = useCreateChatGroup();
-  const uploadAttachment = useUploadChatAttachment();
   // SSE chat chỉ mở khi panel chat đang mở (realtime trong hội thoại); khi đóng, badge dùng polling fallback.
   useChatStream(open && enabled, user?.token);
 
@@ -169,7 +97,7 @@ export function ChatWidget() {
   const activePeerId = peer ? peer.id : null;
   const activeGroupId = group ? group.id : null;
   const unreadTotal = contacts.reduce((sum, c) => sum + c.unreadCount, 0) + groups.reduce((sum, g) => sum + g.unreadCount, 0);
-  const sending = uploadAttachment.isPending || sendMessage.isPending || sendGroupMessage.isPending;
+  const sending = sendMessage.isPending || sendGroupMessage.isPending;
 
   const filteredContacts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -197,6 +125,8 @@ export function ChatWidget() {
   }, [open]);
 
   useEffect(() => {
+    // Đổi/đăng xuất tài khoản: xoá cache chat để không lộ dữ liệu phiên trước
+    qc.removeQueries({ queryKey: ["chat"] });
     setOpen(false);
     setPeerId(null);
     setGroupId(null);
@@ -205,11 +135,10 @@ export function ChatWidget() {
     setSelectedMembers({});
     setSearch("");
     setDraft("");
-    setFile(null);
     setLocalError(null);
     markedRef.current = "";
     markedGroupRef.current = "";
-  }, [user?.email]);
+  }, [user?.email, qc]);
 
   // Mở chat tới user được yêu cầu (vd. click deadline → nhắc qua chat)
   useEffect(() => {
@@ -222,8 +151,7 @@ export function ChatWidget() {
       setGroupId(null);
       setCreateGroupOpen(false);
       setDraft("");
-      setFile(null);
-      setLocalError(null);
+        setLocalError(null);
       markedRef.current = "";
     };
     window.addEventListener(CHAT_OPEN_EVENT, onOpen);
@@ -264,7 +192,6 @@ export function ChatWidget() {
     setGroupId(null);
     setCreateGroupOpen(false);
     setDraft("");
-    setFile(null);
     setLocalError(null);
     markedRef.current = "";
   };
@@ -274,7 +201,6 @@ export function ChatWidget() {
     setPeerId(null);
     setCreateGroupOpen(false);
     setDraft("");
-    setFile(null);
     setLocalError(null);
     markedGroupRef.current = "";
   };
@@ -290,49 +216,24 @@ export function ChatWidget() {
     setPeerId(null);
     setGroupId(null);
     setDraft("");
-    setFile(null);
     setLocalError(null);
-  };
-
-  const pickFile = (f: File | null) => {
-    setLocalError(null);
-    if (!f) {
-      setFile(null);
-      return;
-    }
-    if (f.size <= 0) {
-      setLocalError(t("Tệp rỗng.", "The file is empty."));
-      return;
-    }
-    if (f.size > 10 * 1024 * 1024) {
-      setLocalError(t("Tệp tối đa 10 MB.", "Files must be at most 10 MB."));
-      return;
-    }
-    setFile(f);
   };
 
   const send = async () => {
     const text = draft.trim();
-    if ((!text && !file) || (!activePeerId && !activeGroupId) || sending) return;
+    if (!text || (!activePeerId && !activeGroupId) || sending) return;
     if (text.length > 2000) {
       setLocalError(t("Tin nhắn tối đa 2000 ký tự.", "Messages must be at most 2000 characters."));
       return;
     }
     setLocalError(null);
     try {
-      let attachmentId = "";
-      if (file) {
-        const uploaded = await uploadAttachment.mutateAsync(file);
-        attachmentId = uploaded.id;
-      }
       if (activeGroupId) {
-        await sendGroupMessage.mutateAsync({ groupId: activeGroupId, input: { body: text, attachmentId } });
+        await sendGroupMessage.mutateAsync({ groupId: activeGroupId, input: { body: text } });
       } else if (activePeerId) {
-        await sendMessage.mutateAsync({ toUserId: activePeerId, body: text, attachmentId });
+        await sendMessage.mutateAsync({ toUserId: activePeerId, body: text });
       }
       setDraft("");
-      setFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (e) {
       setLocalError(errorText(e));
     }
@@ -387,70 +288,31 @@ export function ChatWidget() {
         : t("Nhắn tin trực tiếp & theo nhóm với đồng nghiệp", "Direct & group messages with colleagues");
 
   const renderComposer = () => (
-    <>
-      {file && (
-        <div className="chat-file-chip">
-          <span className="chat-file-chip-name" title={file.name}>
-            {file.type.startsWith("image/") ? "🖼" : "📎"} {file.name} · {formatBytes(file.size)}
-          </span>
-          <button
-            type="button"
-            className="chat-file-remove"
-            aria-label={t("Bỏ tệp đính kèm", "Remove attachment")}
-            onClick={() => {
-              setFile(null);
-              if (fileInputRef.current) fileInputRef.current.value = "";
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      <div className="chat-compose">
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="chat-file-input"
-          accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
-          onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-          aria-label={t("Chọn tệp/ảnh đính kèm", "Choose attachment file/image")}
-          tabIndex={-1}
-        />
-        <button
-          type="button"
-          className="chat-attach-btn"
-          aria-label={t("Đính kèm tệp/ảnh", "Attach file/image")}
-          title={t("Đính kèm tệp/ảnh", "Attach file/image")}
-          disabled={sending}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          📎
-        </button>
-        <textarea
-          className="input chat-input"
-          rows={2}
-          maxLength={2000}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          placeholder={t("Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)", "Type a message… (Enter to send, Shift+Enter for new line)")}
-          aria-label={t("Nội dung tin nhắn", "Message")}
-        />
-        <button
-          type="button"
-          className="btn btn-primary btn-sm chat-send"
-          disabled={(!draft.trim() && !file) || sending}
-          onClick={() => void send()}
-        >
-          {sending ? "…" : t("Gửi", "Send")}
-        </button>
-      </div>
-    </>
+    <div className="chat-compose">
+      <textarea
+        className="input chat-input"
+        rows={2}
+        maxLength={2000}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            void send();
+          }
+        }}
+        placeholder={t("Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)", "Type a message… (Enter to send, Shift+Enter for new line)")}
+        aria-label={t("Nội dung tin nhắn", "Message")}
+      />
+      <button
+        type="button"
+        className="btn btn-primary btn-sm chat-send"
+        disabled={!draft.trim() || sending}
+        onClick={() => void send()}
+      >
+        {sending ? "…" : t("Gửi", "Send")}
+      </button>
+    </div>
   );
 
   return (

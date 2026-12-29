@@ -192,6 +192,7 @@ export function useUpdateShipment() {
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.shipments });
       void qc.invalidateQueries({ queryKey: queryKeys.shipment(vars.id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipmentDeadlines(vars.id) });
     },
   });
 }
@@ -461,6 +462,7 @@ export function useReconcileDebitNote() {
     mutationFn: (id: string) => apiPost<DebitNoteReconcileResult>(`/debit-notes/${id}/reconcile`, {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.debitNotes });
+      void qc.invalidateQueries({ queryKey: ["shipment-deadlines"] });
     },
   });
 }
@@ -494,6 +496,7 @@ export function useRunWorkflow() {
       void qc.invalidateQueries({ queryKey: queryKeys.workflowRuns });
       void qc.invalidateQueries({ queryKey: ["notifications"] });
       void qc.invalidateQueries({ queryKey: ["shipment"] });
+      void qc.invalidateQueries({ queryKey: ["shipment-deadlines"] });
     },
   });
 }
