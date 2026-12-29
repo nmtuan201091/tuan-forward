@@ -231,6 +231,7 @@ class EmailIntake(Base):
     __tablename__ = "email_intake"
 
     id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20), default="gmail", server_default="gmail")
     message_id: Mapped[str] = mapped_column(String(500), unique=True, index=True, default="")
     sender: Mapped[str] = mapped_column(String(300), default="")
     subject: Mapped[str] = mapped_column(String(500), default="")

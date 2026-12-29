@@ -253,24 +253,27 @@ def act_send_email(db, ctx, state, params, actor):
     # Chạy thử tay không gửi email thật (tránh gửi nhầm khi bấm "Chạy thử" trên UI)
     if ctx.get("triggerEvent") == "manual":
         return "skipped", "Chạy thử không gửi email thật — bỏ qua (email chỉ gửi khi sự kiện thật)", {}
-    try:
-        gmail._ensure_allowed_for_live()
-    except gmail.GmailNotConfigured:
-        return "skipped", "Gmail chưa cấu hình — bỏ qua gửi email", {}
-    except gmail.GmailAuthBlocked as exc:
-        return "skipped", str(exc)[:300], {}
-    to = _render(params.get("to", ""), ctx, state).strip() or (settings.gmail_ops_email or "").strip()
-    if not to:
-        return "skipped", "Thiếu địa chỉ nhận email (GMAIL_OPS_EMAIL hoặc params.to)", {}
-    subject = _render(params.get("subject", "Thông báo TunForwarder"), ctx, state)
-    body = _render(params.get("body", ""), ctx, state)
-    try:
-        result = gmail.send_email(to, subject, body)
-    except Exception as exc:  # noqa: BLE001
-        return "failed", f"Gửi email lỗi: {exc}"[:300], {"to": to}
-    if result.get("refused"):
-        return "failed", (result.get("message") or "Một số người nhận bị từ chối")[:300], {"to": to, "messageId": result.get("message_id", ""), "refused": result.get("refused")}
-    return "success", f"Đã gửi email tới {to}", {"to": to, "messageId": result.get("message_id", "")}
+    provider = gmail.resolve_send_provider(params.get("provider"))
+    with gmail.use_provider(provider):
+        cfg = gmail._cfg()
+        try:
+            gmail._ensure_allowed_for_live()
+        except gmail.GmailNotConfigured:
+            return "skipped", f"{cfg.label} chưa cấu hình — bỏ qua gửi email", {}
+        except gmail.GmailAuthBlocked as exc:
+            return "skipped", str(exc)[:300], {}
+        to = _render(params.get("to", ""), ctx, state).strip() or gmail.ops_email()
+        if not to:
+            return "skipped", f"Thiếu địa chỉ nhận email ({cfg.env_prefix}_OPS_EMAIL hoặc params.to)", {}
+        subject = _render(params.get("subject", "Thông báo TunForwarder"), ctx, state)
+        body = _render(params.get("body", ""), ctx, state)
+        try:
+            result = gmail.send_email(to, subject, body)
+        except Exception as exc:  # noqa: BLE001
+            return "failed", f"Gửi email lỗi: {exc}"[:300], {"to": to, "provider": provider}
+        if result.get("refused"):
+            return "failed", (result.get("message") or "Một số người nhận bị từ chối")[:300], {"to": to, "provider": provider, "messageId": result.get("message_id", ""), "refused": result.get("refused")}
+        return "success", f"Đã gửi email tới {to}", {"to": to, "provider": provider, "messageId": result.get("message_id", "")}
 
 
 _ACTIONS = {

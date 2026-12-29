@@ -363,6 +363,7 @@ export interface WorkflowNode {
 }
 
 export interface GmailStatus {
+  provider: string;
   configured: boolean;
   address: string;
   authMode: string;
@@ -382,6 +383,7 @@ export interface GmailStatus {
 
 export interface EmailIntake {
   id: string;
+  provider: string;
   messageId: string;
   sender: string;
   subject: string;
@@ -425,6 +427,7 @@ export interface GmailSendResult {
 }
 
 export interface GmailTestResult {
+  provider?: string;
   imap: string;
   smtp: string;
   authMode: string;

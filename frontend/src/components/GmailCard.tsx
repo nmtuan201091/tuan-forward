@@ -20,15 +20,19 @@ const STATUS_LABEL: Record<string, { vi: string; en: string; cls: string }> = {
   failed: { vi: "Lỗi", en: "Failed", cls: "badge-danger" },
 };
 
-export function GmailCard() {
+export function GmailCard({ provider = "gmail" }: { provider?: "gmail" | "outlook" }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const statusQuery = useGmailStatus();
-  const intakeQuery = useGmailIntake(20, statusQuery.data?.intakeEnabled ? statusQuery.data.pollSeconds : 0);
-  const sync = useGmailSync();
-  const testConnection = useGmailTestConnection();
-  const sendMail = useGmailSend();
+  const isOutlook = provider === "outlook";
+  const providerName = isOutlook ? "Outlook" : "Gmail";
+  const envPrefix = isOutlook ? "OUTLOOK" : "GMAIL";
+  const docsPath = isOutlook ? "docs/OUTLOOK.md" : "docs/GMAIL.md";
+  const statusQuery = useGmailStatus(provider);
+  const intakeQuery = useGmailIntake(provider, 20, statusQuery.data?.intakeEnabled ? statusQuery.data.pollSeconds : 0);
+  const sync = useGmailSync(provider);
+  const testConnection = useGmailTestConnection(provider);
+  const sendMail = useGmailSend(provider);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [to, setTo] = useState("");
@@ -94,36 +98,48 @@ export function GmailCard() {
   const authLabel = status?.authMode === "oauth2" ? "OAuth2 (XOAUTH2)" : status?.authMode === "app_password" ? "App Password" : "—";
 
   return (
-    <section className="card gmail-card" aria-labelledby="gmailTitle">
+    <section className="card gmail-card" data-provider={provider} aria-labelledby={`emailTitle-${provider}`}>
       <header className="card-header hs-head">
-        <h2 className="card-title" id="gmailTitle">
-          {t("Kết nối Gmail — nhận chứng từ & gửi email", "Gmail connection — receive documents & send email")}{" "}
+        <h2 className="card-title" id={`emailTitle-${provider}`}>
+          {t(`Kết nối ${providerName} — nhận chứng từ & gửi email`, `${providerName} connection — receive documents & send email`)}{" "}
           <span className={`badge ${configured ? "badge-success" : "badge-warning"}`}>
             {configured ? t("Đã cấu hình", "Configured") : t("Chưa cấu hình", "Not configured")}
           </span>
         </h2>
         <span className="cell-sub">
-          {t("IMAP đọc email UNSEEN → tệp đính kèm vào hồ sơ lô (theo mã SHP/IMP) → OCR + workflow. Hướng dẫn tạo App Password:", "IMAP reads UNSEEN emails → attachments go to shipment files (by SHP/IMP code) → OCR + workflow. App Password guide:")} <code>docs/GMAIL.md</code>. {t("Không cần Outlook trên Linux.", "No Outlook needed on Linux.")}
+          {t("IMAP đọc email UNSEEN → tệp đính kèm vào hồ sơ lô (theo mã SHP/IMP) → OCR + workflow. Hướng dẫn:", "IMAP reads UNSEEN emails → attachments go to shipment files (by SHP/IMP code) → OCR + workflow. Guide:")} <code>{docsPath}</code>. {isOutlook ? t("Microsoft 365 / Outlook.com dùng OAuth2 (bắt buộc).", "Microsoft 365 / Outlook.com uses OAuth2 (required).") : t("Không cần Outlook trên Linux.", "No Outlook needed on Linux.")}
         </span>
       </header>
 
-      {statusQuery.isLoading && <p className="empty-note">{t("Đang kiểm tra cấu hình Gmail…", "Checking Gmail configuration…")}</p>}
+      {statusQuery.isLoading && <p className="empty-note">{t(`Đang kiểm tra cấu hình ${providerName}…`, `Checking ${providerName} configuration…`)}</p>}
       {statusQuery.error && <Banner kind="error">{errorText(statusQuery.error)}</Banner>}
       {message && <Banner kind="success">{message}</Banner>}
       {error && <Banner kind="error">{error}</Banner>}
 
       {status && !configured && (
         <Banner kind="info">
-          {t("Chưa cấu hình Gmail — thêm", "Gmail is not configured — add")} <code>GMAIL_ADDRESS</code> + <code>GMAIL_APP_PASSWORD</code> ({t("hoặc", "or")}{" "}
-          <code>GMAIL_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN</code>) {t("vào", "to")} <code>backend/.env</code> {t("rồi khởi động lại backend.", "and restart the backend.")}
-          {" "}{t("Xem", "See")} <code>docs/GMAIL.md</code> {t("để tạo App Password Gmail (không cần Outlook trên Linux).", "to create a Gmail App Password (no Outlook needed on Linux).")}
+          {isOutlook ? (
+            <>
+              {t("Chưa cấu hình Outlook — thêm", "Outlook is not configured — add")} <code>OUTLOOK_ADDRESS</code> +{" "}
+              <code>OUTLOOK_OAUTH_CLIENT_ID</code> / <code>OUTLOOK_OAUTH_CLIENT_SECRET</code> /{" "}
+              <code>OUTLOOK_OAUTH_REFRESH_TOKEN</code> ({t("OAuth2 bắt buộc; Microsoft đã tắt basic auth/App Password", "OAuth2 is required; Microsoft disabled basic auth/App passwords")}){" "}
+              {t("vào", "to")} <code>backend/.env</code> {t("rồi khởi động lại backend.", "and restart the backend.")}{" "}
+              {t("Xem", "See")} <code>{docsPath}</code> {t("để tạo Azure app + refresh token.", "to create an Azure app + refresh token.")}
+            </>
+          ) : (
+            <>
+              {t("Chưa cấu hình Gmail — thêm", "Gmail is not configured — add")} <code>GMAIL_ADDRESS</code> + <code>GMAIL_APP_PASSWORD</code> ({t("hoặc", "or")}{" "}
+              <code>GMAIL_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN</code>) {t("vào", "to")} <code>backend/.env</code> {t("rồi khởi động lại backend.", "and restart the backend.")}
+              {" "}{t("Xem", "See")} <code>{docsPath}</code> {t("để tạo App Password Gmail (không cần Outlook trên Linux).", "to create a Gmail App Password (no Outlook needed on Linux).")}
+            </>
+          )}
         </Banner>
       )}
 
       {status && authBlocked && (
         <Banner kind="error">
-          {t("Gmail thật đang bị chặn vì backend chạy", "Live Gmail is blocked because the backend runs")} <code>AUTH_MODE=dev</code> {t("(token demo dễ đoán). Đặt", "(predictable demo tokens). Set")}{" "}
-          <code>GMAIL_ALLOW_DEV_AUTH=true</code> {t("trong", "in")} <code>backend/.env</code> {t("nếu chỉ chạy local/kiểm thử rồi khởi động lại, hoặc dùng", "for local/testing only then restart, or use")}{" "}
+          {t(`${providerName} thật đang bị chặn vì backend chạy`, `Live ${providerName} is blocked because the backend runs`)} <code>AUTH_MODE=dev</code> {t("(token demo dễ đoán). Đặt", "(predictable demo tokens). Set")}{" "}
+          <code>{envPrefix}_ALLOW_DEV_AUTH=true</code> {t("trong", "in")} <code>backend/.env</code> {t("nếu chỉ chạy local/kiểm thử rồi khởi động lại, hoặc dùng", "for local/testing only then restart, or use")}{" "}
           <code>AUTH_MODE=oidc</code>.
         </Banner>
       )}
@@ -182,16 +198,16 @@ export function GmailCard() {
           <h3 className="sub-title">{t("Gửi email thử (SMTP)", "Send test email (SMTP)")}</h3>
           <div className="gmail-send-grid">
             <div className="field">
-              <label htmlFor="gmail-to">{t("Người nhận", "Recipient")}</label>
-              <input id="gmail-to" className="input" value={to} onChange={(e) => setTo(e.target.value)} placeholder={status.opsEmail || "ops@example.com"} />
+              <label htmlFor={`gmail-to-${provider}`}>{t("Người nhận", "Recipient")}</label>
+              <input id={`gmail-to-${provider}`} className="input" value={to} onChange={(e) => setTo(e.target.value)} placeholder={status.opsEmail || "ops@example.com"} />
             </div>
             <div className="field">
-              <label htmlFor="gmail-subject">{t("Tiêu đề", "Subject")}</label>
-              <input id="gmail-subject" className="input" value={subject} onChange={(e) => setSubject(e.target.value)} />
+              <label htmlFor={`gmail-subject-${provider}`}>{t("Tiêu đề", "Subject")}</label>
+              <input id={`gmail-subject-${provider}`} className="input" value={subject} onChange={(e) => setSubject(e.target.value)} />
             </div>
             <div className="field gmail-body-field">
-              <label htmlFor="gmail-body">{t("Nội dung", "Body")}</label>
-              <textarea id="gmail-body" className="input" rows={2} value={body} onChange={(e) => setBody(e.target.value)} />
+              <label htmlFor={`gmail-body-${provider}`}>{t("Nội dung", "Body")}</label>
+              <textarea id={`gmail-body-${provider}`} className="input" rows={2} value={body} onChange={(e) => setBody(e.target.value)} />
             </div>
             <button type="button" className="btn btn-primary btn-sm gmail-send-btn" disabled={sendMail.isPending || !subject.trim() || !body.trim()} onClick={() => void doSend()}>
               {sendMail.isPending ? t("Đang gửi…", "Sending…") : t("Gửi email thử", "Send test email")}
@@ -202,7 +218,7 @@ export function GmailCard() {
 
       <div className="gmail-intake">
         <h3 className="sub-title">
-          {t("Email Gmail gần đây", "Recent Gmail emails")} <span className="badge badge-neutral">{intake.length}</span>
+          {t(`Email ${providerName} gần đây`, `Recent ${providerName} emails`)} <span className="badge badge-neutral">{intake.length}</span>
         </h3>
         {intakeQuery.isLoading && <p className="empty-note">{t("Đang tải nhật ký email…", "Loading email log…")}</p>}
         {intakeQuery.error && (

@@ -97,6 +97,27 @@ class Settings(BaseSettings):
     backup_retain: int = 10
     gmail_allow_dev_auth: bool = False  # Gmail thật bị chặn mặc định ở AUTH_MODE=dev (token demo dễ đoán); bật true chỉ khi chạy local
     gmail_allowed_senders: str = ""  # danh sách email/domain cho phép (vd a@x.com,@khach.vn); rỗng = chỉ email có trong Danh bạ
+    # Nhà cung cấp email: gmail (mặc định) hoặc outlook (Microsoft 365/Outlook.com - OAuth2 bắt buộc)
+    mail_provider: str = "gmail"  # gmail | outlook (dùng cho các endpoint /email/* nếu gọi không chỉ định provider)
+    mail_send_provider: str = ""  # provider cho workflow action send_email (rỗng = gmail nếu cấu hình, không thì outlook)
+    # Outlook / Microsoft 365 (OAuth2 XOAUTH2; không còn App Password/basic auth cho IMAP/SMTP)
+    outlook_address: str = ""
+    outlook_oauth_client_id: str = ""
+    outlook_oauth_client_secret: str = ""
+    outlook_oauth_refresh_token: str = ""
+    outlook_tenant: str = "common"  # common | consumers | <tenant-id>
+    outlook_imap_host: str = "outlook.office365.com"
+    outlook_imap_port: int = 993
+    outlook_smtp_host: str = "smtp.office365.com"
+    outlook_smtp_port: int = 587
+    outlook_intake_folder: str = "INBOX"
+    outlook_poll_seconds: int = 0
+    outlook_max_messages: int = 10
+    outlook_default_shipment: str = ""
+    outlook_ops_email: str = ""
+    outlook_allowed_senders: str = ""
+    outlook_allow_dev_auth: bool = False
+    outlook_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

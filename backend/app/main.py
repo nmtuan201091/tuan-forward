@@ -91,26 +91,35 @@ def _stream_user_still_valid(user: auth.CurrentUser) -> bool:
     return True
 
 
-def _gmail_poll_once() -> None:
+def _email_poll_once(provider: str) -> None:
     with SessionLocal() as db:
-        try:
-            gmail.sync_inbox(db)
-        except (gmail.GmailNotConfigured, gmail.GmailAuthBlocked):
-            return
-        except Exception:  # noqa: BLE001
-            logger.exception("Gmail poll lỗi")
+        with gmail.use_provider(provider):
+            try:
+                gmail.sync_inbox(db)
+            except (gmail.GmailNotConfigured, gmail.GmailAuthBlocked):
+                return
+            except Exception:  # noqa: BLE001
+                logger.exception("%s poll lỗi", provider)
 
 
-async def _gmail_poll_loop() -> None:
-    interval = max(10, int(settings.gmail_poll_seconds or 0))
+def _gmail_poll_once() -> None:
+    _email_poll_once("gmail")
+
+
+async def _email_poll_loop(provider: str, seconds: int) -> None:
+    interval = max(10, int(seconds or 10))
     while True:
         await asyncio.sleep(interval)
         try:
-            await asyncio.to_thread(_gmail_poll_once)
+            await asyncio.to_thread(_email_poll_once, provider)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
-            logger.exception("Gmail poll loop lỗi")
+            logger.exception("%s poll loop lỗi", provider)
+
+
+async def _gmail_poll_loop() -> None:
+    await _email_poll_loop("gmail", int(settings.gmail_poll_seconds or 0))
 
 
 def _workflow_scheduler_once() -> None:
@@ -204,12 +213,15 @@ async def lifespan(_app: FastAPI):
         except Exception:  # noqa: BLE001
             logger.exception("Outbox dispatch lúc startup lỗi")
     poller: asyncio.Task | None = None
+    outlook_poller: asyncio.Task | None = None
     scheduler: asyncio.Task | None = None
     outbox_task: asyncio.Task | None = None
     backup_task: asyncio.Task | None = None
     redis_handle = None
-    if int(settings.gmail_poll_seconds or 0) > 0 and gmail.is_configured() and not gmail.live_auth_blocked():
-        poller = asyncio.create_task(_gmail_poll_loop())
+    if int(settings.gmail_poll_seconds or 0) > 0 and gmail.provider_configured("gmail") and not gmail.provider_blocked("gmail"):
+        poller = asyncio.create_task(_email_poll_loop("gmail", int(settings.gmail_poll_seconds or 0)))
+    if int(settings.outlook_poll_seconds or 0) > 0 and gmail.provider_configured("outlook") and not gmail.provider_blocked("outlook"):
+        outlook_poller = asyncio.create_task(_email_poll_loop("outlook", int(settings.outlook_poll_seconds or 0)))
     if int(settings.workflow_scheduler_seconds or 0) > 0:
         scheduler = asyncio.create_task(_workflow_scheduler_loop())
     if int(settings.outbox_dispatch_seconds or 0) > 0:
@@ -222,7 +234,7 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         realtime.stop_redis_listener(redis_handle)
-        for task in (poller, scheduler, outbox_task, backup_task):
+        for task in (poller, outlook_poller, scheduler, outbox_task, backup_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -1323,61 +1335,102 @@ def list_runs_for_workflow(
     ).all()
 
 
-@app.get("/email/status", response_model=schemas.GmailStatusOut)
-def gmail_status(_user=Depends(auth.get_current_user)):
-    return gmail.status()
+def _email_provider_label(provider: str) -> str:
+    return "Outlook" if provider == "outlook" else "Gmail"
 
 
-@app.get("/email/intake", response_model=list[schemas.EmailIntakeOut])
-def gmail_intake(
-    limit: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    _user=Depends(auth.get_current_user),
-):
+def _email_status_for(provider: str) -> dict:
+    with gmail.use_provider(provider):
+        return gmail.status()
+
+
+def _email_intake_for(db: Session, provider: str, limit: int):
     return db.scalars(
-        select(models.EmailIntake).order_by(models.EmailIntake.processed_at.desc(), models.EmailIntake.id.desc()).limit(limit)
+        select(models.EmailIntake)
+        .where(models.EmailIntake.provider == provider)
+        .order_by(models.EmailIntake.processed_at.desc(), models.EmailIntake.id.desc())
+        .limit(limit)
     ).all()
 
 
-@app.post("/email/sync", response_model=schemas.GmailSyncOut)
-def gmail_sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    try:
+def _email_sync_for(db: Session, provider: str, user):
+    with gmail.use_provider(provider):
         return gmail.sync_inbox(db, actor=user)
-    except gmail.GmailAuthBlocked as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except gmail.GmailNotConfigured as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"Không đồng bộ được Gmail: {exc}") from exc
 
 
-@app.post("/email/test-connection", response_model=schemas.GmailConnectionTestOut)
-def gmail_test_connection(_admin=Depends(auth.require_admin)):
-    try:
+def _email_test_for(provider: str) -> dict:
+    with gmail.use_provider(provider):
         return gmail.test_connection()
-    except gmail.GmailAuthBlocked as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except gmail.GmailNotConfigured as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"Kiểm tra kết nối Gmail lỗi: {exc}") from exc
 
 
-@app.post("/email/send", response_model=schemas.GmailSendOut)
-def gmail_send(payload: schemas.GmailSendIn, admin=Depends(auth.require_admin), db: Session = Depends(get_db)):
-    try:
-        result = gmail.send_email(payload.to, payload.subject, payload.body, payload.cc)
-    except gmail.GmailAuthBlocked as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except gmail.GmailNotConfigured as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"Gửi email lỗi: {exc}") from exc
-    log_audit(db, admin, "Gửi email", "email", result.get("message_id", ""), {"to": payload.to, "subject": payload.subject[:200]})
-    db.commit()
-    return result
+def _email_send_for(provider: str, payload: schemas.GmailSendIn) -> dict:
+    with gmail.use_provider(provider):
+        return gmail.send_email(payload.to, payload.subject, payload.body, payload.cc)
+
+
+def _email_routes(prefix: str, provider: str) -> None:
+    label = _email_provider_label(provider)
+
+    @app.get(f"{prefix}/status", response_model=schemas.GmailStatusOut, name=f"{provider}_status")
+    def _status(_user=Depends(auth.get_current_user)):
+        return _email_status_for(provider)
+
+    @app.get(f"{prefix}/intake", response_model=list[schemas.EmailIntakeOut], name=f"{provider}_intake")
+    def _intake(
+        limit: int = Query(default=20, ge=1, le=100),
+        db: Session = Depends(get_db),
+        _user=Depends(auth.get_current_user),
+    ):
+        return _email_intake_for(db, provider, limit)
+
+    @app.post(f"{prefix}/sync", response_model=schemas.GmailSyncOut, name=f"{provider}_sync")
+    def _sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+        try:
+            return _email_sync_for(db, provider, user)
+        except gmail.GmailAuthBlocked as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except gmail.GmailNotConfigured as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"Không đồng bộ được {label}: {exc}") from exc
+
+    @app.post(f"{prefix}/test-connection", response_model=schemas.GmailConnectionTestOut, name=f"{provider}_test")
+    def _test(_admin=Depends(auth.require_admin)):
+        try:
+            return _email_test_for(provider)
+        except gmail.GmailAuthBlocked as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except gmail.GmailNotConfigured as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"Kiểm tra kết nối {label} lỗi: {exc}") from exc
+
+    @app.post(f"{prefix}/send", response_model=schemas.GmailSendOut, name=f"{provider}_send")
+    def _send(payload: schemas.GmailSendIn, admin=Depends(auth.require_admin), db: Session = Depends(get_db)):
+        try:
+            result = _email_send_for(provider, payload)
+        except gmail.GmailAuthBlocked as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except gmail.GmailNotConfigured as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"Gửi email lỗi: {exc}") from exc
+        log_audit(
+            db,
+            admin,
+            "Gửi email",
+            "email",
+            result.get("message_id", ""),
+            {"to": payload.to, "subject": payload.subject[:200], "provider": provider},
+        )
+        db.commit()
+        return result
+
+
+_email_routes("/email", "gmail")
+_email_routes("/outlook", "outlook")
 
 
 @app.get("/vision-feeds", response_model=list[schemas.VisionFeedOut])

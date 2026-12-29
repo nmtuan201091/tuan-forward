@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%20118%20%C2%B7%20E2E%2099%2F99-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%20123%20%C2%B7%20E2E%2099%2F99-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-66%2F66%20%C2%B7%2022%2F22-1c6b45)
 
 </div>
@@ -16,9 +16,9 @@
 
 TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder: theo dõi lô hàng, cut-off, cảnh báo rủi ro, hồ sơ chứng từ, duyệt nhiều cấp, đối soát Debit Note với rate card hợp đồng, quản lý danh bạ và phân quyền **Quản trị / Nhân viên**. Toàn bộ dữ liệu là **dữ liệu mẫu** phục vụ demo & kiểm thử.
 
-- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (10 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
+- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (11 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
 - **Frontend:** React 19 + Vite 6 + TypeScript strict, TanStack Query v5, TanStack Table v8 + Virtual v3, React Hook Form + Zod v4, React Router v7, `oidc-client-ts`.
-- **Chất lượng:** pytest **118 passed** trên cả SQLite & PostgreSQL (10 migration, `alembic check` sạch; test OCR thật tự skip nếu thiếu Tesseract), E2E Chromium **99/99 PASS**, QA responsive **66/66** & contrast **22/22** WCAG AA (light/dark) — E2E/QA đã chạy lại qua Docker stack; CI GitHub Actions, tài liệu vận hành đầy đủ.
+- **Chất lượng:** pytest **123 passed** trên cả SQLite & PostgreSQL (11 migration, `alembic check` sạch; test OCR thật tự skip nếu thiếu Tesseract), E2E Chromium **99/99 PASS**, QA responsive **66/66** & contrast **22/22** WCAG AA (light/dark) — E2E/QA đã chạy lại qua Docker stack; CI GitHub Actions, tài liệu vận hành đầy đủ.
 
 ## Ảnh giao diện
 
@@ -95,6 +95,14 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 - **Kiểm thử:** `tests/test_gmail.py` **13 test** (dùng fake IMAP/SMTP — **chưa gọi Gmail thật**) → pytest **118 passed** SQLite & PostgreSQL (10 migration, `alembic check` sạch); E2E **99/99 PASS**; QA responsive **66/66** & contrast **22/22** ALL PASS; mock probe OK.
 - **Giới hạn:** chỉ Gmail (chưa Outlook/Office 365/Microsoft Graph, Zalo OA); poll UNSEEN (không IDLE push tức thời), 1 hộp thư; cấu hình qua `.env` + restart (chưa có UI lưu credential); email `unmatched`/`rejected` được dedupe theo Message-ID nên không tự nhập lại; **chưa test với tài khoản Gmail thật**; bật Gmail thật ở local `AUTH_MODE=dev` cần `GMAIL_ALLOW_DEV_AUTH=true` + `GMAIL_ALLOWED_SENDERS` (hoặc thêm email vào Danh bạ).
 
+### Kết nối Outlook / Microsoft 365 (OAuth2 IMAP/SMTP) — hỗ trợ song song với Gmail
+- **Hỗ trợ đồng thời Gmail + Outlook:** provider `outlook` dùng chung pipeline intake/OCR/workflow với Gmail nhưng có bộ cấu hình/host/endpoint/UI riêng: API `/outlook/status|intake|sync|test-connection|send`; bảng `email_intake` thêm cột `provider` (migration `449b1ec0e533_email_intake_provider`, tổng 11 migration); trang `/workflows` hiển thị 2 thẻ **Kết nối Gmail** + **Kết nối Outlook**.
+- **OAuth2 bắt buộc** (Microsoft đã tắt basic auth/App Password cho IMAP/SMTP): token qua `https://login.microsoftonline.com/{OUTLOOK_TENANT}/oauth2/v2.0/token`, scope `https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access`; `OUTLOOK_TENANT=consumers` cho @outlook.com/@hotmail.com, `common` hoặc tenant-id cho Microsoft 365; IMAP `outlook.office365.com:993` SSL, SMTP `smtp.office365.com:587` STARTTLS (xác minh chứng chỉ) + XOAUTH2.
+- **Script lấy refresh token:** `backend/scripts/outlook_oauth_setup.py` (Authorization Code + PKCE, loopback `http://localhost:53682/callback`) — hướng dẫn tạo Azure App Registration & quyền trong **[docs/OUTLOOK.md](docs/OUTLOOK.md)**.
+- **Cấu hình:** `OUTLOOK_ADDRESS`, `OUTLOOK_OAUTH_CLIENT_ID`, `OUTLOOK_OAUTH_CLIENT_SECRET` (có thể trống với public client PKCE), `OUTLOOK_OAUTH_REFRESH_TOKEN`, `OUTLOOK_TENANT`, `OUTLOOK_IMAP_HOST/PORT`, `OUTLOOK_SMTP_HOST/PORT`, `OUTLOOK_INTAKE_FOLDER`, `OUTLOOK_POLL_SECONDS`, `OUTLOOK_MAX_MESSAGES`, `OUTLOOK_DEFAULT_SHIPMENT`, `OUTLOOK_OPS_EMAIL`, `OUTLOOK_ALLOWED_SENDERS`, `OUTLOOK_ALLOW_DEV_AUTH`, `OUTLOOK_TIMEOUT_SECONDS`; `MAIL_SEND_PROVIDER` chọn provider cho workflow `send_email` (mặc định Gmail nếu cấu hình, không thì Outlook; `params.provider` ghi đè). Cùng các quy tắc bảo mật Gmail: allowlist người gửi/Danh bạ → `rejected`, chặn `AUTH_MODE=dev` trừ `<PROVIDER>_ALLOW_DEV_AUTH=true`, `BODY.PEEK[]` + claim + ack sau ghi DB, mã lô sai/nhiều mã → `unmatched`.
+- **Docker:** `docker-compose.yml` đã forward toàn bộ `OUTLOOK_*`, `MAIL_*` (và `GMAIL_*`); đặt biến trong `.env` cạnh `docker-compose.yml` rồi `docker compose up -d api`.
+- **Kiểm thử:** `tests/test_outlook.py` 5 test (fake IMAP/SMTP/OAuth): tách biệt provider + dev-auth block + 403; token Microsoft tenant/scope/cache; IMAP SSL + SMTP STARTTLS 587 thứ tự EHLO→STARTTLS→EHLO→AUTH XOAUTH2; sync nhập tệp OCR/workflow/notification + từ chối người gửi lạ + lọc intake theo provider; send/test-connection + phân quyền. Tổng **123 passed** SQLite & PostgreSQL (11 migration, alembic check sạch); frontend typecheck/build PASS; E2E **99/99 ALL PASS** & QA **66/66 + 22/22** trên local sau khi thêm thẻ Outlook. **Chưa test với tài khoản Outlook/Microsoft 365 thật** (cần Azure app + refresh token như docs/OUTLOOK.md); mỗi provider 1 hộp thư, chưa Graph API/IDLE push.
+
 ### Chứng từ, cước & danh bạ
 - **Kiểm soát bảng giá cước:** CRUD Debit Note (tự tính chênh lệch theo từng dòng phí), chạy đối soát, CRUD **rate card** hợp đồng (8 mẫu seed).
 - **Danh bạ:** CRUD khách hàng/hãng tàu/nhà xe/đại lý, validate Zod, **nhập/xuất CSV** (upsert theo email, báo lỗi từng dòng).
@@ -111,7 +119,7 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 
 | Tầng | Công nghệ |
 | --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (10 migration), PyJWT, httpx, boto3, psycopg, pgserver, redis (tùy chọn), openpyxl (ECUS XLSX); OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (11 migration), PyJWT, httpx, boto3, psycopg, pgserver, redis (tùy chọn), openpyxl (ECUS XLSX); OCR **Tesseract local** + poppler-utils (pdftotext/pdftoppm) |
 | Frontend | React 19, Vite 6, TypeScript strict, TanStack Query v5, TanStack Table v8, TanStack Virtual v3, React Hook Form, Zod v4, React Router v7, oidc-client-ts |
 | Dữ liệu & hạ tầng | PostgreSQL 16 (production/test) · SQLite (dev nhanh) · Docker Compose (web nginx + api + db; profile `oidc` Keycloak, `s3` MinIO) |
 | Kiểm thử | pytest, FastAPI TestClient, E2E Chromium qua CDP (không phụ thuộc Playwright), QA responsive/contrast scripts |
@@ -191,7 +199,7 @@ node scripts/qa-responsive.cjs && node scripts/qa-contrast.cjs
 ## Cấu trúc thư mục
 
 ```text
-backend/              FastAPI app, models/schemas, Alembic migrations (10), seed, tests, scripts (backup, ingest_ecus, with_pg, setup_tesseract), knowledge/ (RAG + ECUS), realtime.py (SSE + Redis tùy chọn), workflow_engine.py (engine + outbox), gmail.py (Gmail IMAP/SMTP), document_ingest.py, storage local/S3
+backend/              FastAPI app, models/schemas, Alembic migrations (11), seed, tests, scripts (backup, ingest_ecus, with_pg, setup_tesseract, outlook_oauth_setup), knowledge/ (RAG + ECUS), realtime.py (SSE + Redis tùy chọn), workflow_engine.py (engine + outbox), gmail.py (Gmail IMAP/SMTP), document_ingest.py, storage local/S3
 frontend/             React + Vite + TS: src/ (pages, components, auth, api, lib, styles), scripts/ (e2e + qa responsive/contrast)
 deploy/keycloak/      Realm export tunforwarder-web PKCE + hướng dẫn Keycloak OIDC (profile `oidc`)
 .github/workflows/    GitHub Actions CI (ci.yml — copy từ deploy/ci)

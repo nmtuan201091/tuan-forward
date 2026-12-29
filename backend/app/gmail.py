@@ -11,6 +11,7 @@
   sync tay chạy đồng thời.
 """
 import base64
+import contextvars
 import email as email_lib
 import imaplib
 import re
@@ -18,10 +19,12 @@ import smtplib
 import ssl
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from email.header import decode_header
 from email.message import EmailMessage
 from email.utils import make_msgid, parseaddr, parsedate_to_datetime
+from types import SimpleNamespace
 
 import httpx
 from sqlalchemy import select
@@ -34,6 +37,94 @@ from .config import settings
 
 SHIPMENT_CODE_RE = re.compile(r"\b((?:SHP|IMP)-\d{6})\b", re.IGNORECASE)
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+_PROVIDER_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("mail_provider", default="gmail")
+_PROVIDER_ALIASES = {
+    "gmail": "gmail", "google": "gmail",
+    "outlook": "outlook", "microsoft": "outlook", "office365": "outlook", "office 365": "outlook",
+    "hotmail": "outlook", "outlook.com": "outlook", "microsoft365": "outlook",
+}
+
+
+def _norm_provider(value: str | None) -> str:
+    return _PROVIDER_ALIASES.get(str(value or "").strip().lower(), "gmail")
+
+
+def current_provider() -> str:
+    return _norm_provider(_PROVIDER_CTX.get())
+
+
+@contextmanager
+def use_provider(provider: str | None = "gmail"):
+    token = _PROVIDER_CTX.set(_norm_provider(provider))
+    try:
+        yield
+    finally:
+        _PROVIDER_CTX.reset(token)
+
+
+def _cfg() -> SimpleNamespace:
+    if current_provider() == "outlook":
+        return SimpleNamespace(
+            provider="outlook", label="Outlook", env_prefix="OUTLOOK", docs="docs/OUTLOOK.md", oauth_only=True,
+            address=(settings.outlook_address or "").strip(), app_password="",
+            oauth_client_id=(settings.outlook_oauth_client_id or "").strip(),
+            oauth_client_secret=(settings.outlook_oauth_client_secret or "").strip(),
+            oauth_refresh_token=(settings.outlook_oauth_refresh_token or "").strip(),
+            tenant=(settings.outlook_tenant or "common").strip() or "common",
+            imap_host=settings.outlook_imap_host, imap_port=int(settings.outlook_imap_port),
+            smtp_host=settings.outlook_smtp_host, smtp_port=int(settings.outlook_smtp_port), smtp_starttls=True,
+            intake_folder=(settings.outlook_intake_folder or "INBOX").strip() or "INBOX",
+            poll_seconds=int(settings.outlook_poll_seconds or 0), max_messages=int(settings.outlook_max_messages or 10),
+            default_shipment=(settings.outlook_default_shipment or "").strip(),
+            ops_email=(settings.outlook_ops_email or "").strip(),
+            allowed_senders=(settings.outlook_allowed_senders or "").strip(),
+            allow_dev_auth=bool(settings.outlook_allow_dev_auth), timeout=float(settings.outlook_timeout_seconds or 20.0),
+        )
+    return SimpleNamespace(
+        provider="gmail", label="Gmail", env_prefix="GMAIL", docs="docs/GMAIL.md", oauth_only=False,
+        address=(settings.gmail_address or "").strip(), app_password=(settings.gmail_app_password or "").strip(),
+        oauth_client_id=(settings.gmail_oauth_client_id or "").strip(),
+        oauth_client_secret=(settings.gmail_oauth_client_secret or "").strip(),
+        oauth_refresh_token=(settings.gmail_oauth_refresh_token or "").strip(), tenant="",
+        imap_host=settings.gmail_imap_host, imap_port=int(settings.gmail_imap_port),
+        smtp_host=settings.gmail_smtp_host, smtp_port=int(settings.gmail_smtp_port), smtp_starttls=False,
+        intake_folder=(settings.gmail_intake_folder or "INBOX").strip() or "INBOX",
+        poll_seconds=int(settings.gmail_poll_seconds or 0), max_messages=int(settings.gmail_max_messages or 10),
+        default_shipment=(settings.gmail_default_shipment or "").strip(),
+        ops_email=(settings.gmail_ops_email or "").strip(),
+        allowed_senders=(settings.gmail_allowed_senders or "").strip(),
+        allow_dev_auth=bool(settings.gmail_allow_dev_auth), timeout=float(settings.gmail_timeout_seconds or 20.0),
+    )
+
+
+def ops_email() -> str:
+    return _cfg().ops_email
+
+
+def provider_configured(provider: str) -> bool:
+    with use_provider(provider):
+        return is_configured()
+
+
+def provider_blocked(provider: str) -> bool:
+    with use_provider(provider):
+        return is_configured() and live_auth_blocked()
+
+
+def resolve_send_provider(requested: str | None = None) -> str:
+    """Provider dùng cho workflow send_email: params.provider > MAIL_SEND_PROVIDER > gmail nếu cấu hình, không thì outlook."""
+    if (requested or "").strip():
+        return _norm_provider(requested)
+    configured_env = (settings.mail_send_provider or "").strip()
+    if configured_env:
+        return _norm_provider(configured_env)
+    if provider_configured("gmail"):
+        return "gmail"
+    if provider_configured("outlook"):
+        return "outlook"
+    return _norm_provider(settings.mail_provider)
 
 
 class GmailNotConfigured(RuntimeError):
@@ -49,41 +140,53 @@ def now_stamp() -> str:
 
 
 def auth_mode() -> str:
-    if (settings.gmail_oauth_client_id or "").strip() and (settings.gmail_oauth_client_secret or "").strip() and (settings.gmail_oauth_refresh_token or "").strip():
+    cfg = _cfg()
+    if cfg.provider == "outlook":
+        # Public client PKCE có thể không có client_secret; bắt buộc client_id + refresh_token
+        if cfg.oauth_client_id and cfg.oauth_refresh_token:
+            return "oauth2"
+        return ""
+    if cfg.oauth_client_id and cfg.oauth_client_secret and cfg.oauth_refresh_token:
         return "oauth2"
-    if (settings.gmail_app_password or "").strip():
+    if not cfg.oauth_only and cfg.app_password:
         return "app_password"
     return ""
 
 
 def is_configured() -> bool:
-    return bool((settings.gmail_address or "").strip() and auth_mode())
+    cfg = _cfg()
+    return bool(cfg.address and auth_mode())
 
 
 def live_auth_blocked() -> bool:
-    """Gmail thật (gửi/nhận mail) bị chặn ở AUTH_MODE=dev trừ khi bật rõ GMAIL_ALLOW_DEV_AUTH."""
-    return settings.auth_mode == "dev" and not bool(settings.gmail_allow_dev_auth)
+    """Email thật (gửi/nhận mail) bị chặn ở AUTH_MODE=dev trừ khi bật rõ <PROVIDER>_ALLOW_DEV_AUTH."""
+    cfg = _cfg()
+    return settings.auth_mode == "dev" and not bool(cfg.allow_dev_auth)
 
 
 def _configured_message() -> str:
+    cfg = _cfg()
+    if cfg.provider == "outlook":
+        return "Chưa cấu hình Outlook. Điền OUTLOOK_ADDRESS + OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN (OAuth2 bắt buộc) trong backend/.env rồi khởi động lại backend."
     return "Chưa cấu hình Gmail. Điền GMAIL_ADDRESS + GMAIL_APP_PASSWORD (hoặc GMAIL_OAUTH_*) trong backend/.env rồi khởi động lại backend."
 
 
 def _ensure_allowed_for_live() -> None:
+    cfg = _cfg()
     if not is_configured():
         raise GmailNotConfigured(_configured_message())
     if live_auth_blocked():
         raise GmailAuthBlocked(
-            "Gmail thật bị chặn ở AUTH_MODE=dev (token demo dễ đoán). Đặt GMAIL_ALLOW_DEV_AUTH=true nếu chỉ chạy local/kiểm thử, hoặc dùng AUTH_MODE=oidc."
+            f"{cfg.label} thật bị chặn ở AUTH_MODE=dev (token demo dễ đoán). Đặt {cfg.env_prefix}_ALLOW_DEV_AUTH=true nếu chỉ chạy local/kiểm thử, hoặc dùng AUTH_MODE=oidc."
         )
 
 
 def _allowed_sender_patterns() -> list[str]:
-    return [x.strip().lower() for x in (settings.gmail_allowed_senders or "").replace(";", ",").split(",") if x.strip()]
+    return [x.strip().lower() for x in _cfg().allowed_senders.replace(";", ",").split(",") if x.strip()]
 
 
 def sender_allowed(db: Session, sender: str) -> bool:
-    """Cho phép theo GMAIL_ALLOWED_SENDERS (email chính xác / @domain / domain), rỗng → email có trong Danh bạ."""
+    """Cho phép theo <PROVIDER>_ALLOWED_SENDERS (email chính xác / @domain / domain), rỗng → email có trong Danh bạ."""
     addr = parseaddr(sender or "")[1].strip().lower()
     if not addr or "@" not in addr:
         return False
@@ -108,56 +211,75 @@ def sender_allowed(db: Session, sender: str) -> bool:
 
 
 def status() -> dict:
+    cfg = _cfg()
     mode = auth_mode()
     configured = is_configured()
-    poll = int(settings.gmail_poll_seconds or 0)
     patterns = _allowed_sender_patterns()
     return {
+        "provider": cfg.provider,
         "configured": configured,
-        "address": (settings.gmail_address or "").strip(),
+        "address": cfg.address,
         "auth_mode": mode if configured else "",
-        "imap_host": settings.gmail_imap_host,
-        "smtp_host": settings.gmail_smtp_host,
-        "intake_folder": settings.gmail_intake_folder or "INBOX",
-        "poll_seconds": poll,
-        "intake_enabled": bool(configured and poll > 0 and not live_auth_blocked()),
-        "default_shipment": (settings.gmail_default_shipment or "").strip(),
-        "ops_email": (settings.gmail_ops_email or "").strip(),
-        "max_messages": int(settings.gmail_max_messages or 10),
-        "allow_dev_auth": bool(settings.gmail_allow_dev_auth),
+        "imap_host": cfg.imap_host,
+        "smtp_host": cfg.smtp_host,
+        "intake_folder": cfg.intake_folder,
+        "poll_seconds": cfg.poll_seconds,
+        "intake_enabled": bool(configured and cfg.poll_seconds > 0 and not live_auth_blocked()),
+        "default_shipment": cfg.default_shipment,
+        "ops_email": cfg.ops_email,
+        "max_messages": cfg.max_messages,
+        "allow_dev_auth": cfg.allow_dev_auth,
         "auth_blocked": bool(configured and live_auth_blocked()),
         "sender_policy": "allowlist" if patterns else ("contacts" if configured else ""),
-        "allowed_senders": (settings.gmail_allowed_senders or "").strip(),
+        "allowed_senders": cfg.allowed_senders,
     }
 
 
 # ---------------- Auth helpers ----------------
 
 
-_oauth_cache: dict = {"token": "", "exp": 0.0}
+_oauth_cache: dict[str, dict] = {}
 
 
 def _oauth_access_token(force: bool = False) -> str:
-    if not force and _oauth_cache["token"] and time.time() < float(_oauth_cache["exp"]) - 60:
-        return _oauth_cache["token"]
-    data = {
-        "client_id": settings.gmail_oauth_client_id,
-        "client_secret": settings.gmail_oauth_client_secret,
-        "refresh_token": settings.gmail_oauth_refresh_token,
-        "grant_type": "refresh_token",
-    }
+    cfg = _cfg()
+    cache_key = f"{cfg.provider}:{cfg.tenant}:{cfg.address}"
+    cached = _oauth_cache.get(cache_key) or {"token": "", "exp": 0.0}
+    if not force and cached["token"] and time.time() < float(cached["exp"]) - 60:
+        return cached["token"]
+    if cfg.provider == "outlook":
+        tenant = cfg.tenant or "common"
+        url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+        data = {
+            "client_id": cfg.oauth_client_id,
+            "refresh_token": cfg.oauth_refresh_token,
+            "grant_type": "refresh_token",
+            "scope": "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access",
+        }
+        if cfg.oauth_client_secret:
+            data["client_secret"] = cfg.oauth_client_secret
+        provider_name = "Microsoft OAuth"
+    else:
+        url = "https://oauth2.googleapis.com/token"
+        data = {
+            "client_id": cfg.oauth_client_id,
+            "client_secret": cfg.oauth_client_secret,
+            "refresh_token": cfg.oauth_refresh_token,
+            "grant_type": "refresh_token",
+        }
+        provider_name = "Google OAuth"
     try:
-        with httpx.Client(timeout=settings.gmail_timeout_seconds) as client:
-            resp = client.post("https://oauth2.googleapis.com/token", data=data)
+        with httpx.Client(timeout=cfg.timeout) as client:
+            resp = client.post(url, data=data)
     except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"Không gọi được Google OAuth token: {exc}") from exc
+        raise RuntimeError(f"Không gọi được {provider_name} token: {exc}") from exc
     if resp.status_code >= 400:
-        raise RuntimeError(f"Không lấy được access token Gmail OAuth2 (HTTP {resp.status_code}).")
+        raise RuntimeError(f"Không lấy được access token {cfg.label} OAuth2 (HTTP {resp.status_code}).")
     payload = resp.json()
     token = payload.get("access_token") or ""
     if not token:
-        raise RuntimeError("Google OAuth2 không trả access_token.")
-    _oauth_cache.update({"token": token, "exp": time.time() + int(payload.get("expires_in", 3600))})
+        raise RuntimeError(f"{provider_name} không trả access_token.")
+    _oauth_cache[cache_key] = {"token": token, "exp": time.time() + int(payload.get("expires_in", 3600))}
     return token
 
 
@@ -167,38 +289,47 @@ def _ssl_context() -> ssl.SSLContext:
 
 
 def _connect_imap():
+    cfg = _cfg()
     conn = imaplib.IMAP4_SSL(
-        settings.gmail_imap_host,
-        int(settings.gmail_imap_port),
+        cfg.imap_host,
+        cfg.imap_port,
         ssl_context=_ssl_context(),
-        timeout=settings.gmail_timeout_seconds,
+        timeout=cfg.timeout,
     )
     if auth_mode() == "oauth2":
         token = _oauth_access_token()
-        auth = f"user={settings.gmail_address}\x01auth=Bearer {token}\x01\x01".encode()
+        auth = f"user={cfg.address}\x01auth=Bearer {token}\x01\x01".encode()
         conn.authenticate("XOAUTH2", lambda _challenge: auth)
     else:
-        conn.login(settings.gmail_address, (settings.gmail_app_password or "").replace(" ", ""))
+        conn.login(cfg.address, (cfg.app_password or "").replace(" ", ""))
     return conn
 
 
 def _connect_smtp():
-    smtp = smtplib.SMTP_SSL(
-        settings.gmail_smtp_host,
-        int(settings.gmail_smtp_port),
-        context=_ssl_context(),
-        timeout=settings.gmail_timeout_seconds,
-    )
-    # EHLO trước khi AUTH (đặc biệt XOAUTH2 dùng docmd AUTH — không tự EHLO như smtp.login())
-    smtp.ehlo_or_helo_if_needed()
+    cfg = _cfg()
+    if cfg.smtp_starttls and cfg.smtp_port != 465:
+        # Outlook/Microsoft 365: STARTTLS trên cổng 587 (không dùng SMTPS 465)
+        smtp = smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=cfg.timeout)
+        smtp.ehlo()
+        smtp.starttls(context=_ssl_context())
+        smtp.ehlo_or_helo_if_needed()
+    else:
+        smtp = smtplib.SMTP_SSL(
+            cfg.smtp_host,
+            cfg.smtp_port,
+            context=_ssl_context(),
+            timeout=cfg.timeout,
+        )
+        # EHLO trước khi AUTH (đặc biệt XOAUTH2 dùng docmd AUTH — không tự EHLO như smtp.login())
+        smtp.ehlo_or_helo_if_needed()
     if auth_mode() == "oauth2":
         token = _oauth_access_token()
-        xoauth = f"user={settings.gmail_address}\x01auth=Bearer {token}\x01\x01"
+        xoauth = f"user={cfg.address}\x01auth=Bearer {token}\x01\x01"
         code, resp = smtp.docmd("AUTH", "XOAUTH2 " + base64.b64encode(xoauth.encode()).decode())
         if int(code) != 235:
             raise RuntimeError(f"SMTP XOAUTH2 thất bại: {code} {resp}")
     else:
-        smtp.login(settings.gmail_address, (settings.gmail_app_password or "").replace(" ", ""))
+        smtp.login(cfg.address, (cfg.app_password or "").replace(" ", ""))
     return smtp
 
 
@@ -298,8 +429,9 @@ def _imap_mailbox(name: str | None) -> str:
 def _fetch_messages(limit: int | None = None) -> list[dict]:
     """Tải email UNSEEN bằng BODY.PEEK[] (KHÔNG đánh dấu đã đọc); sync_inbox chỉ ack sau khi ghi DB bền vững."""
     _ensure_allowed_for_live()
-    max_msgs = max(1, int(limit or settings.gmail_max_messages or 10))
-    folder = settings.gmail_intake_folder or "INBOX"
+    cfg = _cfg()
+    max_msgs = max(1, int(limit or cfg.max_messages or 10))
+    folder = cfg.intake_folder
     conn = _connect_imap()
     messages: list[dict] = []
     try:
@@ -379,7 +511,7 @@ def _resolve_shipment(db: Session, codes: list[str]) -> tuple[models.Shipment | 
         if ship is None or ship.deleted_at is not None:
             return None, code, f"Không tìm thấy lô {code} trong hệ thống."
         return ship, code, ""
-    default_id = (settings.gmail_default_shipment or "").strip()
+    default_id = _cfg().default_shipment
     if default_id:
         ship = db.get(models.Shipment, default_id)
         if ship is None or ship.deleted_at is not None:
@@ -393,7 +525,10 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
     from . import document_ingest, workflow_engine
     from .auth import CurrentUser
 
-    intake_actor = actor or CurrentUser(name="Gmail (tự động)", email=(settings.gmail_address or "").strip(), role="admin", mode="dev")
+    cfg = _cfg()
+    intake_actor = actor or CurrentUser(name=f"{cfg.label} (tự động)", email=cfg.address, role="admin", mode="dev")
+    sync_action = f"Đồng bộ {cfg.label}"
+    rejected_title = f"Email {cfg.label} bị từ chối"
     result = {
         "configured": True,
         "processed": 0,
@@ -407,7 +542,7 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
         "message": "",
     }
     messages = _fetch_messages(limit)
-    folder = settings.gmail_intake_folder or "INBOX"
+    folder = cfg.intake_folder
     ack_uids: list[str] = []
     for msg in messages:
         result["processed"] += 1
@@ -420,6 +555,7 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
         # 1) Claim Message-ID trước khi có side effect (chống trùng khi poller + sync tay chạy đồng thời)
         row = models.EmailIntake(
             id=f"em-{uuid.uuid4().hex[:10]}",
+            provider=cfg.provider,
             message_id=mid,
             sender=sender,
             subject=subject,
@@ -457,12 +593,12 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                     row.processed_at = now_stamp()
                     realtime.queue_notification(
                         db,
-                        "Email Gmail bị từ chối",
+                        rejected_title,
                         f"{sender or '?'} — {subject or '(không tiêu đề)'}: người gửi không nằm trong danh sách cho phép.",
                         "email",
                         "admin",
                     )
-                    log_audit(db, intake_actor, "Đồng bộ Gmail", "email", row.id, {"status": row.status, "sender": sender})
+                    log_audit(db, intake_actor, sync_action, "email", row.id, {"status": row.status, "sender": sender})
                     db.commit()
                     result["messages"].append(row)
                 result["rejected"] += 1
@@ -482,7 +618,7 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                     row.shipment_id = ship.id if ship is not None else used_code
                     row.error = "Email không có tệp đính kèm hợp lệ (hoặc tệp vượt quá dung lượng cho phép)."
                     row.processed_at = now_stamp()
-                    log_audit(db, intake_actor, "Đồng bộ Gmail", "email", row.id, {"status": row.status, "shipmentId": row.shipment_id})
+                    log_audit(db, intake_actor, sync_action, "email", row.id, {"status": row.status, "shipmentId": row.shipment_id})
                     db.commit()
                     result["messages"].append(row)
                 result["ignored"] += 1
@@ -504,7 +640,7 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                         "email",
                         "all",
                     )
-                    log_audit(db, intake_actor, "Đồng bộ Gmail", "email", row.id, {"status": row.status, "shipmentId": row.shipment_id})
+                    log_audit(db, intake_actor, sync_action, "email", row.id, {"status": row.status, "shipmentId": row.shipment_id})
                     db.commit()
                     result["messages"].append(row)
                 result["unmatched"] += 1
@@ -623,7 +759,7 @@ def send_email(to: str, subject: str, body: str, cc: str = "") -> dict:
         if not EMAIL_RE.match(addr):
             raise ValueError(f"Địa chỉ email không hợp lệ: {addr}")
     msg = EmailMessage()
-    msg["From"] = (settings.gmail_address or "").strip()
+    msg["From"] = _cfg().address
     msg["To"] = to
     if cc:
         msg["Cc"] = cc
@@ -661,7 +797,8 @@ def send_email(to: str, subject: str, body: str, cc: str = "") -> dict:
 
 def test_connection() -> dict:
     _ensure_allowed_for_live()
-    folder = settings.gmail_intake_folder or "INBOX"
+    cfg = _cfg()
+    folder = cfg.intake_folder
     try:
         conn = _connect_imap()
         try:
@@ -691,9 +828,10 @@ def test_connection() -> dict:
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(f"SMTP lỗi: {exc}") from exc
     return {
+        "provider": cfg.provider,
         "imap": "ok",
         "smtp": "ok",
         "auth_mode": auth_mode(),
-        "address": (settings.gmail_address or "").strip(),
-        "message": "Kết nối Gmail IMAP/SMTP thành công.",
+        "address": cfg.address,
+        "message": f"Kết nối {cfg.label} IMAP/SMTP thành công.",
     }

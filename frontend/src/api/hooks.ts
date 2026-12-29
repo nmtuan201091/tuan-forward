@@ -780,29 +780,36 @@ export function useNotificationStream(role?: string, token?: string | null) {
 
 /* ---------------- Gmail: nhận chứng từ (IMAP) & gửi email (SMTP) ---------------- */
 
-export function useGmailStatus() {
+export type EmailProvider = "gmail" | "outlook";
+
+function emailBase(provider: EmailProvider): string {
+  return provider === "outlook" ? "/outlook" : "/email";
+}
+
+export function useGmailStatus(provider: EmailProvider = "gmail") {
   return useQuery({
-    queryKey: queryKeys.gmailStatus,
-    queryFn: ({ signal }) => apiGet<GmailStatus>("/email/status", signal),
+    queryKey: [...queryKeys.gmailStatus, provider],
+    queryFn: ({ signal }) => apiGet<GmailStatus>(`${emailBase(provider)}/status`, signal),
     staleTime: 30_000,
   });
 }
 
-export function useGmailIntake(limit = 20, pollSeconds = 0) {
+export function useGmailIntake(provider: EmailProvider = "gmail", limit = 20, pollSeconds = 0) {
   return useQuery({
-    queryKey: [...queryKeys.gmailIntake, limit],
-    queryFn: ({ signal }) => apiGet<EmailIntake[]>(`/email/intake?limit=${limit}`, signal),
+    queryKey: [...queryKeys.gmailIntake, provider, limit],
+    queryFn: ({ signal }) => apiGet<EmailIntake[]>(`${emailBase(provider)}/intake?limit=${limit}`, signal),
     staleTime: 10_000,
     refetchInterval: pollSeconds > 0 ? Math.max(5000, pollSeconds * 1000) : false,
   });
 }
 
-export function useGmailSync() {
+export function useGmailSync(provider: EmailProvider = "gmail") {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => apiPost<GmailSyncResult>("/email/sync", {}),
+    mutationFn: () => apiPost<GmailSyncResult>(`${emailBase(provider)}/sync`, {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["email"] });
+      void qc.invalidateQueries({ queryKey: ["outlook"] });
       void qc.invalidateQueries({ queryKey: ["notifications"] });
       void qc.invalidateQueries({ queryKey: ["shipment"] });
       void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
@@ -811,14 +818,15 @@ export function useGmailSync() {
   });
 }
 
-export function useGmailTestConnection() {
+export function useGmailTestConnection(provider: EmailProvider = "gmail") {
   return useMutation({
-    mutationFn: () => apiPost<GmailTestResult>("/email/test-connection", {}),
+    mutationFn: () => apiPost<GmailTestResult>(`${emailBase(provider)}/test-connection`, {}),
   });
 }
 
-export function useGmailSend() {
+export function useGmailSend(provider: EmailProvider = "gmail") {
   return useMutation({
-    mutationFn: (input: GmailSendInput) => apiPost<GmailSendResult>("/email/send", input),
+    mutationFn: (input: GmailSendInput) => apiPost<GmailSendResult>(`${emailBase(provider)}/send`, input),
   });
 }
+

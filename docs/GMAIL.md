@@ -1,5 +1,7 @@
 # Kết nối Gmail — nhận chứng từ (IMAP) & gửi email (SMTP)
 
+> Muốn kết nối thêm **Outlook/Microsoft 365** song song Gmail? Xem **[OUTLOOK.md](OUTLOOK.md)** (API `/outlook/*`, thẻ **Kết nối Outlook** trên `/workflows`, OAuth2 Microsoft).
+
 TunForwarder kết nối **Gmail** trực tiếp từ backend Python qua **IMAP** (đọc hộp thư nhận chứng từ) và **SMTP** (gửi email) — chạy trên Windows/macOS/Linux, **không cần cài Outlook** hay ứng dụng email nào.
 
 ## 1. Tính năng

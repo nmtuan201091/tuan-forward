@@ -91,6 +91,7 @@ const state = {
   emailIntake: [
     {
       id: "em-mock-1",
+      provider: "gmail",
       messageId: "<mock-gmail-1@example.com>",
       sender: "Khách hàng <khach@example.com>",
       subject: "Bộ chứng từ lô SHP-261204",
@@ -104,6 +105,7 @@ const state = {
     },
     {
       id: "em-mock-2",
+      provider: "gmail",
       messageId: "<mock-gmail-2@example.com>",
       sender: "Khách hàng <khach2@example.com>",
       subject: "Hóa đơn tháng 12 (chưa có mã lô)",
@@ -449,9 +451,35 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const role = currentDevRole();
       return state.notifications.filter((n) => n.role === "all" || n.role === role) as T;
     }
+    if (root === "outlook") {
+      if (id === "status") {
+        const mockOutlook: GmailStatus = {
+          provider: "outlook",
+          configured: false,
+          address: "",
+          authMode: "",
+          imapHost: "outlook.office365.com",
+          smtpHost: "smtp.office365.com",
+          intakeFolder: "INBOX",
+          pollSeconds: 0,
+          intakeEnabled: false,
+          defaultShipment: "",
+          opsEmail: "",
+          maxMessages: 10,
+          allowDevAuth: false,
+          authBlocked: false,
+          senderPolicy: "",
+          allowedSenders: "",
+        };
+        return mockOutlook as T;
+      }
+      if (id === "intake") return [] as T;
+      notFound(method, path);
+    }
     if (root === "email") {
       if (id === "status") {
         const mockStatus: GmailStatus = {
+          provider: "gmail",
           configured: true,
           address: "docs.tunforwarder@gmail.com",
           authMode: "app_password",
@@ -694,6 +722,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       docs.unshift(doc);
       const row: EmailIntake = {
         id: `em-mock-${(++seq).toString(36)}`,
+        provider: "gmail",
         messageId: `<mock-sync-${Date.now()}@example.com>`,
         sender: "Khách hàng <khach@example.com>",
         subject: "Bộ chứng từ lô SHP-261204",
@@ -754,6 +783,9 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         message: `Đã gửi email tới ${to}. (mock)`,
       };
       return result as T;
+    }
+    if (root === "outlook" && ["sync", "test-connection", "send"].includes(id || "") && !action) {
+      throw new MockHttpError(503, "Chưa cấu hình Outlook. Điền OUTLOOK_ADDRESS + OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN (OAuth2 bắt buộc) trong backend/.env rồi khởi động lại backend.");
     }
     if (root === "knowledge" && id === "ask" && !action) {
       const input = bodyOf<{ question?: string; topK?: number; lang?: string }>(body);

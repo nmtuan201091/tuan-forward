@@ -946,6 +946,7 @@ class RagIngestOut(CamelModel):
 
 
 class GmailStatusOut(CamelModel):
+    provider: str = "gmail"
     configured: bool
     address: str = ""
     auth_mode: str = ""
@@ -965,6 +966,7 @@ class GmailStatusOut(CamelModel):
 
 class EmailIntakeOut(CamelModel):
     id: str
+    provider: str = "gmail"
     message_id: str = ""
     sender: str = ""
     subject: str = ""
@@ -1028,6 +1030,7 @@ class GmailSendOut(CamelModel):
 
 
 class GmailConnectionTestOut(CamelModel):
+    provider: str = "gmail"
     imap: str = "ok"
     smtp: str = "ok"
     auth_mode: str = ""

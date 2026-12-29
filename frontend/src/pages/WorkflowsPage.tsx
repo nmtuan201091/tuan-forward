@@ -120,7 +120,8 @@ export function WorkflowsPage() {
         <Banner kind="info">{t("Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.", "You are in the Staff role — you can view and test-run workflows, but cannot enable/disable them.")}</Banner>
       )}
 
-      <GmailCard />
+      <GmailCard provider="gmail" />
+      <GmailCard provider="outlook" />
 
       <div className="wf-list">
         {workflows.map((wf) => (
