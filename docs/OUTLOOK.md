@@ -109,4 +109,10 @@ Sau khi sửa `.env`: **Docker** chạy `docker compose up -d api` (compose đã
 4. `/outlook/sync`: nhập tệp đính kèm → OCR → workflow → notification, từ chối người gửi lạ, intake lọc theo provider (Outlook không lẫn Gmail), dedupe.
 5. `/outlook/send` + `/outlook/test-connection`; nhân viên 403; Gmail vẫn tách biệt.
 
-Tổng backend **123 passed** SQLite & PostgreSQL (11 migration, `alembic check` sạch).
+Tổng backend **124 passed** SQLite & PostgreSQL (11 migration, `alembic check` sạch).
+
+## Ghi chú bổ sung (29/12/2026)
+
+- Dùng chung bộ lọc IMAP SEARCH theo allowlist/Danh bạ từ Gmail: `OUTLOOK_ALLOWED_SENDERS` (hoặc Danh bạ) giới hạn email được tải, tránh xử lý/đánh dấu đã đọc email UNSEEN lạ. Allowlist + Danh bạ rỗng → không fetch.
+- Trong `.env` hiện tại, khối `OUTLOOK_*` đang là placeholder nên đã được comment; `POST /outlook/test-connection` trả 502 (OAuth Microsoft HTTP 400) — cần tạo Azure app + refresh token thật trước khi bỏ comment.
+- Tổng test sau bổ sung bộ lọc: **124 passed** SQLite & PostgreSQL (11 migration).

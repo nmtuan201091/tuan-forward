@@ -40,6 +40,7 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 _PROVIDER_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("mail_provider", default="gmail")
+_SEARCH_TERMS_CTX: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("mail_search_terms", default=None)
 _PROVIDER_ALIASES = {
     "gmail": "gmail", "google": "gmail",
     "outlook": "outlook", "microsoft": "outlook", "office365": "outlook", "office 365": "outlook",
@@ -183,6 +184,27 @@ def _ensure_allowed_for_live() -> None:
 
 def _allowed_sender_patterns() -> list[str]:
     return [x.strip().lower() for x in _cfg().allowed_senders.replace(";", ",").split(",") if x.strip()]
+
+
+def _sender_search_terms(db: Session) -> list[str]:
+    """Từ khoá FROM để IMAP SEARCH chỉ tải email từ người gửi được phép (không đụng email UNSEEN khác trong hộp thư).
+
+    Có allowlist → dùng các pattern (email/domain/@domain); không có allowlist → chỉ email trong Danh bạ.
+    Danh sách rỗng nghĩa là không có người gửi hợp lệ nào → sync KHÔNG tải email nào (an toàn, tránh đánh dấu spam đã đọc).
+    """
+    patterns = _allowed_sender_patterns()
+    if patterns:
+        terms: list[str] = []
+        for pat in patterns:
+            term = pat
+            if term.startswith("*@"):
+                term = "@" + term[2:]
+            term = term.replace('"', "").replace("\\", "").strip()
+            if term and term not in terms:
+                terms.append(term)
+        return terms
+    rows = db.scalars(select(models.Contact.email).where(models.Contact.deleted_at.is_(None))).all()
+    return sorted({str(e or "").strip().lower() for e in rows if e and "@" in str(e)})
 
 
 def sender_allowed(db: Session, sender: str) -> bool:
@@ -438,10 +460,29 @@ def _fetch_messages(limit: int | None = None) -> list[dict]:
         typ, _ = conn.select(_imap_mailbox(folder), readonly=False)
         if typ != "OK":
             raise RuntimeError(f"Không mở được thư mục Gmail '{folder}'.")
-        typ, data = conn.search(None, "UNSEEN")
-        if typ != "OK":
-            raise RuntimeError("Tìm email UNSEEN thất bại.")
-        uids = (data[0].split() if data and data[0] else [])[-max_msgs:]
+        search_terms = _SEARCH_TERMS_CTX.get()
+        if search_terms is not None:
+            # Chỉ tìm email UNSEEN từ người gửi được phép (allowlist/Danh bạ) — không kéo email khác trong hộp thư
+            clean_terms: list[str] = []
+            for term in search_terms:
+                t = str(term or "").replace('"', "").replace("\\", "").strip()
+                if t and t not in clean_terms:
+                    clean_terms.append(t)
+            if not clean_terms:
+                return []
+            uid_pool: list[bytes] = []
+            for term in clean_terms[:50]:
+                typ, data = conn.search(None, f'(UNSEEN FROM "{term}")')
+                if typ != "OK":
+                    continue
+                if data and data[0]:
+                    uid_pool.extend(data[0].split())
+            uids = sorted(set(uid_pool), key=lambda x: int(x) if x.isdigit() else 0)[-max_msgs:]
+        else:
+            typ, data = conn.search(None, "UNSEEN")
+            if typ != "OK":
+                raise RuntimeError("Tìm email UNSEEN thất bại.")
+            uids = (data[0].split() if data and data[0] else [])[-max_msgs:]
         for uid in uids:
             typ, msg_data = conn.fetch(uid, "(BODY.PEEK[])")
             if typ != "OK":
@@ -541,7 +582,12 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
         "messages": [],
         "message": "",
     }
-    messages = _fetch_messages(limit)
+    # Chỉ tìm email từ người gửi được phép — tránh xử lý/đánh dấu đã đọc email UNSEEN không liên quan
+    _search_token = _SEARCH_TERMS_CTX.set(_sender_search_terms(db))
+    try:
+        messages = _fetch_messages(limit)
+    finally:
+        _SEARCH_TERMS_CTX.reset(_search_token)
     folder = cfg.intake_folder
     ack_uids: list[str] = []
     for msg in messages:

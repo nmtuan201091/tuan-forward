@@ -573,3 +573,66 @@ def test_gmail_workflow_send_email_action(monkeypatch, client, staff):
     # khôi phục ETA ban đầu (dùng lại fake_send để không tạo run failed)
     monkeypatch.setattr(gmail, "send_email", fake_send)
     assert client.patch("/shipments/SHP-261201", json={"eta": current}, headers=staff).status_code == 200
+
+def test_gmail_fetch_filters_by_allowed_senders(monkeypatch):
+    _configure_app_password(monkeypatch)
+    monkeypatch.setattr(settings, "gmail_allowed_senders", "khach@example.com,@khach.vn")
+    queries: list[str] = []
+
+    def raw_mail(mid, sender):
+        m = EmailMessage()
+        m["Subject"] = "Bộ chứng từ lô SHP-261204"
+        m["From"] = sender
+        m["Message-ID"] = mid
+        m["Date"] = "Sat, 27 Dec 2026 15:00:00 +0700"
+        m.set_content("body")
+        return m.as_bytes()
+
+    raw_by_uid = {
+        b"10": raw_mail("<allowed-1@example.com>", "Khách <khach@example.com>"),
+        b"11": raw_mail("<allowed-2@example.com>", "Khách <a@khach.vn>"),
+    }
+    fetched: list[bytes] = []
+
+    class FakeIMAP:
+        def __init__(self, host=None, port=None, ssl_context=None, timeout=None):
+            pass
+
+        def login(self, user, password):
+            pass
+
+        def select(self, folder, readonly=False):
+            return "OK", [b"1"]
+
+        def search(self, charset, criteria):
+            queries.append(criteria)
+            if criteria == '(UNSEEN FROM "khach@example.com")':
+                return "OK", [b"10"]
+            if criteria == '(UNSEEN FROM "@khach.vn")':
+                return "OK", [b"11"]
+            # bất kỳ email UNSEEN nào khác không được tìm thấy
+            return "OK", [b"999"]
+
+        def fetch(self, uid, spec):
+            fetched.append(uid)
+            raw = raw_by_uid[uid]
+            return "OK", [(b"1 (BODY[] {%d}" % len(raw), raw), b")"]
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr(gmail.imaplib, "IMAP4_SSL", FakeIMAP)
+    token = gmail._SEARCH_TERMS_CTX.set(["khach@example.com", "@khach.vn"])
+    try:
+        msgs = gmail._fetch_messages(limit=10)
+    finally:
+        gmail._SEARCH_TERMS_CTX.reset(token)
+    assert queries == ['(UNSEEN FROM "khach@example.com")', '(UNSEEN FROM "@khach.vn")']
+    assert sorted(m["uid"] for m in msgs) == ["10", "11"]
+    assert b"999" not in fetched
+    # allowlist rỗng + không có Danh bạ → không tìm/tải email nào (không đánh dấu email lạ đã đọc)
+    token = gmail._SEARCH_TERMS_CTX.set([])
+    try:
+        assert gmail._fetch_messages(limit=10) == []
+    finally:
+        gmail._SEARCH_TERMS_CTX.reset(token)

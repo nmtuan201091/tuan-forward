@@ -115,3 +115,5 @@ Cập nhật: **28/12/2026** (bổ sung **RAG hybrid BM25 + embedding/vector in-
 - Chưa có IdP OIDC/Keycloak thật; OIDC mới test logic verify JWT + màn đăng nhập.
 - Không có S3/MinIO thật; upload tài liệu sẽ test bằng local storage trước.
 - Đã tích hợp Traqo Ocean tracking (key free lưu local `backend/.env`, không commit; hết slot/ngày thì dùng sandbox/mock); Gmail POC IMAP/SMTP đã có (chưa test tài khoản thật); chưa có API bên thứ ba khác (Outlook/365/Microsoft Graph, Zalo, kế toán, hải quan).
+
+- [x] **Gmail thật & an toàn poll (29/12/2026):** test-connection IMAP/SMTP OK, `/email/send` OK, gửi email thật có đính kèm SHP-261204 → sync/OCR/workflow thành công trên Docker (App Password 16 ký tự); tắt poll trong `.env` hiện tại, khôi phục `\Unseen` 40 email bị poller cũ đánh dấu đã đọc; thêm bộ lọc IMAP SEARCH `UNSEEN FROM` theo allowlist/Danh bạ (rỗng → không fetch) + test `test_gmail_fetch_filters_by_allowed_senders`; pytest **124 passed** SQLite & PostgreSQL (11 migration). Còn: Gmail OAuth2 thật, Outlook/Microsoft 365 thật (placeholder đang comment), dọn 40 dòng rejected/ignored cũ trong `email_intake`.
