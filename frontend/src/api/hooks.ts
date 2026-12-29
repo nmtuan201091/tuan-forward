@@ -10,7 +10,12 @@ import type {
   ContainerTracking,
   Contact,
   ContactImportResult,
+  ChatAttachment,
   ChatContactsResult,
+  ChatGroup,
+  ChatGroupCreateInput,
+  ChatGroupMessage,
+  ChatGroupMessageInput,
   ChatMessage,
   ChatReadResult,
   ChatSendInput,
@@ -78,6 +83,8 @@ export const queryKeys = {
   gmailIntake: ["email", "intake"] as const,
   chatContacts: ["chat", "contacts"] as const,
   chatMessages: ["chat", "messages"] as const,
+  chatGroups: ["chat", "groups"] as const,
+  chatGroupMessages: ["chat", "group-messages"] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -703,6 +710,7 @@ export function useRagAsk() {
 declare global {
   interface Window {
     __tunforwarderSseReady?: boolean;
+    __tunforwarderChatSseReady?: boolean;
   }
 }
 
@@ -845,7 +853,7 @@ export function useChatContacts(enabled = true) {
     queryKey: queryKeys.chatContacts,
     queryFn: ({ signal }) => apiGet<ChatContactsResult>("/chat/contacts", signal),
     enabled,
-    refetchInterval: 5000,
+    refetchInterval: 20000,
     retry: false,
   });
 }
@@ -855,7 +863,7 @@ export function useChatMessages(peerId: string | null, enabled = true) {
     queryKey: [...queryKeys.chatMessages, peerId],
     queryFn: ({ signal }) => apiGet<ChatMessage[]>(`/chat/messages?userId=${encodeURIComponent(peerId || "")}&limit=100`, signal),
     enabled: enabled && Boolean(peerId),
-    refetchInterval: peerId ? 4000 : false,
+    refetchInterval: peerId ? 20000 : false,
     retry: false,
   });
 }
@@ -874,4 +882,137 @@ export function useMarkChatRead() {
     mutationFn: (userId: string) => apiPost<ChatReadResult>("/chat/read", { userId }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
   });
+}
+
+export function useUploadChatAttachment() {
+  return useMutation({
+    mutationFn: (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return apiUpload<ChatAttachment>("/chat/attachments", fd);
+    },
+  });
+}
+
+export function useChatGroups(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.chatGroups,
+    queryFn: ({ signal }) => apiGet<ChatGroup[]>("/chat/groups", signal),
+    enabled,
+    refetchInterval: 20000,
+    retry: false,
+  });
+}
+
+export function useCreateChatGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ChatGroupCreateInput) => apiPost<ChatGroup>("/chat/groups", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}
+
+export function useUpdateChatGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<ChatGroupCreateInput> }) => apiPatch<ChatGroup>(`/chat/groups/${id}`, patch),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}
+
+export function useChatGroupMessages(groupId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.chatGroupMessages, groupId],
+    queryFn: ({ signal }) => apiGet<ChatGroupMessage[]>(`/chat/groups/${encodeURIComponent(groupId || "")}/messages?limit=100`, signal),
+    enabled: enabled && Boolean(groupId),
+    refetchInterval: groupId ? 20000 : false,
+    retry: false,
+  });
+}
+
+export function useSendChatGroupMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ groupId, input }: { groupId: string; input: ChatGroupMessageInput }) =>
+      apiPost<ChatGroupMessage>(`/chat/groups/${encodeURIComponent(groupId)}/messages`, input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}
+
+export function useMarkChatGroupRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (groupId: string) => apiPost<ChatReadResult>(`/chat/groups/${encodeURIComponent(groupId)}/read`, {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["chat"] }),
+  });
+}
+
+/**
+ * SSE chat realtime: `/chat/stream` (fetch + ReadableStream để gửi Authorization).
+ * Mọi sự kiện chat → invalidate toàn bộ cache ["chat"] để widget cập nhật ngay (không cần chờ polling).
+ * Polling 4-5s trong các query chat vẫn là fallback khi SSE lỗi/mất kết nối. Mock mode bỏ qua.
+ */
+export function useChatStream(enabled = true, token?: string | null) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!enabled || !token || isMockMode()) return;
+    let aborted = false;
+    let controller: AbortController | null = null;
+    let retryTimer: number | undefined;
+    let attempt = 0;
+    const connect = async () => {
+      controller = new AbortController();
+      let healthy = false;
+      try {
+        const res = await fetch(`${apiBaseUrl()}/chat/stream`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+          signal: controller.signal,
+        });
+        const ctype = res.headers.get("content-type") || "";
+        if (!res.ok || !res.body || !ctype.includes("text/event-stream")) throw new Error(`stream ${res.status}`);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!aborted) {
+          const { value, done } = await reader.read();
+          if (aborted) break;
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sep: number;
+          while ((sep = buffer.indexOf("\n\n")) >= 0) {
+            const raw = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            let event = "message";
+            for (const line of raw.split("\n")) {
+              if (line.startsWith("event:")) event = line.slice(6).trim();
+            }
+            if (event === "ready") {
+              healthy = true;
+              attempt = 0;
+              window.__tunforwarderChatSseReady = true;
+              void qc.invalidateQueries({ queryKey: ["chat"] });
+            } else if (event === "chat") {
+              if (aborted) break;
+              void qc.invalidateQueries({ queryKey: ["chat"] });
+            }
+          }
+        }
+      } catch (err) {
+        if (aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+      } finally {
+        window.__tunforwarderChatSseReady = false;
+      }
+      if (!aborted) {
+        if (!healthy) attempt += 1;
+        retryTimer = window.setTimeout(() => void connect(), Math.min(15000, 1000 * 2 ** Math.min(attempt, 4)));
+      }
+    };
+    void connect();
+    return () => {
+      aborted = true;
+      window.__tunforwarderChatSseReady = false;
+      controller?.abort();
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [enabled, token, qc]);
 }

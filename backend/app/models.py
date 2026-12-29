@@ -372,10 +372,59 @@ class ChatMessage(Base):
     sender_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     recipient_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     body: Mapped[str] = mapped_column(Text, default="")
+    attachment_id: Mapped[str] = mapped_column(String(50), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(30), default="")
     created_epoch: Mapped[float] = mapped_column(Float, default=0.0, index=True)
     read_at: Mapped[str] = mapped_column(String(30), default="")
     read_epoch: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ChatAttachment(Base):
+    """Tệp/ảnh đính kèm chat (lưu qua storage local/S3)."""
+
+    __tablename__ = "chat_attachments"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    uploader_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    storage_key: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_epoch: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ChatGroup(Base):
+    __tablename__ = "chat_groups"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    created_by: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_epoch: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ChatGroupMember(Base):
+    __tablename__ = "chat_group_members"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("chat_groups.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    joined_at: Mapped[str] = mapped_column(String(30), default="")
+    joined_epoch: Mapped[float] = mapped_column(Float, default=0.0)
+    last_read_epoch: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ChatGroupMessage(Base):
+    __tablename__ = "chat_group_messages"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("chat_groups.id", ondelete="CASCADE"), index=True)
+    sender_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    attachment_id: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_epoch: Mapped[float] = mapped_column(Float, default=0.0, index=True)
 
 
 class WorkflowEventOutbox(Base):

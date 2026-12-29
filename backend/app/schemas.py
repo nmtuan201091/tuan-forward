@@ -1,7 +1,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 DATE_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
@@ -781,28 +781,42 @@ class ChatContactsOut(CamelModel):
     contacts: list[ChatContactOut] = []
 
 
+class ChatAttachmentOut(CamelModel):
+    id: str
+    name: str = ""
+    content_type: str = "application/octet-stream"
+    size: int = 0
+    created_at: str = ""
+
+
 class ChatMessageOut(CamelModel):
     id: str
     sender_id: str
     recipient_id: str
     body: str
+    attachment_id: str = ""
+    attachment: ChatAttachmentOut | None = None
     created_at: str = ""
     created_epoch: float = 0.0
     read_at: str = ""
     mine: bool = False
 
 
-class ChatMessageIn(CamelModel):
-    to_user_id: str
-    body: str = Field(min_length=1, max_length=2000)
+class ChatContentIn(CamelModel):
+    body: str = Field(default="", max_length=2000)
+    attachment_id: str = Field(default="", max_length=50)
 
-    @field_validator("body")
-    @classmethod
-    def _check_body(cls, v: str) -> str:
-        v = (v or "").strip()
-        if not v:
-            raise ValueError("Nội dung tin nhắn không được để trống.")
-        return v
+    @model_validator(mode="after")
+    def _check_content(self):
+        self.body = (self.body or "").strip()
+        self.attachment_id = (self.attachment_id or "").strip()
+        if not self.body and not self.attachment_id:
+            raise ValueError("Tin nhắn cần có nội dung hoặc tệp/ảnh đính kèm.")
+        return self
+
+
+class ChatMessageIn(ChatContentIn):
+    to_user_id: str
 
 
 class ChatReadIn(CamelModel):
@@ -811,6 +825,69 @@ class ChatReadIn(CamelModel):
 
 class ChatReadOut(CamelModel):
     updated: int
+
+
+class ChatGroupCreateIn(CamelModel):
+    name: str = Field(min_length=1, max_length=120)
+    member_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def _check_group_name(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("Tên nhóm không được để trống.")
+        return v
+
+
+class ChatGroupUpdateIn(CamelModel):
+    name: str | None = Field(default=None, max_length=120)
+    member_ids: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _check_group_name_optional(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("Tên nhóm không được để trống.")
+        return v
+
+
+class ChatGroupMemberOut(ChatUserOut):
+    joined_at: str = ""
+
+
+class ChatGroupOut(CamelModel):
+    id: str
+    name: str
+    created_by: str = ""
+    created_at: str = ""
+    members: list[ChatUserOut] = []
+    member_count: int = 0
+    last_message: str = ""
+    last_sender_name: str = ""
+    last_at: str = ""
+    last_at_epoch: float = 0.0
+    unread_count: int = 0
+
+
+class ChatGroupMessageIn(ChatContentIn):
+    pass
+
+
+class ChatGroupMessageOut(CamelModel):
+    id: str
+    group_id: str
+    sender_id: str
+    sender_name: str = ""
+    body: str
+    attachment_id: str = ""
+    attachment: ChatAttachmentOut | None = None
+    created_at: str = ""
+    created_epoch: float = 0.0
+    mine: bool = False
 
 
 # ---------------- Người dùng & phân quyền (admin) ----------------

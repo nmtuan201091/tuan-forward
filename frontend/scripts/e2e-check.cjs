@@ -187,6 +187,29 @@ const check = (name, ok, detail = "") => {
   await waitFor(`!document.querySelector('.chat-panel')`, "chat panel closed");
   check("chat: close button hides panel", true);
 
+  // Nhóm chat + nút đính kèm tệp/ảnh
+  await click(".chat-fab");
+  await waitFor(`!!document.querySelector('.chat-panel')`, "chat panel reopen for group");
+  await evaluate(cdp, `(() => { const b = document.querySelector('.chat-back'); if (b) { b.click(); return true; } return false; })()`);
+  await waitFor(`!!document.querySelector('.chat-tab')`, "chat tabs visible");
+  await clickText(".chat-tab", "Nhóm");
+  await waitFor(`!!document.querySelector('.chat-new-group')`, "group tab");
+  await click(".chat-new-group");
+  await waitFor(`!!document.querySelector('#chat-group-name')`, "group create form");
+  await setVal('#chat-group-name', "E2E Nhóm điều phối");
+  await evaluate(cdp, `(() => { const cb = document.querySelector('.chat-member-option input[type="checkbox"]'); if (!cb) return false; cb.click(); return true; })()`);
+  await click(".chat-group-create-actions .btn-primary");
+  await waitFor(`!!document.querySelector('.chat-input') && !!document.querySelector('.chat-attach-btn')`, "group chat opened");
+  const groupUi = await evaluate(cdp, `({ title: document.querySelector('.chat-peer-info strong')?.textContent || '', attach: !!document.querySelector('.chat-attach-btn'), fileInput: !!document.querySelector('.chat-file-input') })`);
+  check("chat: create group opens group conversation with attachment button", groupUi.title.includes("E2E Nhóm điều phối") && groupUi.attach && groupUi.fileInput, JSON.stringify(groupUi));
+  await setVal('.chat-input', "E2E nhóm: chào cả nhóm");
+  await click(".chat-send");
+  await waitFor(`Array.from(document.querySelectorAll('.chat-bubble')).some(b => b.textContent.includes('E2E nhóm'))`, "group message sent");
+  const groupMsg = await evaluate(cdp, `({ mine: !!document.querySelector('.chat-msg.mine .chat-bubble'), bubbles: document.querySelectorAll('.chat-bubble').length })`);
+  check("chat: group message renders in conversation", groupMsg.mine && groupMsg.bubbles >= 1, JSON.stringify(groupMsg));
+  await click(".chat-close");
+  await waitFor(`!document.querySelector('.chat-panel')`, "chat panel closes after group");
+
   /* ---------------- Shipments ---------------- */
   await go("shipments");
   await waitFor(`document.querySelectorAll('.vt-row').length > 0`, "shipments table");
@@ -735,7 +758,7 @@ const check = (name, ok, detail = "") => {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: vk });
   };
   await press("ArrowDown", 40);
-  await waitFor(`!!document.querySelector('.vt-row.selected') && !!document.querySelector('#shipDetailCard')`, "ArrowDown selects first row + opens detail");
+  await waitFor(`(() => { const sel = document.querySelector('.vt-row.selected')?.id || ''; const title = document.querySelector('#shipDetailTitle')?.textContent || ''; return sel.length > 0 && title.includes(sel.replace('ship-row-', '')) && !!document.querySelector('#shipDetailCard'); })()`, "ArrowDown selects first row + opens detail");
   const sel1 = await evaluate(cdp, `document.querySelector('.vt-row.selected')?.id || ''`);
   await press("ArrowDown", 40);
   await waitFor(`(() => { const sel = document.querySelector('.vt-row.selected')?.id || ''; const title = document.querySelector('#shipDetailTitle')?.textContent || ''; return sel !== ${JSON.stringify(sel1)} && sel.length > 0 && title.includes(sel.replace('ship-row-', '')); })()`, "ArrowDown moves selection & detail loaded");

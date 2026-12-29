@@ -44,6 +44,7 @@ def _ensure_sqlite_columns(target_engine=None) -> None:
         "shipment_documents": {"ocr_provider": "VARCHAR(30) NOT NULL DEFAULT 'mock'"},
         "workflow_runs": {"created_epoch": "FLOAT NOT NULL DEFAULT 0"},
         "users": {"employee_code": "VARCHAR(50) NOT NULL DEFAULT ''", "department": "VARCHAR(100) NOT NULL DEFAULT ''"},
+        "chat_messages": {"attachment_id": "VARCHAR(50) NOT NULL DEFAULT ''"},
     }
     with target.begin() as conn:
         for table, cols in additions.items():
@@ -1864,12 +1865,23 @@ def delete_user(user_id: str, db: Session = Depends(get_db), admin=Depends(auth.
             or_(models.ChatMessage.sender_id == user.id, models.ChatMessage.recipient_id == user.id)
         )
     )
+    group_ids = db.scalars(select(models.ChatGroupMember.group_id).where(models.ChatGroupMember.user_id == user.id)).all()
+    db.execute(delete(models.ChatGroupMember).where(models.ChatGroupMember.user_id == user.id))
+    db.execute(delete(models.ChatGroupMessage).where(models.ChatGroupMessage.sender_id == user.id))
+    db.execute(delete(models.ChatAttachment).where(models.ChatAttachment.uploader_id == user.id))
+    for gid in set(group_ids):
+        remaining = db.scalar(
+            select(func.count()).select_from(models.ChatGroupMember).where(models.ChatGroupMember.group_id == gid)
+        ) or 0
+        if remaining == 0:
+            db.execute(delete(models.ChatGroupMessage).where(models.ChatGroupMessage.group_id == gid))
+            db.execute(delete(models.ChatGroup).where(models.ChatGroup.id == gid))
     db.delete(user)
     db.commit()
     return Response(status_code=204)
 
 
-# ---------------- Chat nội bộ (1-1 giữa các tài khoản đang hoạt động) ----------------
+# ---------------- Chat nội bộ (1-1 + nhóm + tệp/ảnh + SSE realtime) ----------------
 
 
 def _chat_user_out(u: models.User) -> schemas.ChatUserOut:
@@ -1901,17 +1913,168 @@ def _chat_peer(db: Session, peer_id: str, me: models.User) -> models.User:
     return peer
 
 
-def _chat_message_out(m: models.ChatMessage, me_id: str) -> schemas.ChatMessageOut:
+def _chat_attachment_out(att: models.ChatAttachment | None) -> schemas.ChatAttachmentOut | None:
+    if att is None:
+        return None
+    return schemas.ChatAttachmentOut(
+        id=att.id,
+        name=att.name,
+        content_type=att.content_type,
+        size=int(att.size or 0),
+        created_at=att.created_at,
+    )
+
+
+def _chat_attachment_for_send(db: Session, attachment_id: str, me: models.User) -> models.ChatAttachment | None:
+    aid = (attachment_id or "").strip()
+    if not aid:
+        return None
+    att = db.get(models.ChatAttachment, aid)
+    if att is None:
+        raise HTTPException(404, "Không tìm thấy tệp đính kèm.")
+    if att.uploader_id != me.id:
+        raise HTTPException(403, "Chỉ được gửi tệp do chính bạn tải lên.")
+    return att
+
+
+def _chat_attachment_allowed(db: Session, att: models.ChatAttachment, me_id: str) -> bool:
+    if att.uploader_id == me_id:
+        return True
+    direct = db.scalars(
+        select(models.ChatMessage).where(
+            models.ChatMessage.attachment_id == att.id,
+            or_(models.ChatMessage.sender_id == me_id, models.ChatMessage.recipient_id == me_id),
+        )
+    ).first()
+    if direct is not None:
+        return True
+    group = db.scalars(
+        select(models.ChatGroupMessage)
+        .join(models.ChatGroupMember, models.ChatGroupMember.group_id == models.ChatGroupMessage.group_id)
+        .where(models.ChatGroupMessage.attachment_id == att.id, models.ChatGroupMember.user_id == me_id)
+    ).first()
+    return group is not None
+
+
+def _chat_message_out(db: Session, m: models.ChatMessage, me_id: str) -> schemas.ChatMessageOut:
+    att = db.get(models.ChatAttachment, m.attachment_id) if (m.attachment_id or "") else None
     return schemas.ChatMessageOut(
         id=m.id,
         sender_id=m.sender_id,
         recipient_id=m.recipient_id,
         body=m.body,
+        attachment_id=m.attachment_id or "",
+        attachment=_chat_attachment_out(att),
         created_at=m.created_at,
         created_epoch=float(m.created_epoch or 0),
         read_at=m.read_at or "",
         mine=(m.sender_id == me_id),
     )
+
+
+def _publish_chat(user_ids, payload: dict) -> None:
+    """Phát sự kiện chat tới đúng user qua broker SSE (role riêng `chat:<user_id>`; Redis pub/sub dùng lại channel)."""
+    for uid in sorted({u for u in user_ids if u}):
+        try:
+            realtime.broker.publish({**payload, "role": f"chat:{uid}", "targetUser": uid})
+        except Exception:  # noqa: BLE001
+            logger.exception("Không publish được chat event")
+
+
+def _chat_group_member_id(group_id: str, user_id: str) -> str:
+    return f"{group_id}:{user_id}"
+
+
+def _chat_group_member(db: Session, group_id: str, me: models.User):
+    group = db.get(models.ChatGroup, group_id)
+    if group is None:
+        raise HTTPException(404, "Không tìm thấy nhóm chat.")
+    membership = db.get(models.ChatGroupMember, _chat_group_member_id(group_id, me.id))
+    if membership is None:
+        raise HTTPException(403, "Bạn không phải thành viên của nhóm chat này.")
+    return group, membership
+
+
+def _chat_group_member_ids(db: Session, group_id: str) -> list[str]:
+    return list(db.scalars(select(models.ChatGroupMember.user_id).where(models.ChatGroupMember.group_id == group_id)).all())
+
+
+def _chat_group_out(db: Session, group: models.ChatGroup, me_id: str) -> schemas.ChatGroupOut:
+    mrows = db.scalars(select(models.ChatGroupMember).where(models.ChatGroupMember.group_id == group.id)).all()
+    user_ids = [m.user_id for m in mrows]
+    users = db.scalars(select(models.User).where(models.User.id.in_(user_ids))).all() if user_ids else []
+    users_sorted = sorted(users, key=lambda u: ((u.name or u.username or "").lower(), u.id))
+    last = db.scalars(
+        select(models.ChatGroupMessage)
+        .where(models.ChatGroupMessage.group_id == group.id)
+        .order_by(models.ChatGroupMessage.created_epoch.desc(), models.ChatGroupMessage.id.desc())
+        .limit(1)
+    ).first()
+    me_member = next((m for m in mrows if m.user_id == me_id), None)
+    unread = 0
+    if me_member is not None:
+        unread = (
+            db.scalar(
+                select(func.count())
+                .select_from(models.ChatGroupMessage)
+                .where(
+                    models.ChatGroupMessage.group_id == group.id,
+                    models.ChatGroupMessage.created_epoch > float(me_member.last_read_epoch or 0),
+                    models.ChatGroupMessage.sender_id != me_id,
+                )
+            )
+            or 0
+        )
+    sender_name = ""
+    if last is not None:
+        sender = db.get(models.User, last.sender_id)
+        sender_name = sender.name if sender is not None else ""
+    return schemas.ChatGroupOut(
+        id=group.id,
+        name=group.name,
+        created_by=group.created_by or "",
+        created_at=group.created_at or "",
+        members=[_chat_user_out(u) for u in users_sorted],
+        member_count=len(users),
+        last_message=last.body if last is not None else "",
+        last_sender_name=sender_name,
+        last_at=last.created_at if last is not None else "",
+        last_at_epoch=float(last.created_epoch or 0) if last is not None else 0.0,
+        unread_count=int(unread),
+    )
+
+
+def _chat_group_message_out(db: Session, m: models.ChatGroupMessage, me_id: str) -> schemas.ChatGroupMessageOut:
+    sender = db.get(models.User, m.sender_id)
+    att = db.get(models.ChatAttachment, m.attachment_id) if (m.attachment_id or "") else None
+    return schemas.ChatGroupMessageOut(
+        id=m.id,
+        group_id=m.group_id,
+        sender_id=m.sender_id,
+        sender_name=(sender.name if sender is not None else ""),
+        body=m.body,
+        attachment_id=m.attachment_id or "",
+        attachment=_chat_attachment_out(att),
+        created_at=m.created_at,
+        created_epoch=float(m.created_epoch or 0),
+        mine=(m.sender_id == me_id),
+    )
+
+
+def _chat_group_members_validate(db: Session, member_ids: list[str], me_id: str) -> list[str]:
+    ids: list[str] = []
+    for raw in [me_id, *(member_ids or [])]:
+        uid = str(raw or "").strip()
+        if uid and uid not in ids:
+            ids.append(uid)
+    if len(ids) < 2:
+        raise HTTPException(422, "Nhóm cần ít nhất 2 thành viên (bạn và ít nhất 1 đồng nghiệp).")
+    if len(ids) > 100:
+        raise HTTPException(422, "Nhóm tối đa 100 thành viên.")
+    rows = db.scalars(select(models.User).where(models.User.id.in_(ids), models.User.active.is_(True))).all()
+    if len(rows) != len(ids):
+        raise HTTPException(404, "Một số người dùng không tồn tại hoặc đã bị khoá.")
+    return ids
 
 
 @app.get("/chat/contacts", response_model=schemas.ChatContactsOut)
@@ -1967,19 +2130,21 @@ def list_chat_messages(
         .order_by(models.ChatMessage.created_epoch.desc(), models.ChatMessage.id.desc())
         .limit(limit)
     ).all()
-    return [_chat_message_out(m, me.id) for m in reversed(rows)]
+    return [_chat_message_out(db, m, me.id) for m in reversed(rows)]
 
 
 @app.post("/chat/messages", response_model=schemas.ChatMessageOut, status_code=201)
 def send_chat_message(payload: schemas.ChatMessageIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
     me = _chat_require_user(db, current)
     peer = _chat_peer(db, payload.to_user_id, me)
+    att = _chat_attachment_for_send(db, payload.attachment_id, me)
     now = datetime.now()
     msg = models.ChatMessage(
         id=f"chat-{uuid.uuid4().hex[:12]}",
         sender_id=me.id,
         recipient_id=peer.id,
         body=payload.body,
+        attachment_id=(att.id if att is not None else ""),
         created_at=now.strftime("%d/%m/%Y %H:%M"),
         created_epoch=now.timestamp(),
         read_at="",
@@ -1988,7 +2153,8 @@ def send_chat_message(payload: schemas.ChatMessageIn, db: Session = Depends(get_
     db.add(msg)
     db.commit()
     db.refresh(msg)
-    return _chat_message_out(msg, me.id)
+    _publish_chat([me.id, peer.id], {"type": "direct", "messageId": msg.id, "senderId": me.id, "recipientId": peer.id})
+    return _chat_message_out(db, msg, me.id)
 
 
 @app.post("/chat/read", response_model=schemas.ChatReadOut)
@@ -2008,7 +2174,257 @@ def mark_chat_read(payload: schemas.ChatReadIn, db: Session = Depends(get_db), c
         m.read_epoch = now.timestamp()
     if rows:
         db.commit()
+        _publish_chat([me.id, peer.id], {"type": "read", "readerId": me.id, "peerId": peer.id})
     return schemas.ChatReadOut(updated=len(rows))
+
+
+# ---------------- Chat: tệp/ảnh đính kèm ----------------
+
+
+@app.post("/chat/attachments", response_model=schemas.ChatAttachmentOut, status_code=201)
+async def upload_chat_attachment(file: UploadFile = File(...), db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
+    data = await file.read(limit_bytes + 1)
+    if not data:
+        raise HTTPException(400, "Tệp rỗng.")
+    if len(data) > limit_bytes:
+        raise HTTPException(413, f"Tệp vượt quá {settings.max_upload_mb} MB.")
+    name = ((file.filename or "tep-dinh-kem").strip() or "tep-dinh-kem").replace("\\", "/").split("/")[-1][:255]
+    content_type = ((file.content_type or "application/octet-stream").strip() or "application/octet-stream")[:120]
+    att_id = f"catt-{uuid.uuid4().hex[:12]}"
+    storage_key = f"chat/{att_id}"
+    try:
+        storage.save_bytes(storage_key, data, content_type)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không lưu được tệp: {exc}") from exc
+    now = datetime.now()
+    att = models.ChatAttachment(
+        id=att_id,
+        uploader_id=me.id,
+        name=name,
+        content_type=content_type,
+        size=len(data),
+        storage_key=storage_key,
+        created_at=now.strftime("%d/%m/%Y %H:%M"),
+        created_epoch=now.timestamp(),
+    )
+    db.add(att)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            storage.delete_object(storage_key)
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+    db.refresh(att)
+    return _chat_attachment_out(att)
+
+
+@app.get("/chat/attachments/{attachment_id}")
+def download_chat_attachment(attachment_id: str, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    att = db.get(models.ChatAttachment, attachment_id)
+    if att is None:
+        raise HTTPException(404, "Không tìm thấy tệp đính kèm.")
+    if not _chat_attachment_allowed(db, att, me.id):
+        raise HTTPException(403, "Bạn không có quyền tải tệp này.")
+    try:
+        data = storage.load_bytes(att.storage_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Tệp không còn trên máy chủ.") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không đọc được tệp: {exc}") from exc
+    disposition = "inline" if att.content_type.startswith("image/") else "attachment"
+    headers = {
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(att.name or 'tep-dinh-kem')}",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+    }
+    return Response(content=data, media_type=att.content_type or "application/octet-stream", headers=headers)
+
+
+# ---------------- Chat nhóm ----------------
+
+
+@app.get("/chat/groups", response_model=list[schemas.ChatGroupOut])
+def list_chat_groups(db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    group_ids = db.scalars(select(models.ChatGroupMember.group_id).where(models.ChatGroupMember.user_id == me.id)).all()
+    groups = db.scalars(select(models.ChatGroup).where(models.ChatGroup.id.in_(group_ids))).all() if group_ids else []
+    out = [_chat_group_out(db, g, me.id) for g in groups]
+    out.sort(key=lambda g: (-g.last_at_epoch, g.name.lower()))
+    return out
+
+
+@app.post("/chat/groups", response_model=schemas.ChatGroupOut, status_code=201)
+def create_chat_group(payload: schemas.ChatGroupCreateIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    ids = _chat_group_members_validate(db, payload.member_ids, me.id)
+    now = datetime.now()
+    epoch = now.timestamp()
+    stamp = now.strftime("%d/%m/%Y %H:%M")
+    group = models.ChatGroup(
+        id=f"grp-{uuid.uuid4().hex[:12]}",
+        name=payload.name.strip(),
+        created_by=me.id,
+        created_at=stamp,
+        created_epoch=epoch,
+    )
+    db.add(group)
+    for uid in ids:
+        db.add(models.ChatGroupMember(
+            id=_chat_group_member_id(group.id, uid),
+            group_id=group.id,
+            user_id=uid,
+            joined_at=stamp,
+            joined_epoch=epoch,
+            last_read_epoch=epoch,
+        ))
+    db.commit()
+    db.refresh(group)
+    _publish_chat(ids, {"type": "group", "groupId": group.id, "event": "created"})
+    return _chat_group_out(db, group, me.id)
+
+
+@app.patch("/chat/groups/{group_id}", response_model=schemas.ChatGroupOut)
+def update_chat_group(group_id: str, payload: schemas.ChatGroupUpdateIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    group, _membership = _chat_group_member(db, group_id, me)
+    if group.created_by != me.id:
+        raise HTTPException(403, "Chỉ người tạo nhóm được sửa nhóm/thành viên.")
+    old_ids = _chat_group_member_ids(db, group.id)
+    if payload.name is not None:
+        group.name = payload.name.strip()
+    new_ids = old_ids
+    if payload.member_ids is not None:
+        new_ids = _chat_group_members_validate(db, payload.member_ids, me.id)
+        now = datetime.now()
+        epoch = now.timestamp()
+        stamp = now.strftime("%d/%m/%Y %H:%M")
+        for uid in old_ids:
+            if uid not in new_ids:
+                db.execute(delete(models.ChatGroupMember).where(
+                    models.ChatGroupMember.group_id == group.id, models.ChatGroupMember.user_id == uid
+                ))
+        existing = set(old_ids)
+        for uid in new_ids:
+            if uid not in existing:
+                db.add(models.ChatGroupMember(
+                    id=_chat_group_member_id(group.id, uid),
+                    group_id=group.id,
+                    user_id=uid,
+                    joined_at=stamp,
+                    joined_epoch=epoch,
+                    last_read_epoch=epoch,
+                ))
+    db.commit()
+    db.refresh(group)
+    _publish_chat([*old_ids, *new_ids], {"type": "group", "groupId": group.id, "event": "updated"})
+    return _chat_group_out(db, group, me.id)
+
+
+@app.get("/chat/groups/{group_id}/messages", response_model=list[schemas.ChatGroupMessageOut])
+def list_chat_group_messages(
+    group_id: str,
+    limit: int = Query(default=100, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current=Depends(auth.get_current_user),
+):
+    me = _chat_require_user(db, current)
+    _chat_group_member(db, group_id, me)
+    rows = db.scalars(
+        select(models.ChatGroupMessage)
+        .where(models.ChatGroupMessage.group_id == group_id)
+        .order_by(models.ChatGroupMessage.created_epoch.desc(), models.ChatGroupMessage.id.desc())
+        .limit(limit)
+    ).all()
+    return [_chat_group_message_out(db, m, me.id) for m in reversed(rows)]
+
+
+@app.post("/chat/groups/{group_id}/messages", response_model=schemas.ChatGroupMessageOut, status_code=201)
+def send_chat_group_message(group_id: str, payload: schemas.ChatGroupMessageIn, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    _group, _membership = _chat_group_member(db, group_id, me)
+    att = _chat_attachment_for_send(db, payload.attachment_id, me)
+    now = datetime.now()
+    msg = models.ChatGroupMessage(
+        id=f"gmsg-{uuid.uuid4().hex[:12]}",
+        group_id=group_id,
+        sender_id=me.id,
+        body=payload.body,
+        attachment_id=(att.id if att is not None else ""),
+        created_at=now.strftime("%d/%m/%Y %H:%M"),
+        created_epoch=now.timestamp(),
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    _publish_chat(_chat_group_member_ids(db, group_id), {"type": "group", "groupId": group_id, "event": "message", "messageId": msg.id})
+    return _chat_group_message_out(db, msg, me.id)
+
+
+@app.post("/chat/groups/{group_id}/read", response_model=schemas.ChatReadOut)
+def mark_chat_group_read(group_id: str, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    me = _chat_require_user(db, current)
+    _group, membership = _chat_group_member(db, group_id, me)
+    old_epoch = float(membership.last_read_epoch or 0)
+    latest = db.scalar(select(func.max(models.ChatGroupMessage.created_epoch)).where(models.ChatGroupMessage.group_id == group_id)) or 0
+    updated = db.scalar(
+        select(func.count())
+        .select_from(models.ChatGroupMessage)
+        .where(
+            models.ChatGroupMessage.group_id == group_id,
+            models.ChatGroupMessage.created_epoch > old_epoch,
+            models.ChatGroupMessage.sender_id != me.id,
+        )
+    ) or 0
+    membership.last_read_epoch = max(time.time(), float(latest or 0))
+    db.commit()
+    return schemas.ChatReadOut(updated=int(updated))
+
+
+# ---------------- Chat realtime SSE (1 kết nối/user; sự kiện chat đẩy ngay, polling vẫn là fallback) ----------------
+
+
+@app.get("/chat/stream")
+async def chat_stream(request: Request, user=Depends(auth.get_current_user)):
+    with SessionLocal() as db:
+        me = _chat_require_user(db, user)
+        me_id = me.id
+    loop = asyncio.get_running_loop()
+
+    async def event_generator():
+        queue = None
+        try:
+            if not _stream_user_still_valid(user):
+                return
+            queue = realtime.broker.subscribe(f"chat:{me_id}", loop)
+            yield "event: ready\ndata: " + json.dumps({"ok": True, "userId": me_id}) + "\n\n"
+            while True:
+                if await request.is_disconnected() or not _stream_user_still_valid(user):
+                    break
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    if not _stream_user_still_valid(user):
+                        break
+                    yield ": ping\n\n"
+                    continue
+                if not _stream_user_still_valid(user):
+                    break
+                yield "event: chat\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+        finally:
+            if queue is not None:
+                realtime.broker.unsubscribe(loop, queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
 
 
 # ---------------- Tra cứu mã HS (mô tả, chính sách, danh mục chứng từ) ----------------

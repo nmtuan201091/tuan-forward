@@ -37,8 +37,12 @@ import type {
   DebitNoteReconcileResult,
   Operation,
   ContactImportResult,
+  ChatAttachment,
   ChatContact,
   ChatContactsResult,
+  ChatGroup,
+  ChatGroupMessage,
+  ChatGroupMessageInput,
   ChatMessage,
   ChatSendInput,
   DebitNoteInput,
@@ -151,14 +155,56 @@ let seq = 0;
 
 // Chat nội bộ mock: tin nhắn 1-1 giữa 2 tài khoản demo
 const mockChatMessages: ChatMessage[] = [
-  { id: "chat-mock-1", senderId: "usr-001", recipientId: "usr-002", body: "Chào Hà, bộ chứng từ lô SHP-261201 đã nhập xong chưa?", createdAt: "28/12/2026 09:15", createdEpoch: 1000, readAt: "28/12/2026 09:20", mine: false },
-  { id: "chat-mock-2", senderId: "usr-002", recipientId: "usr-001", body: "Dạ em kiểm tra xong rồi, OCR đã đủ ạ.", createdAt: "28/12/2026 09:22", createdEpoch: 2000, readAt: "", mine: false },
+  { id: "chat-mock-1", senderId: "usr-001", recipientId: "usr-002", body: "Chào Hà, bộ chứng từ lô SHP-261201 đã nhập xong chưa?", attachmentId: "", attachment: null, createdAt: "28/12/2026 09:15", createdEpoch: 1000, readAt: "28/12/2026 09:20", mine: false },
+  { id: "chat-mock-2", senderId: "usr-002", recipientId: "usr-001", body: "Dạ em kiểm tra xong rồi, OCR đã đủ ạ.", attachmentId: "", attachment: null, createdAt: "28/12/2026 09:22", createdEpoch: 2000, readAt: "", mine: false },
 ];
 let chatSeq = 0;
+
+const mockChatAttachments = new Map<string, ChatAttachment>();
+let chatAttachSeq = 0;
+
+type MockGroupBase = { id: string; name: string; createdBy: string; createdAt: string; memberIds: string[] };
+const mockChatGroupsBase: MockGroupBase[] = [
+  { id: "grp-mock-1", name: "Điều phối XNK", createdBy: "usr-001", createdAt: "28/12/2026", memberIds: ["usr-001", "usr-002"] },
+];
+const mockChatGroupMessages: ChatGroupMessage[] = [
+  { id: "gmsg-mock-1", groupId: "grp-mock-1", senderId: "usr-002", senderName: "Nguyễn Thu Hà", body: "Nhóm ơi, lô SHP-261201 đã đủ chứng từ ạ.", attachmentId: "", attachment: null, createdAt: "28/12/2026 09:30", createdEpoch: 3000, mine: false },
+];
+const mockChatGroupRead = new Map<string, number>();
+let chatGroupSeq = 0;
+let chatGroupMsgSeq = 0;
 
 function mockChatMe(): AdminUser {
   const meId = currentDevRole() === "staff" ? "usr-002" : "usr-001";
   return state.users.find((u) => u.id === meId) || state.users[0];
+}
+
+function mockChatUser(u: AdminUser) {
+  return { id: u.id, username: u.username, name: u.name, role: u.role, employeeCode: u.employeeCode || "", department: u.department || "" };
+}
+
+function mockGroupOut(base: MockGroupBase, me: AdminUser): ChatGroup {
+  const msgs = mockChatGroupMessages.filter((m) => m.groupId === base.id).sort((a, b) => a.createdEpoch - b.createdEpoch);
+  const last = msgs[msgs.length - 1];
+  const members = base.memberIds.map((id) => state.users.find((u) => u.id === id && u.active)).filter(Boolean) as AdminUser[];
+  const readAt = mockChatGroupRead.get(`${base.id}:${me.id}`) || 0;
+  return {
+    id: base.id, name: base.name, createdBy: base.createdBy, createdAt: base.createdAt,
+    members: members.map(mockChatUser), memberCount: members.length,
+    lastMessage: last?.body || "", lastSenderName: last?.senderName || "", lastAt: last?.createdAt || "",
+    lastAtEpoch: last?.createdEpoch || 0,
+    unreadCount: msgs.filter((m) => m.senderId !== me.id && m.createdEpoch > readAt).length,
+  };
+}
+
+function mockChatContent(body: { body?: string; attachmentId?: string }): { text: string; attachmentId: string; attachment: ChatAttachment | null } {
+  const text = (body.body || "").trim();
+  const attachmentId = (body.attachmentId || "").trim();
+  if (!text && !attachmentId) throw new MockHttpError(422, "Tin nhắn cần có nội dung hoặc tệp/ảnh đính kèm.");
+  if (text.length > 2000) throw new MockHttpError(422, "Tin nhắn tối đa 2000 ký tự.");
+  const attachment = attachmentId ? mockChatAttachments.get(attachmentId) || null : null;
+  if (attachmentId && !attachment) throw new MockHttpError(404, "Không tìm thấy tệp đính kèm.");
+  return { text, attachmentId, attachment };
 }
 
 function todayStr(): string {
@@ -456,18 +502,14 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     }
     if (root === "chat") {
       const me = mockChatMe();
-      const toChatUser = (u: AdminUser) => ({
-        id: u.id, username: u.username, name: u.name, role: u.role,
-        employeeCode: u.employeeCode || "", department: u.department || "",
-      });
       if (id === "contacts") {
         const others = state.users.filter((u) => u.active && u.id !== me.id);
         const contacts: ChatContact[] = others.map((u) => {
           const msgs = mockChatMessages.filter((m) => (m.senderId === me.id && m.recipientId === u.id) || (m.senderId === u.id && m.recipientId === me.id));
           const last = msgs[msgs.length - 1];
           return {
-            ...toChatUser(u),
-            lastMessage: last?.body || "",
+            ...mockChatUser(u),
+            lastMessage: last?.body || (last?.attachment ? `[Tệp] ${last.attachment.name}` : ""),
             lastAt: last?.createdAt || "",
             lastAtEpoch: last?.createdEpoch || 0,
             unreadCount: msgs.filter((m) => m.recipientId === me.id && !m.readAt).length,
@@ -475,7 +517,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           };
         });
         contacts.sort((a, b) => b.lastAtEpoch - a.lastAtEpoch || a.name.localeCompare(b.name));
-        return { me: toChatUser(me), contacts } as ChatContactsResult as T;
+        return { me: mockChatUser(me), contacts } as ChatContactsResult as T;
       }
       if (id === "messages") {
         const peerId = params.get("userId") || "";
@@ -488,6 +530,28 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           .sort((a, b) => a.createdEpoch - b.createdEpoch || a.id.localeCompare(b.id))
           .slice(-limit)
           .map((m) => ({ ...m, mine: m.senderId === me.id })) as T;
+      }
+      if (id === "groups") {
+        if (!action) {
+          return mockChatGroupsBase
+            .filter((g) => g.memberIds.includes(me.id))
+            .map((g) => mockGroupOut(g, me))
+            .sort((a, b) => b.lastAtEpoch - a.lastAtEpoch || a.name.localeCompare(b.name)) as T;
+        }
+        const base = mockChatGroupsBase.find((g) => g.id === action);
+        if (!base) throw new MockHttpError(404, "Không tìm thấy nhóm chat.");
+        if (!base.memberIds.includes(me.id)) throw new MockHttpError(403, "Bạn không phải thành viên của nhóm chat này.");
+        if (subId === "messages") {
+          const limit = Math.min(200, Math.max(1, Number(params.get("limit")) || 100));
+          return mockChatGroupMessages
+            .filter((m) => m.groupId === base.id)
+            .sort((a, b) => a.createdEpoch - b.createdEpoch || a.id.localeCompare(b.id))
+            .slice(-limit)
+            .map((m) => {
+              const sender = state.users.find((u) => u.id === m.senderId);
+              return { ...m, senderName: sender?.name || m.senderName, mine: m.senderId === me.id, attachment: m.attachmentId ? mockChatAttachments.get(m.attachmentId) || m.attachment : null };
+            }) as T;
+        }
       }
     }
     if (root === "users") {
@@ -839,20 +903,33 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "outlook" && ["sync", "test-connection", "send"].includes(id || "") && !action) {
       throw new MockHttpError(503, "Chưa cấu hình Outlook. Điền OUTLOOK_ADDRESS + OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN (OAuth2 bắt buộc) trong backend/.env rồi khởi động lại backend.");
     }
+    if (root === "chat" && id === "attachments" && !action) {
+      const input = bodyOf<{ mockUpload?: boolean; name?: string; size?: number; contentType?: string; text?: string }>(body);
+      if (!input.mockUpload) throw new MockHttpError(400, "Thiếu tệp.");
+      const att: ChatAttachment = {
+        id: `catt-mock-${(++chatAttachSeq).toString(36)}`,
+        name: (input.name || "tep-dinh-kem").slice(0, 255),
+        contentType: input.contentType || "application/octet-stream",
+        size: Number(input.size) || 0,
+        createdAt: todayStr(),
+      };
+      mockChatAttachments.set(att.id, att);
+      return att as T;
+    }
     if (root === "chat" && id === "messages" && !action) {
       const me = mockChatMe();
       const input = bodyOf<ChatSendInput>(body);
       const toUserId = (input.toUserId || "").trim();
-      const text = (input.body || "").trim();
-      if (!text) throw new MockHttpError(422, "Nội dung tin nhắn không được để trống.");
-      if (text.length > 2000) throw new MockHttpError(422, "Tin nhắn tối đa 2000 ký tự.");
+      const content = mockChatContent(input);
+      if (!toUserId) throw new MockHttpError(422, "Thiếu người nhận.");
       if (toUserId === me.id) throw new MockHttpError(400, "Không thể nhắn tin cho chính mình.");
       if (!state.users.some((u) => u.id === toUserId && u.active)) throw new MockHttpError(404, "Không tìm thấy người dùng nhận tin nhắn.");
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const msg: ChatMessage = {
         id: `chat-mock-${(++chatSeq).toString(36)}${Date.now().toString(36).slice(-3)}`,
-        senderId: me.id, recipientId: toUserId, body: text,
+        senderId: me.id, recipientId: toUserId, body: content.text,
+        attachmentId: content.attachmentId, attachment: content.attachment,
         createdAt: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
         createdEpoch: now.getTime(), readAt: "", mine: true,
       };
@@ -874,6 +951,52 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           updated += 1;
         }
       }
+      return { updated } as T;
+    }
+    if (root === "chat" && id === "groups" && !action) {
+      const me = mockChatMe();
+      const input = bodyOf<{ name?: string; memberIds?: string[] }>(body);
+      const name = (input.name || "").trim();
+      if (!name) throw new MockHttpError(422, "Tên nhóm không được để trống.");
+      const memberIds = [me.id, ...(input.memberIds || []).map((x) => String(x || "").trim()).filter(Boolean)];
+      const unique = Array.from(new Set(memberIds));
+      if (unique.length < 2) throw new MockHttpError(422, "Nhóm cần ít nhất 2 thành viên (bạn và ít nhất 1 đồng nghiệp).");
+      if (!unique.every((id) => state.users.some((u) => u.id === id && u.active))) throw new MockHttpError(404, "Một số người dùng không tồn tại hoặc đã bị khoá.");
+      const base: MockGroupBase = {
+        id: `grp-mock-${(++chatGroupSeq).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        name, createdBy: me.id, createdAt: todayStr(), memberIds: unique,
+      };
+      mockChatGroupsBase.push(base);
+      for (const uid of unique) mockChatGroupRead.set(`${base.id}:${uid}`, Date.now());
+      return mockGroupOut(base, me) as T;
+    }
+    if (root === "chat" && id === "groups" && action && subId === "messages") {
+      const me = mockChatMe();
+      const base = mockChatGroupsBase.find((g) => g.id === action);
+      if (!base) throw new MockHttpError(404, "Không tìm thấy nhóm chat.");
+      if (!base.memberIds.includes(me.id)) throw new MockHttpError(403, "Bạn không phải thành viên của nhóm chat này.");
+      const content = mockChatContent(bodyOf<ChatGroupMessageInput>(body));
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const msg: ChatGroupMessage = {
+        id: `gmsg-mock-${(++chatGroupMsgSeq).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        groupId: base.id, senderId: me.id, senderName: me.name, body: content.text,
+        attachmentId: content.attachmentId, attachment: content.attachment,
+        createdAt: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        createdEpoch: now.getTime(), mine: true,
+      };
+      mockChatGroupMessages.push(msg);
+      return msg as T;
+    }
+    if (root === "chat" && id === "groups" && action && subId === "read") {
+      const me = mockChatMe();
+      const base = mockChatGroupsBase.find((g) => g.id === action);
+      if (!base) throw new MockHttpError(404, "Không tìm thấy nhóm chat.");
+      if (!base.memberIds.includes(me.id)) throw new MockHttpError(403, "Bạn không phải thành viên của nhóm chat này.");
+      const old = mockChatGroupRead.get(`${base.id}:${me.id}`) || 0;
+      const msgs = mockChatGroupMessages.filter((m) => m.groupId === base.id);
+      const updated = msgs.filter((m) => m.senderId !== me.id && m.createdEpoch > old).length;
+      mockChatGroupRead.set(`${base.id}:${me.id}`, Date.now());
       return { updated } as T;
     }
     if (root === "knowledge" && id === "ask" && !action) {
@@ -1424,6 +1547,15 @@ export async function mockDownload(path: string): Promise<{ content: string; fil
       lines.push([c.id, c.name, c.group, c.contactName, c.title, c.phone, c.email, c.zalo, c.address, (c.tags || []).join(";"), c.notes, (c.relatedShipments || []).join(";"), c.updatedAt].map(esc).join(","));
     }
     return { content: "\ufeff" + lines.join("\r\n"), filename: "contacts.csv", contentType: "text/csv; charset=utf-8" };
+  }
+  if (path.startsWith("/chat/attachments/")) {
+    const id = path.slice("/chat/attachments/".length);
+    const att = mockChatAttachments.get(id);
+    return {
+      content: att ? `Tệp mô phỏng (mock) ${att.name}` : "Tệp chat mô phỏng (mock)",
+      filename: att?.name || "chat-attachment.txt",
+      contentType: att?.contentType || "text/plain",
+    };
   }
   return { content: `Tệp mô phỏng (mock) cho ${path}`, filename: "mock-file.txt", contentType: "text/plain" };
 }

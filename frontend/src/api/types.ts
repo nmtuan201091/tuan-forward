@@ -714,11 +714,21 @@ export interface ChatContactsResult {
   contacts: ChatContact[];
 }
 
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  createdAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
   recipientId: string;
   body: string;
+  attachmentId: string;
+  attachment: ChatAttachment | null;
   createdAt: string;
   createdEpoch: number;
   readAt: string;
@@ -727,9 +737,47 @@ export interface ChatMessage {
 
 export interface ChatSendInput {
   toUserId: string;
-  body: string;
+  body?: string;
+  attachmentId?: string;
 }
 
 export interface ChatReadResult {
   updated: number;
+}
+
+export interface ChatGroup {
+  id: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+  members: ChatUser[];
+  memberCount: number;
+  lastMessage: string;
+  lastSenderName: string;
+  lastAt: string;
+  lastAtEpoch: number;
+  unreadCount: number;
+}
+
+export interface ChatGroupMessage {
+  id: string;
+  groupId: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+  attachmentId: string;
+  attachment: ChatAttachment | null;
+  createdAt: string;
+  createdEpoch: number;
+  mine: boolean;
+}
+
+export interface ChatGroupCreateInput {
+  name: string;
+  memberIds: string[];
+}
+
+export interface ChatGroupMessageInput {
+  body?: string;
+  attachmentId?: string;
 }

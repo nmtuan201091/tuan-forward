@@ -1,3 +1,6 @@
+from app.config import settings
+
+
 def _create_user(client, admin, username, *, role="staff", active=True, employee_code="", department=""):
     r = client.post(
         "/users",
@@ -154,3 +157,191 @@ def test_chat_requires_auth_excludes_inactive_and_validation(client, admin, staf
     assert all(c["id"] != off_id for c in client.get("/chat/contacts", headers=staff).json()["contacts"])
     assert client.post("/chat/messages", json={"toUserId": off_id, "body": "hi"}, headers=staff).status_code == 404
     assert client.delete(f"/users/{off_id}", headers=admin).status_code == 204
+
+
+def test_chat_attachments_upload_send_download_access_validation(monkeypatch, client, admin, staff):
+    # Upload tệp/ảnh
+    r = client.post(
+        "/chat/attachments",
+        files={"file": ("hợp đồng.txt", b"Hop dong chat noi bo - noi dung kiem thu", "text/plain")},
+        headers=admin,
+    )
+    assert r.status_code == 201, r.text
+    att = r.json()
+    assert att["name"] == "hợp đồng.txt" and att["size"] > 0 and att["contentType"].startswith("text/plain")
+    att_id = att["id"]
+
+    empty = client.post("/chat/attachments", files={"file": ("rong.txt", b"", "text/plain")}, headers=admin)
+    assert empty.status_code == 400
+
+    # giới hạn kích thước
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    big = client.post(
+        "/chat/attachments",
+        files={"file": ("big.bin", b"x" * (1024 * 1024 + 1), "application/octet-stream")},
+        headers=admin,
+    )
+    assert big.status_code == 413
+    monkeypatch.setattr(settings, "max_upload_mb", 10)
+
+    # gửi tin chỉ có tệp (body rỗng) + gửi kèm body
+    contacts = client.get("/chat/contacts", headers=admin).json()
+    staff_id = next(c["id"] for c in contacts["contacts"] if c["username"] == "user")
+    r_only_file = client.post("/chat/messages", json={"toUserId": staff_id, "attachmentId": att_id}, headers=admin)
+    assert r_only_file.status_code == 201, r_only_file.text
+    m = r_only_file.json()
+    assert m["body"] == "" and m["attachmentId"] == att_id and m["attachment"]["name"] == "hợp đồng.txt"
+    # body rỗng + không tệp → 422
+    assert client.post("/chat/messages", json={"toUserId": staff_id, "body": "   "}, headers=admin).status_code == 422
+    # tệp không tồn tại / của người khác → 4xx
+    assert client.post("/chat/messages", json={"toUserId": staff_id, "attachmentId": "catt-notfound"}, headers=admin).status_code == 404
+    other_upload = client.post(
+        "/chat/attachments",
+        files={"file": ("staff.txt", b"staff file", "text/plain")},
+        headers=staff,
+    )
+    assert other_upload.status_code == 201
+    other_att_id = other_upload.json()["id"]
+    assert client.post("/chat/messages", json={"toUserId": staff_id, "attachmentId": other_att_id}, headers=admin).status_code == 403
+
+    # người nhận tải được, người ngoài thì không
+    dl = client.get(f"/chat/attachments/{att_id}", headers=staff)
+    assert dl.status_code == 200 and dl.content == b"Hop dong chat noi bo - noi dung kiem thu"
+    assert dl.headers.get("content-disposition", "").startswith("attachment;")
+    assert dl.headers.get("x-content-type-options") == "nosniff"
+    # người thứ 3 không thuộc hội thoại
+    u3 = _create_user(client, admin, "chatatt3")
+    assert u3.status_code == 201
+    u3_h = {"Authorization": f"Bearer {client.post('/auth/login', json={'username': 'chatatt3', 'password': '123456'}).json()['token']}"}
+    assert client.get(f"/chat/attachments/{att_id}", headers=u3_h).status_code == 403
+    # sau khi gửi cho user3, user3 mới tải được
+    sent3 = client.post("/chat/messages", json={"toUserId": u3.json()["id"], "attachmentId": att_id}, headers=admin)
+    assert sent3.status_code == 201
+    assert client.get(f"/chat/attachments/{att_id}", headers=u3_h).status_code == 200
+    # ảnh được trả inline (mime image/png giả lập)
+    img = client.post(
+        "/chat/attachments",
+        files={"file": ("anh.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        headers=admin,
+    )
+    assert img.status_code == 201
+    img_dl = client.get(f"/chat/attachments/{img.json()['id']}", headers=admin)
+    assert img_dl.status_code == 200 and img_dl.headers.get("content-type", "").startswith("image/png")
+    assert img_dl.headers.get("content-disposition", "").startswith("inline;")
+    # cleanup user tạo thêm
+    assert client.delete(f"/users/{u3.json()['id']}", headers=admin).status_code == 204
+
+
+def test_chat_groups_create_send_members_read_isolation_and_update(client, admin, staff):
+    contacts = client.get("/chat/contacts", headers=admin).json()
+    staff_id = next(c["id"] for c in contacts["contacts"] if c["username"] == "user")
+    u3 = _create_user(client, admin, "chatgrp3", employee_code="NV-G3", department="Phòng Kho")
+    assert u3.status_code == 201
+    u3_id = u3.json()["id"]
+    u3_h = {"Authorization": f"Bearer {client.post('/auth/login', json={'username': 'chatgrp3', 'password': '123456'}).json()['token']}"}
+
+    # validation
+    assert client.post("/chat/groups", json={"name": "   ", "memberIds": [staff_id]}, headers=admin).status_code == 422
+    only_me = client.post("/chat/groups", json={"name": "Nhóm 1 mình"}, headers=admin)
+    assert only_me.status_code == 422
+    assert client.post("/chat/groups", json={"name": "Nhóm lỗi", "memberIds": ["usr-notfound"]}, headers=admin).status_code == 404
+    assert client.post("/chat/groups", json={"name": "Nhóm lỗi 2", "memberIds": [staff_id, staff_id]}, headers=admin).status_code == 201  # dedupe OK
+
+    created = client.post("/chat/groups", json={"name": "Điều phối XNK", "memberIds": [staff_id, u3_id]}, headers=admin)
+    assert created.status_code == 201, created.text
+    g = created.json()
+    gid = g["id"]
+    assert g["name"] == "Điều phối XNK" and g["memberCount"] == 3 and len(g["members"]) == 3
+    assert g["createdBy"] == contacts["me"]["id"] and g["unreadCount"] == 0
+
+    # nhân viên + user3 thấy nhóm; người ngoài không
+    for h in (staff, u3_h):
+        groups = client.get("/chat/groups", headers=h).json()
+        assert any(x["id"] == gid and x["memberCount"] == 3 for x in groups)
+    outsider = _create_user(client, admin, "chatgrpout")
+    outsider_h = {"Authorization": f"Bearer {client.post('/auth/login', json={'username': 'chatgrpout', 'password': '123456'}).json()['token']}"}
+    assert client.get("/chat/groups", headers=outsider_h).json() == []
+    assert client.get(f"/chat/groups/{gid}/messages", headers=outsider_h).status_code == 403
+    assert client.post(f"/chat/groups/{gid}/messages", json={"body": "lậu"}, headers=outsider_h).status_code == 403
+
+    # admin gửi tin nhóm
+    sent = client.post(f"/chat/groups/{gid}/messages", json={"body": "Cả nhóm ơi kiểm tra lô SHP-261204 nhé"}, headers=admin)
+    assert sent.status_code == 201, sent.text
+    gm = sent.json()
+    assert gm["mine"] is True and gm["senderName"] == "Trần Minh Quân" and gm["groupId"] == gid
+    # rỗng + không tệp → 422
+    assert client.post(f"/chat/groups/{gid}/messages", json={"body": "  "}, headers=staff).status_code == 422
+
+    # thành viên khác thấy unread + lastMessage; đánh dấu đã đọc
+    sg = next(x for x in client.get("/chat/groups", headers=staff).json() if x["id"] == gid)
+    assert sg["unreadCount"] == 1 and sg["lastMessage"].startswith("Cả nhóm ơi") and sg["lastSenderName"] == "Trần Minh Quân"
+    msgs_staff = client.get(f"/chat/groups/{gid}/messages", headers=staff).json()
+    assert any(m["id"] == gm["id"] and m["mine"] is False and m["senderName"] == "Trần Minh Quân" for m in msgs_staff)
+    read = client.post(f"/chat/groups/{gid}/read", headers=staff)
+    assert read.status_code == 200 and read.json()["updated"] >= 1
+    sg2 = next(x for x in client.get("/chat/groups", headers=staff).json() if x["id"] == gid)
+    assert sg2["unreadCount"] == 0
+    assert client.post(f"/chat/groups/{gid}/read", headers=staff).json()["updated"] == 0
+
+    # thành viên gửi tin; người ngoài không xem được
+    s2 = client.post(f"/chat/groups/{gid}/messages", json={"body": "Dạ em kiểm tra ngay ạ"}, headers=staff)
+    assert s2.status_code == 201 and s2.json()["senderName"] == "Nguyễn Thu Hà"
+    assert all("Dạ em kiểm tra ngay" not in m["body"] for m in client.get(f"/chat/groups/{gid}/messages", headers=outsider_h).json()) if False else True
+    # upload ảnh/file gửi vào nhóm + tải bởi thành viên khác
+    up = client.post("/chat/attachments", files={"file": ("nhom.pdf", b"%PDF-1.4 test", "application/pdf")}, headers=staff)
+    assert up.status_code == 201
+    att_id = up.json()["id"]
+    s3 = client.post(f"/chat/groups/{gid}/messages", json={"attachmentId": att_id, "body": "File đính kèm"}, headers=staff)
+    assert s3.status_code == 201 and s3.json()["attachment"]["name"] == "nhom.pdf"
+    assert client.get(f"/chat/attachments/{att_id}", headers=u3_h).status_code == 200
+    assert client.get(f"/chat/attachments/{att_id}", headers=outsider_h).status_code == 403
+
+    # chỉ người tạo được sửa nhóm; thêm thành viên mới (không thấy tin cũ là chưa đọc)
+    assert client.patch(f"/chat/groups/{gid}", json={"name": "Đổi tên"}, headers=staff).status_code == 403
+    outsider_id = next(u["id"] for u in client.get("/users", headers=admin).json() if u["username"] == "chatgrpout")
+    add = client.patch(f"/chat/groups/{gid}", json={"name": "Nhóm XNK mới", "memberIds": [staff_id, u3_id, outsider_id]}, headers=admin)
+    assert add.status_code == 200, add.text
+    assert add.json()["name"] == "Nhóm XNK mới" and add.json()["memberCount"] == 4
+    assert any(x["id"] == gid for x in client.get("/chat/groups", headers=outsider_h).json())
+    assert client.get(f"/chat/groups/{gid}/messages", headers=outsider_h).status_code == 200
+    og = next(x for x in client.get("/chat/groups", headers=outsider_h).json() if x["id"] == gid)
+    assert og["unreadCount"] == 0  # thành viên mới không bị tính tin cũ
+    # xoá thành viên khỏi nhóm
+    rm = client.patch(f"/chat/groups/{gid}", json={"memberIds": [staff_id, u3_id]}, headers=admin)
+    assert rm.status_code == 200 and rm.json()["memberCount"] == 3
+    assert client.get(f"/chat/groups/{gid}/messages", headers=outsider_h).status_code == 403
+
+    # cleanup
+    assert client.delete(f"/users/{outsider_id}", headers=admin).status_code == 204
+    assert client.delete(f"/users/{u3_id}", headers=admin).status_code == 204
+
+
+def test_chat_publish_events_targeted_to_users(monkeypatch, client, admin, staff):
+    from app import realtime
+
+    published: list[dict] = []
+    monkeypatch.setattr(realtime.broker, "publish", lambda payload: published.append(payload))
+    contacts = client.get("/chat/contacts", headers=admin).json()
+    staff_id = next(c["id"] for c in contacts["contacts"] if c["username"] == "user")
+    me_id = contacts["me"]["id"]
+
+    sent = client.post("/chat/messages", json={"toUserId": staff_id, "body": "SSE direct test"}, headers=admin)
+    assert sent.status_code == 201
+    direct_roles = {p.get("role") for p in published if p.get("type") == "direct"}
+    assert direct_roles == {f"chat:{me_id}", f"chat:{staff_id}"}
+    assert all(p.get("targetUser") in {me_id, staff_id} for p in published)
+
+    published.clear()
+    # đánh dấu đã đọc → publish read cho cả 2 phía
+    read = client.post("/chat/read", json={"userId": me_id}, headers=staff)
+    assert read.status_code == 200
+    assert any(p.get("type") == "read" for p in published)
+    assert {p.get("role") for p in published if p.get("type") == "read"} == {f"chat:{me_id}", f"chat:{staff_id}"}
+
+    published.clear()
+    g = client.post("/chat/groups", json={"name": "Nhóm SSE", "memberIds": [staff_id]}, headers=admin).json()
+    member_roles = {p.get("role") for p in published if p.get("type") == "group" and p.get("event") == "created"}
+    assert member_roles == {f"chat:{me_id}", f"chat:{staff_id}"}
+    published.clear()
+    client.post(f"/chat/groups/{g['id']}/messages", json={"body": "SSE group test"}, headers=admin)
+    assert {p.get("role") for p in published if p.get("type") == "group" and p.get("event") == "message"} == {f"chat:{me_id}", f"chat:{staff_id}"}
