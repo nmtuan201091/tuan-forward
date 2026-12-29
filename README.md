@@ -7,7 +7,7 @@
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%C2%B7%20SQLAlchemy%202%20%C2%B7%20Alembic-234a78)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%C2%B7%20Vite%20%C2%B7%20TypeScript-234a78)
 ![DB](https://img.shields.io/badge/Database-PostgreSQL%2016%20%C2%B7%20SQLite-336791)
-![Tests](https://img.shields.io/badge/Tests-pytest%20133%20%C2%B7%20E2E%20107%2F107-1c6b45)
+![Tests](https://img.shields.io/badge/Tests-pytest%20140%20passed%20%C2%B7%204%20skipped-1c6b45)
 ![A11y](https://img.shields.io/badge/Responsive%20%C2%B7%20Contrast-66%2F66%20%C2%B7%2022%2F22-1c6b45)
 
 </div>
@@ -16,9 +16,9 @@
 
 TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder: theo dõi lô hàng, cut-off, cảnh báo rủi ro, hồ sơ chứng từ, duyệt nhiều cấp, đối soát Debit Note với rate card hợp đồng, quản lý danh bạ và phân quyền **Quản trị / Nhân viên**. Toàn bộ dữ liệu là **dữ liệu mẫu** phục vụ demo & kiểm thử.
 
-- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (13 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
+- **Backend:** FastAPI, SQLAlchemy 2, Pydantic v2, Alembic (14 migration), PostgreSQL (hoặc SQLite khi dev/test), lưu tệp local/S3-MinIO, OIDC JWT/JWKS (Keycloak realm sẵn có).
 - **Frontend:** React 19 + Vite 6 + TypeScript strict, TanStack Query v5, TanStack Table v8 + Virtual v3, React Hook Form + Zod v4, React Router v7, `oidc-client-ts`.
-- **Chất lượng:** pytest **133 passed** trên cả SQLite & PostgreSQL (13 migration, `alembic check` sạch; test OCR thật tự skip nếu thiếu Tesseract), E2E Chromium **99/99 PASS**, QA responsive **66/66** & contrast **22/22** WCAG AA (light/dark) — E2E/QA đã chạy lại qua Docker stack; CI GitHub Actions, tài liệu vận hành đầy đủ.
+- **Chất lượng:** pytest **140 passed, 4 skipped** trên SQLite (full suite PostgreSQL trước đợt P0: 133 passed; 14 migration, `alembic check` sạch trên SQLite), E2E Chromium **107/107** (trước đợt P0), QA responsive **66/66** & contrast **22/22** WCAG AA (light/dark), CI GitHub Actions, tài liệu vận hành đầy đủ.
 
 ## Ảnh giao diện
 
@@ -45,6 +45,8 @@ TunForwarder mô phỏng luồng vận hành hằng ngày của một forwarder:
 ### Đăng nhập & phân quyền
 - Trang **`/login`**: form tài khoản/mật khẩu (chế độ dev), hiện/ẩn mật khẩu, ghi nhớ đăng nhập, tài khoản demo điền nhanh, hiển thị lỗi từ backend; chế độ `AUTH_MODE=oidc` ẩn form và hiện nút **Đăng nhập với Keycloak (SSO)**.
 - RBAC thực thi ở backend: **admin** toàn quyền (xoá, duyệt, rate card, khôi phục thùng rác) — **staff** bị chặn `403` ở thao tác quản trị; UI ẩn nút tương ứng, sidebar có nút **Đăng xuất**.
+- **RBAC theo phạm vi dữ liệu (P0, 29/12/2026):** staff chỉ thấy/sửa lô theo **owner** (tên hiển thị), **mảng vận hành** (`users.ops_ids`), task **assignee** hoặc approval **requester**; áp dụng cho list/detail/update, payment/tasks/approvals, tài liệu/OCR/download, cut-off, audit, thùng rác, workflow run, email intake; không được đổi `owner`/`opsId`, tạo lô ngoài mảng hoặc gán owner cho người khác. Ma trận đầy đủ: [docs/RBAC.md](docs/RBAC.md). Gán mảng trong form **Người dùng** (admin) hoặc `opsIds` API.
+- **Khoá production:** `APP_ENV=production` bắt buộc `AUTH_MODE=oidc` + `OIDC_ISSUER`/`OIDC_AUDIENCE` và cấm `SEED_SAMPLE_DATA=true`; startup fail nếu còn dev-auth/seed demo. Docker Compose mặc định production (OIDC, không seed demo); local dev override `APP_ENV=development AUTH_MODE=dev SEED_SAMPLE_DATA=true`. Chi tiết: [docs/RBAC.md](docs/RBAC.md).
 
 ### Ngôn ngữ giao diện VI/EN (i18n toàn app)
 - Nút **VI | EN** trên topbar (và trang đăng nhập) đổi toàn bộ giao diện: sidebar, tiêu đề/trang, bảng, form, modal, toast/lỗi, aria-label; **mặc định tiếng Việt**, lưu `logiai-frontend-lang` (dùng chung với toggle nội dung HS/RAG), đồng bộ `<html lang>`.
@@ -159,17 +161,27 @@ Mở http://localhost:5173 → tự chuyển về **`/login`**.
 
 | Tài khoản | Mật khẩu | Vai trò | Quyền |
 | --- | --- | --- | --- |
-| `admin` | `123456` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác, quản lý người dùng, bật/tắt quy trình |
-| `user` | `123456` | Nhân viên (alias `staff`) | Xem/thêm/sửa, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt |
+| `admin` | `123456` | Quản trị | Toàn quyền: xoá, duyệt, rate card, khôi phục thùng rác, quản lý người dùng, bật/tắt quy trình, xem mọi mảng |
+| `user` | `123456` | Nhân viên (alias `staff`) | Mặc định scope `ops-export`: xem/thêm/sửa lô trong scope, chạy thử quy trình, thu hồi yêu cầu duyệt; không xoá/duyệt, không đổi owner/opsId |
 
 > Đăng nhập không phân biệt hoa/thường (`Admin`, `User` đều được). Đổi mật khẩu demo bằng `DEV_ADMIN_PASSWORD` / `DEV_USER_PASSWORD` phía backend. Hỗ trợ thêm email demo: `admin@tunforwarder.dev` / `user@tunforwarder.dev` (hoặc `quan.tran@tunforwarder.dev` / `ha.nguyen@tunforwarder.dev`).
 
 ### 3) Toàn bộ stack bằng Docker Compose
 
 ```bash
-docker compose up --build          # web http://localhost:8080 · api http://localhost:8000 · db postgres:16
-# Tuỳ chọn: Keycloak SSO (realm tunforwarder, client tunforwarder-web PKCE, user admin/123456 & user/123456)
-docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
+# Local dev/demo (compose mặc định production/OIDC/không seed):
+APP_ENV=development AUTH_MODE=dev SEED_SAMPLE_DATA=true docker compose up --build
+# web http://localhost:8080 · api http://localhost:8000 · db postgres:16
+
+# Production (cần IdP OIDC thật; không seed demo):
+# APP_ENV=production AUTH_MODE=oidc OIDC_ISSUER=https://id.example/realms/x OIDC_AUDIENCE=tunforwarder-web docker compose up --build
+
+# Local Keycloak SSO (dữ liệu mẫu cho demo; xem deploy/keycloak/README.md):
+APP_ENV=development SEED_SAMPLE_DATA=true AUTH_MODE=oidc \
+OIDC_ISSUER=http://localhost:8081/realms/tunforwarder OIDC_AUDIENCE=tunforwarder-web \
+OIDC_JWKS_URL=http://keycloak:8080/realms/tunforwarder/protocol/openid-connect/certs \
+VITE_OIDC_AUTHORITY=http://localhost:8081/realms/tunforwarder VITE_OIDC_CLIENT_ID=tunforwarder-web \
+VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback docker compose --profile oidc up --build
 ```
 
 > **Đã nghiệm thu Docker (28/12/2026):** `docker compose up -d --build` → 3 container `db`/`api`/`web` healthy (PostgreSQL 16, Alembic 10 migration), web http://localhost:8080 + api http://localhost:8000, Tesseract trong container có `eng/osd/vie`; E2E full-stack qua Docker (`BASE_URL=http://127.0.0.1:8080 API_URL=http://127.0.0.1:8000`) **ALL PASS**, QA responsive/contrast **ALL PASS**. `docker-compose.yml` đã forward `GMAIL_*`, `RAG_LLM_*`, `TRAQO_*`, `WORKFLOW_SCHEDULER_*`, `OUTBOX_*`, `REDIS_*`, `BACKUP_INTERVAL_SECONDS` từ `.env` cạnh compose vào container `api`; image backend copy `knowledge/` để RAG có tài liệu chính sách (`policyDocs=19`). Profile `oidc`/`s3` (Keycloak/MinIO) vẫn chưa chạy thực tế.
@@ -177,10 +189,10 @@ docker compose --profile oidc up --build   # xem deploy/keycloak/README.md
 ## Kiểm thử
 
 ```bash
-# Backend — 118 test (SQLite)
+# Backend — 140 passed, 4 skipped (SQLite)
 cd backend && .venv/bin/python -m pytest -q
 
-# Backend — 118 test trên PostgreSQL thật + Alembic upgrade/check
+# Backend — pytest trên PostgreSQL thật + Alembic upgrade/check
 .venv/bin/python scripts/with_pg.py --fresh -- bash -c \
   '.venv/bin/alembic upgrade head && .venv/bin/alembic check && .venv/bin/python -m pytest -q'
 
@@ -231,7 +243,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **Docker stack cơ bản đã nghiệm thu thật** (db/api/web + E2E + QA); **chưa nghiệm thu** Keycloak đăng nhập thật (profile `oidc`) và S3/MinIO thật (profile `s3`) — cần cấu hình/khởi chạy profile tương ứng.
 - **CI** đã có tại `.github/workflows/ci.yml`; cần push lên GitHub (token/SSH có quyền cập nhật workflow) để bật runner thật.
 - **Cross-browser:** mới chạy Chromium headless; chưa test Firefox/Safari/Edge thật hoặc screen reader.
-- **Dev login / người dùng cục bộ:** tài khoản trong bảng `users` (mặc định `admin`/`123456`, `user`/`123456`) chỉ dùng cho chế độ dev/demo; production dùng `AUTH_MODE=oidc` (người dùng quản lý trên IdP). Token dev là `dev-{user.id}` (không có danh sách thu hồi phiên: đổi mật khẩu **không** làm token cũ hết hiệu lực, còn khoá/xoá tài khoản thì token bị từ chối ngay). Phân quyền theo vai trò admin/staff, chưa có phân quyền chi tiết từng quyền cho từng user.
+- **Dev login / người dùng cục bộ:** tài khoản trong bảng `users` (mặc định `admin`/`123456`, `user`/`123456`) chỉ dùng cho chế độ dev/demo; production dùng `AUTH_MODE=oidc` (người dùng quản lý trên IdP). Token dev là `dev-{user.id}` (không có danh sách thu hồi phiên: đổi mật khẩu **không** làm token cũ hết hiệu lực, còn khoá/xoá tài khoản thì token bị từ chối ngay). P0 đã có RBAC theo phạm vi owner/ops/assignee + field owner/opsId (xem [docs/RBAC.md](docs/RBAC.md)); còn owner/assignee theo tên text, contacts/chat/claims chưa scope, application-layer (chưa RLS).
 
 ## Codex review round 2 (đã merge 28/12/2026)
 

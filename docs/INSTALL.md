@@ -241,13 +241,15 @@ Mở http://localhost:5173. Muốn chỉ xem mock UI: xoá `.env.local` (hoặc 
 Chạy toàn bộ stack (web nginx + api + PostgreSQL 16):
 
 ```bash
-docker compose up --build
+# Local dev/demo (compose mặc định production/OIDC/không seed demo):
+APP_ENV=development AUTH_MODE=dev SEED_SAMPLE_DATA=true docker compose up --build
 # web: http://localhost:8080 · api: http://localhost:8000 (docs /docs) · db: localhost:5432
 ```
 
+- **Production:** đặt `APP_ENV=production` (mặc định), `AUTH_MODE=oidc`, `OIDC_ISSUER`, `OIDC_AUDIENCE` (và `OIDC_JWKS_URL` nếu không dùng discovery); `SEED_SAMPLE_DATA=false` (mặc định). Backend từ chối khởi động nếu production còn dev-auth, thiếu OIDC hoặc bật seed demo.
 - Image backend đã cài sẵn Tesseract + tiếng Việt + poppler; `entrypoint.sh` tự chạy `alembic upgrade head` rồi khởi động API.
 - Tuỳ chọn:
-  - Keycloak SSO: `docker compose --profile oidc up --build` (xem `deploy/keycloak/README.md`).
+  - Keycloak SSO local: `APP_ENV=development SEED_SAMPLE_DATA=true AUTH_MODE=oidc ... docker compose --profile oidc up --build` (xem `deploy/keycloak/README.md`).
   - MinIO/S3: `docker compose --profile s3 up --build` + đặt `STORAGE_BACKEND=s3`.
 - Dừng: `docker compose down` (thêm `-v` để xoá dữ liệu volume `pgdata`/`apidata`).
 - Sau khi sửa code backend: `docker compose up --build` để build lại image.

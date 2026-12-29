@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, realtime, schemas, storage, tracking, workflow_engine
+from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, rbac, realtime, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -43,7 +43,11 @@ def _ensure_sqlite_columns(target_engine=None) -> None:
         "workflows": {"event": "VARCHAR(60) NOT NULL DEFAULT 'manual'", "steps": "JSON NOT NULL DEFAULT '[]'"},
         "shipment_documents": {"ocr_provider": "VARCHAR(30) NOT NULL DEFAULT 'mock'"},
         "workflow_runs": {"created_epoch": "FLOAT NOT NULL DEFAULT 0"},
-        "users": {"employee_code": "VARCHAR(50) NOT NULL DEFAULT ''", "department": "VARCHAR(100) NOT NULL DEFAULT ''"},
+        "users": {
+            "employee_code": "VARCHAR(50) NOT NULL DEFAULT ''",
+            "department": "VARCHAR(100) NOT NULL DEFAULT ''",
+            "ops_ids": "VARCHAR(200) NOT NULL DEFAULT ''",
+        },
         "chat_messages": {"attachment_id": "VARCHAR(50) NOT NULL DEFAULT ''"},
     }
     with target.begin() as conn:
@@ -60,7 +64,7 @@ def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, dat
     """Lưu tài liệu + OCR + audit + ghi outbox workflow trong worker thread (session riêng)."""
     with SessionLocal() as db:
         ship = db.get(models.Shipment, ship_id)
-        if ship is None or ship.deleted_at is not None:
+        if ship is None or ship.deleted_at is not None or not rbac.can_access_shipment(db, user, ship):
             raise LookupError("Không tìm thấy lô hàng.")
         doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
         workflow_engine.queue_event(
@@ -197,6 +201,7 @@ def _dispatch_outbox(db: Session) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings.validate_runtime_config()
     if settings.should_auto_create_tables:
         Base.metadata.create_all(bind=engine)
     elif not inspect(engine).has_table("operations"):
@@ -206,8 +211,9 @@ async def lifespan(_app: FastAPI):
         )
     _ensure_sqlite_columns()
     with SessionLocal() as db:
-        seed_if_empty(db)
-        ensure_default_users(db)
+        if settings.should_seed_sample_data:
+            seed_if_empty(db)
+            ensure_default_users(db)
         ensure_workflow_defs(db)
         try:
             workflow_engine.recover_outbox(db)
@@ -275,16 +281,20 @@ def now_stamp() -> str:
     return datetime.now().strftime("%d/%m/%Y %H:%M")
 
 
-def get_op(db: Session, ops_id: str) -> models.Operation:
+def get_op(db: Session, ops_id: str, user=None) -> models.Operation:
     op = db.get(models.Operation, ops_id)
     if op is None:
+        raise HTTPException(404, "Không tìm thấy mảng vận hành.")
+    if user is not None and not rbac.can_access_op(user, ops_id):
         raise HTTPException(404, "Không tìm thấy mảng vận hành.")
     return op
 
 
-def get_ship(db: Session, ship_id: str) -> models.Shipment:
+def get_ship(db: Session, ship_id: str, user=None, include_deleted: bool = False) -> models.Shipment:
     ship = db.get(models.Shipment, ship_id)
-    if ship is None or ship.deleted_at is not None:
+    if ship is None or (not include_deleted and ship.deleted_at is not None):
+        raise HTTPException(404, "Không tìm thấy lô hàng.")
+    if user is not None and not rbac.can_access_shipment(db, user, ship):
         raise HTTPException(404, "Không tìm thấy lô hàng.")
     return ship
 
@@ -504,14 +514,20 @@ def login(payload: schemas.LoginIn, db: Session = Depends(get_db)):
 
 
 @app.get("/operations", response_model=list[schemas.OperationOut])
-def list_operations(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return db.scalars(
-        select(models.Operation).options(selectinload(models.Operation.risks)).order_by(models.Operation.id)
-    ).all()
+def list_operations(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    stmt = select(models.Operation).options(selectinload(models.Operation.risks)).order_by(models.Operation.id)
+    if not rbac.is_admin(user):
+        ops_ids = rbac.user_ops_ids(user)
+        if not ops_ids:
+            return []
+        stmt = stmt.where(models.Operation.id.in_(ops_ids))
+    return db.scalars(stmt).all()
 
 
 @app.get("/operations/{ops_id}", response_model=schemas.OperationOut)
-def get_operation(ops_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+def get_operation(ops_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    if not rbac.can_access_op(user, ops_id):
+        raise HTTPException(404, "Không tìm thấy mảng vận hành.")
     op = db.scalars(
         select(models.Operation)
         .where(models.Operation.id == ops_id)
@@ -523,20 +539,20 @@ def get_operation(ops_id: str, db: Session = Depends(get_db), _user=Depends(auth
 
 
 @app.get("/operations/{ops_id}/cutoffs", response_model=list[schemas.CutOffOut])
-def operation_cutoffs(ops_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    get_op(db, ops_id)
+def operation_cutoffs(ops_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_op(db, ops_id, user)
     return db.scalars(select(models.CutOffDeadline).where(models.CutOffDeadline.ops_id == ops_id)).all()
 
 
 @app.get("/operations/{ops_id}/queue", response_model=list[schemas.QueueShipmentOut])
-def operation_queue(ops_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    get_op(db, ops_id)
+def operation_queue(ops_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_op(db, ops_id, user)
     return db.scalars(select(models.QueueShipment).where(models.QueueShipment.ops_id == ops_id)).all()
 
 
 @app.get("/operations/{ops_id}/risks", response_model=list[schemas.RiskOut])
-def operation_risks(ops_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    get_op(db, ops_id)
+def operation_risks(ops_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_op(db, ops_id, user)
     return db.scalars(select(models.Risk).where(models.Risk.ops_id == ops_id).order_by(models.Risk.id)).all()
 
 
@@ -578,12 +594,15 @@ def list_shipments(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=30, ge=1, le=200, alias="pageSize"),
     db: Session = Depends(get_db),
-    _user=Depends(auth.get_current_user),
+    user=Depends(auth.get_current_user),
 ):
     if sort not in SHIPMENT_SORTS:
         raise HTTPException(422, f"Trường sắp xếp không hợp lệ: {sort}. Hợp lệ: {', '.join(SHIPMENT_SORTS)}.")
 
     stmt = select(models.Shipment).where(models.Shipment.deleted_at.is_(None))
+    scope_clause = rbac.shipment_scope_clause(user)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if ops_id:
         stmt = stmt.where(models.Shipment.ops_id == ops_id)
     if stage:
@@ -630,6 +649,7 @@ def create_shipment(
     payload: schemas.ShipmentCreate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)
 ):
     get_op(db, payload.ops_id)
+    rbac.check_shipment_create(user, payload)
     prefix = {"ops-import": "IMP-26", "ops-domestic": "DOM-26"}.get(payload.ops_id, "SHP-26")
     new_id = next_id(db, models.Shipment, prefix, 7000)
     now = today()
@@ -660,8 +680,8 @@ def create_shipment(
 
 
 @app.get("/shipments/{ship_id}", response_model=schemas.ShipmentDetailOut)
-def get_shipment(ship_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return _build_shipment_detail(db, get_ship(db, ship_id))
+def get_shipment(ship_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    return _build_shipment_detail(db, get_ship(db, ship_id, user))
 
 
 @app.patch("/shipments/{ship_id}", response_model=schemas.ShipmentOut)
@@ -671,10 +691,11 @@ def update_shipment(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id)
+    ship = get_ship(db, ship_id, user)
     old_eta = ship.eta
     old_stage = ship.stage
     data = payload.model_dump(exclude_unset=True)
+    rbac.check_shipment_update(user, data)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
     eta_updated = "eta" in data and data.get("eta") != old_eta
@@ -745,6 +766,7 @@ def add_payment(
 ):
     payload_dict = payload.model_dump(mode="json")
     path = f"/shipments/{ship_id}/payments"
+    get_ship(db, ship_id, user)
     cached = idempotency.replay(db, idempotency_key, user, "POST", path, payload_dict)
     if cached is not None:
         return schemas.PaymentOut.model_validate(cached)
@@ -799,7 +821,7 @@ def create_task(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id)
+    ship = get_ship(db, ship_id, user)
     task = models.ShipmentTask(
         id=f"tk-{uuid.uuid4().hex[:8]}",
         shipment_id=ship.id,
@@ -825,6 +847,7 @@ def update_task(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
+    get_ship(db, ship_id, user)
     task = db.scalars(
         select(models.ShipmentTask).where(models.ShipmentTask.id == task_id, models.ShipmentTask.shipment_id == ship_id)
     ).first()
@@ -848,6 +871,7 @@ def update_task(
 
 @app.delete("/shipments/{ship_id}/tasks/{task_id}", status_code=204)
 def delete_task(ship_id: str, task_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_ship(db, ship_id, user)
     task = db.scalars(
         select(models.ShipmentTask).where(models.ShipmentTask.id == task_id, models.ShipmentTask.shipment_id == ship_id)
     ).first()
@@ -866,7 +890,7 @@ def create_approval(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id)
+    ship = get_ship(db, ship_id, user)
     approval = models.ShipmentApproval(
         id=f"ap-{uuid.uuid4().hex[:8]}",
         shipment_id=ship.id,
@@ -901,6 +925,7 @@ def decide_approval(
 ):
     payload_dict = payload.model_dump(mode="json")
     path = f"/shipments/{ship_id}/approvals/{approval_id}"
+    ship = get_ship(db, ship_id, user)
     cached = idempotency.replay(db, idempotency_key, user, "PATCH", path, payload_dict)
     if cached is not None:
         return schemas.ShipmentApprovalOut.model_validate(cached)
@@ -918,7 +943,6 @@ def decide_approval(
 
     note = payload.decision_note.strip()
     decisions = list(approval.decisions or [])
-    ship = get_ship(db, ship_id)
     customer = ship.customer
     at = now_stamp()
     if payload.status == "withdrawn":
@@ -992,7 +1016,7 @@ async def upload_document(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    get_ship(db, ship_id)
+    get_ship(db, ship_id, user)
     db.rollback()  # đóng transaction đọc trước khi worker ghi (tránh SQLite lock & giữ session ngắn)
     limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
     data = await file.read(limit_bytes + 1)
@@ -1020,7 +1044,7 @@ async def upload_document(
 
 @app.post("/shipments/{ship_id}/documents/{doc_id}/ocr", response_model=schemas.ShipmentDocumentOut)
 def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    get_ship(db, ship_id)
+    get_ship(db, ship_id, user)
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")
@@ -1049,8 +1073,8 @@ def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db),
 
 
 @app.get("/shipments/{ship_id}/documents/{doc_id}/download")
-def download_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    get_ship(db, ship_id)
+def download_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_ship(db, ship_id, user)
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")
@@ -1070,6 +1094,7 @@ def download_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), 
 
 @app.delete("/shipments/{ship_id}/documents/{doc_id}", status_code=204)
 def delete_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    get_ship(db, ship_id, user)
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")
@@ -1089,9 +1114,12 @@ def list_audit_logs(
     entity_id: str | None = Query(default=None, alias="entityId"),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    _user=Depends(auth.get_current_user),
+    user=Depends(auth.get_current_user),
 ):
     stmt = select(models.AuditLog)
+    scope_clause = rbac.audit_scope_clause(user)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if entity_type:
         stmt = stmt.where(models.AuditLog.entity_type == entity_type)
     if entity_id:
@@ -1103,8 +1131,12 @@ def list_audit_logs(
 
 
 @app.get("/cutoffs", response_model=list[schemas.CutOffOut])
-def list_cutoffs(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return db.scalars(select(models.CutOffDeadline).order_by(models.CutOffDeadline.id)).all()
+def list_cutoffs(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    stmt = select(models.CutOffDeadline).order_by(models.CutOffDeadline.id)
+    scope_clause = rbac.cutoff_scope_clause(user)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
+    return db.scalars(stmt).all()
 
 
 @app.patch("/cutoffs/{cutoff_id}", response_model=schemas.CutOffOut)
@@ -1115,6 +1147,8 @@ def update_cutoff(
     user=Depends(auth.get_current_user),
 ):
     cutoff = get_or_404(db, models.CutOffDeadline, cutoff_id, "mốc cut-off")
+    if not rbac.can_access_cutoff(db, user, cutoff):
+        raise HTTPException(404, "Không tìm thấy mốc cut-off.")
     cutoff.docs_updated = payload.docs_updated
     log_audit(db, user, "Cập nhật chứng từ cut-off", "cutoff", cutoff.id, {"shipmentId": cutoff.shipment_id, "docsUpdated": cutoff.docs_updated})
     db.commit()
@@ -1190,11 +1224,13 @@ def restore_contact(contact_id: str, db: Session = Depends(get_db), admin=Depend
 
 
 @app.get("/trash", response_model=schemas.TrashOut)
-def get_trash(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+def get_trash(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    ship_stmt = select(models.Shipment).where(models.Shipment.deleted_at.is_not(None))
+    scope_clause = rbac.shipment_scope_clause(user, include_deleted=True)
+    if scope_clause is not None:
+        ship_stmt = ship_stmt.where(scope_clause)
     ships = db.scalars(
-        select(models.Shipment)
-        .where(models.Shipment.deleted_at.is_not(None))
-        .order_by(models.Shipment.deleted_at.desc(), models.Shipment.id.desc())
+        ship_stmt.order_by(models.Shipment.deleted_at.desc(), models.Shipment.id.desc())
     ).all()
     contacts = db.scalars(
         select(models.Contact)
@@ -1295,6 +1331,8 @@ def run_workflow(
     user=Depends(auth.get_current_user),
 ):
     wf = get_or_404(db, models.Workflow, workflow_id, "quy trình")
+    if payload is not None and payload.shipment_id:
+        get_ship(db, payload.shipment_id, user)
     try:
         context = workflow_engine.build_manual_context(db, wf, payload.shipment_id if payload else None)
     except LookupError as exc:
@@ -1314,10 +1352,14 @@ def run_workflow(
 def list_workflow_runs(
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
-    _user=Depends(auth.get_current_user),
+    user=Depends(auth.get_current_user),
 ):
+    stmt = select(models.WorkflowRun)
+    scope_clause = rbac.workflow_run_scope_clause(user)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     return db.scalars(
-        select(models.WorkflowRun).order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc()).limit(limit)
+        stmt.order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc()).limit(limit)
     ).all()
 
 
@@ -1326,14 +1368,15 @@ def list_runs_for_workflow(
     workflow_id: str,
     limit: int = Query(default=10, ge=1, le=50),
     db: Session = Depends(get_db),
-    _user=Depends(auth.get_current_user),
+    user=Depends(auth.get_current_user),
 ):
     get_or_404(db, models.Workflow, workflow_id, "quy trình")
+    stmt = select(models.WorkflowRun).where(models.WorkflowRun.workflow_id == workflow_id)
+    scope_clause = rbac.workflow_run_scope_clause(user)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     return db.scalars(
-        select(models.WorkflowRun)
-        .where(models.WorkflowRun.workflow_id == workflow_id)
-        .order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc())
-        .limit(limit)
+        stmt.order_by(models.WorkflowRun.created_epoch.desc(), models.WorkflowRun.id.desc()).limit(limit)
     ).all()
 
 
@@ -1346,12 +1389,14 @@ def _email_status_for(provider: str) -> dict:
         return gmail.status()
 
 
-def _email_intake_for(db: Session, provider: str, limit: int):
+def _email_intake_for(db: Session, provider: str, limit: int, user=None):
+    stmt = select(models.EmailIntake).where(models.EmailIntake.provider == provider)
+    if user is not None and not rbac.is_admin(user):
+        stmt = stmt.where(
+            models.EmailIntake.shipment_id.in_(rbac.shipment_ids_subquery(user, include_deleted=True))
+        )
     return db.scalars(
-        select(models.EmailIntake)
-        .where(models.EmailIntake.provider == provider)
-        .order_by(models.EmailIntake.processed_at.desc(), models.EmailIntake.id.desc())
-        .limit(limit)
+        stmt.order_by(models.EmailIntake.processed_at.desc(), models.EmailIntake.id.desc()).limit(limit)
     ).all()
 
 
@@ -1381,9 +1426,9 @@ def _email_routes(prefix: str, provider: str) -> None:
     def _intake(
         limit: int = Query(default=20, ge=1, le=100),
         db: Session = Depends(get_db),
-        _user=Depends(auth.get_current_user),
+        user=Depends(auth.get_current_user),
     ):
-        return _email_intake_for(db, provider, limit)
+        return _email_intake_for(db, provider, limit, user)
 
     @app.post(f"{prefix}/sync", response_model=schemas.GmailSyncOut, name=f"{provider}_sync")
     def _sync(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
@@ -1725,12 +1770,26 @@ def _user_out(u: models.User) -> schemas.UserOut:
         email=u.email,
         employee_code=u.employee_code or "",
         department=u.department or "",
+        ops_ids=rbac.parse_ops_ids(u.ops_ids),
         role=u.role,
         active=bool(u.active),
         created_at=u.created_at,
         updated_at=u.updated_at,
         last_login_at=u.last_login_at,
     )
+
+
+def _validated_ops_ids(db: Session, ops_ids: list[str]) -> list[str]:
+    out: list[str] = []
+    for op_id in ops_ids or []:
+        value = str(op_id).strip()
+        if not value:
+            continue
+        if db.get(models.Operation, value) is None:
+            raise HTTPException(422, f"Mảng vận hành không tồn tại: {value}")
+        if value not in out:
+            out.append(value)
+    return out
 
 
 def _other_active_admins(db: Session, exclude_id: str) -> int:
@@ -1746,7 +1805,8 @@ def _other_active_admins(db: Session, exclude_id: str) -> int:
 
 @app.get("/users", response_model=list[schemas.UserOut])
 def list_users(db: Session = Depends(get_db), _admin=Depends(auth.require_admin)):
-    return db.scalars(select(models.User).order_by(models.User.created_at, models.User.id)).all()
+    rows = db.scalars(select(models.User).order_by(models.User.created_at, models.User.id)).all()
+    return [_user_out(u) for u in rows]
 
 
 @app.post("/users", response_model=schemas.UserOut, status_code=201)
@@ -1762,6 +1822,7 @@ def create_user(payload: schemas.UserCreate, db: Session = Depends(get_db), admi
         select(models.User).where(func.lower(models.User.employee_code) == emp_code.lower())
     ).first() is not None:
         raise HTTPException(409, f"Mã số nhân viên '{emp_code}' đã tồn tại.")
+    ops_ids = _validated_ops_ids(db, payload.ops_ids)
     user = models.User(
         id=f"usr-{uuid.uuid4().hex[:8]}",
         username=username,
@@ -1769,6 +1830,7 @@ def create_user(payload: schemas.UserCreate, db: Session = Depends(get_db), admi
         email=email,
         employee_code=emp_code,
         department=(payload.department or "").strip(),
+        ops_ids=",".join(ops_ids),
         role=payload.role,
         active=bool(payload.active),
         password_hash=hash_password(payload.password),
@@ -1821,6 +1883,8 @@ def update_user(user_id: str, payload: schemas.UserUpdate, db: Session = Depends
         user.employee_code = emp_code
     if "department" in data and data["department"] is not None:
         user.department = data["department"].strip()
+    if "ops_ids" in data and data["ops_ids"] is not None:
+        user.ops_ids = ",".join(_validated_ops_ids(db, data["ops_ids"]))
     password_changed = False
     if "password" in data and data["password"]:
         user.password_hash = hash_password(data["password"])
@@ -2592,7 +2656,7 @@ def _shipment_deadline_items(db: Session, ship: models.Shipment, current: auth.C
 
 @app.get("/shipments/{ship_id}/deadlines", response_model=schemas.ShipmentDeadlinesOut)
 def get_shipment_deadlines(ship_id: str, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
-    ship = get_ship(db, ship_id)
+    ship = get_ship(db, ship_id, current)
     items = _shipment_deadline_items(db, ship, current)
     stage_label = next((s.get("label", s.get("id", "")) for s in STAGE_DEFS if s.get("id") == ship.stage), ship.stage or "")
     return schemas.ShipmentDeadlinesOut(

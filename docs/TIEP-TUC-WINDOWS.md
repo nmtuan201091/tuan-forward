@@ -4,6 +4,7 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 
 ## 1. Trạng thái hiện tại (đã push lên GitHub)
 
+- **P0 + rà assignee workflow (29/12/2026):** khoá production (`APP_ENV=production` bắt buộc OIDC + không seed demo; compose mặc định production/OIDC/seed false) và RBAC theo phạm vi dữ liệu (owner/ops_ids/assignee/field; migration 14 `users.ops_ids`; UI/API `opsIds`; email intake/sync scope). Workflow task assignee động theo shipment owner, bỏ hard-code `Nguyễn Thu Hà`; script `scripts/review_workflow_assignees.py [--apply]` rà task cũ. Test `test_p0_production_rbac.py` 11 test; backend SQLite **140 passed, 4 skipped**; frontend `tsc --noEmit` + `vite build` PASS. Chi tiết [RBAC.md](RBAC.md). Chưa chạy lại E2E/QA/PostgreSQL cho phần P0.
 - **Backend:** FastAPI + SQLite (dev) / PostgreSQL 16 — **118 test pass** trên cả SQLite & PostgreSQL (host có Tesseract; thiếu Tesseract test OCR tự skip), **10 migration** Alembic (`alembic check` sạch).
 - **Frontend:** React 19 + Vite 6 + TS strict — **i18n toàn giao diện VI/EN** (mặc định VI, toggle ở topbar/login, `lib/i18n.ts`); `tsc --noEmit` + `vite build` PASS (235 modules).
 - **E2E full-stack:** **99/99 PASS** (backend PostgreSQL + Vite + Chromium, DB sạch).

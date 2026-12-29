@@ -11,7 +11,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                     "minConfidence": 0.8,
                     "createTaskOnLow": True,
                     "taskTitle": "Kiểm tra OCR tài liệu {documentName}",
-                    "owner": "Nguyễn Thu Hà",
+                    "owner": "{owner}",
                     "dueDays": 1,
                 },
             },
@@ -19,7 +19,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                 "action": "create_task",
                 "params": {
                     "title": "Đối chiếu Invoice / Packing List / B/L cho lô {shipmentId}",
-                    "assignee": "Nguyễn Thu Hà",
+                    "assignee": "{owner}",
                     "dueDays": 2,
                     "dedupe": True,
                 },
@@ -61,7 +61,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                     "thresholdM": 10,
                     "createTask": True,
                     "taskTitle": "Xử lý chênh lệch Debit Note {noteCode} ({discrepancyM} Tr)",
-                    "owner": "Nguyễn Thu Hà",
+                    "owner": "{owner}",
                     "dueDays": 2,
                 },
             },
@@ -81,7 +81,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                     "minDocs": 1,
                     "createTaskOnMissing": True,
                     "taskTitle": "Bổ sung ảnh POD / chứng từ cho lô {shipmentId}",
-                    "owner": "Nguyễn Thu Hà",
+                    "owner": "{owner}",
                     "dueDays": 2,
                 },
             },
@@ -104,7 +104,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
                 "action": "create_task",
                 "params": {
                     "title": "Cập nhật ETA & thông báo khách lô {shipmentId} ({oldEta} → {newEta})",
-                    "assignee": "Nguyễn Thu Hà",
+                    "assignee": "{owner}",
                     "dueDays": 1,
                     "dedupe": True,
                 },
@@ -133,7 +133,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
         "steps": [
             {
                 "action": "quote_from_rate_card",
-                "params": {"createTask": True, "taskTitle": "Gửi báo giá cho lô {shipmentId}", "owner": "Nguyễn Thu Hà", "dueDays": 1},
+                "params": {"createTask": True, "taskTitle": "Gửi báo giá cho lô {shipmentId}", "owner": "{owner}", "dueDays": 1},
             },
             {
                 "action": "notify",

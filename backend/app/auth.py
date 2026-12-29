@@ -1,18 +1,19 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import models
 from .config import settings
 from .database import SessionLocal
 from .passwords import verify_password
+from .rbac import parse_ops_ids
 
 _bearer = HTTPBearer(auto_error=False)
 _oidc_config: dict | None = None
@@ -27,6 +28,7 @@ class CurrentUser:
     mode: str = "dev"
     user_id: str = ""
     expires_at: float = 0.0
+    ops_ids: list[str] = field(default_factory=list)
 
 
 def _jwks_url() -> str:
@@ -106,7 +108,14 @@ def _resolve_dev_user(token: str, db: Session) -> CurrentUser | None:
         user = db.get(models.User, token[4:])
     if user is None or not user.active:
         return None
-    return CurrentUser(name=user.name, email=user.email, role=user.role, mode="dev", user_id=user.id)
+    return CurrentUser(
+        name=user.name,
+        email=user.email,
+        role=user.role,
+        mode="dev",
+        user_id=user.id,
+        ops_ids=parse_ops_ids(user.ops_ids),
+    )
 
 
 def get_current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> CurrentUser:
@@ -120,7 +129,22 @@ def get_current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer
         if dev_user is None:
             raise HTTPException(401, "Token dev không hợp lệ hoặc tài khoản đã bị khoá.")
         return dev_user
-    return _verify_oidc(token)
+    user = _verify_oidc(token)
+    # OIDC không tự quản lý ops scope: nếu có user nội bộ trùng email thì lấy ops_ids từ đó.
+    if user.mode == "oidc" and user.email:
+        try:
+            with SessionLocal() as db:
+                local = db.scalars(
+                    select(models.User).where(
+                        func.lower(models.User.email) == user.email.strip().lower(),
+                        models.User.active.is_(True),
+                    )
+                ).first()
+                if local is not None:
+                    user.ops_ids = parse_ops_ids(local.ops_ids)
+        except Exception:  # noqa: BLE001 - không chặn đăng nhập nếu DB chưa sẵn sàng
+            pass
+    return user
 
 
 def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
@@ -145,6 +169,13 @@ def authenticate_dev(username: str, password: str, db: Session) -> tuple[Current
     if match is None or not match.active or not verify_password(password, match.password_hash):
         return None
     return (
-        CurrentUser(name=match.name, email=match.email, role=match.role, mode="dev", user_id=match.id),
+        CurrentUser(
+            name=match.name,
+            email=match.email,
+            role=match.role,
+            mode="dev",
+            user_id=match.id,
+            ops_ids=parse_ops_ids(match.ops_ids),
+        ),
         f"dev-{match.id}",
     )

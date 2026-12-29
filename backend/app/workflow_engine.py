@@ -87,6 +87,69 @@ def _create_task(db: Session, ship_id: str, title: str, assignee: str, due_days:
     return task, True
 
 
+def _task_assignee(db: Session, ctx: dict, state: dict, params: dict, actor, *, ship=None, key: str = "assignee") -> str:
+    """Tính assignee động: ưu tiên param tường minh, nếu là placeholder/{owner} thì lấy owner lô, fallback actor."""
+    raw = params.get(key)
+    if raw is None:
+        raw = params.get("owner", "{owner}")
+    rendered = _render(str(raw or ""), ctx, state).strip()
+    if rendered and not (rendered.startswith("{") and rendered.endswith("}")):
+        return rendered
+    if ship is None:
+        ship_id = ctx.get("shipmentId")
+        if isinstance(ship_id, str) and ship_id:
+            ship = db.get(models.Shipment, ship_id)
+    owner = ""
+    if ship is not None and ship.deleted_at is None:
+        owner = (ship.owner or "").strip()
+    if not owner:
+        owner = str(ctx.get("owner") or "").strip()
+    if owner and not (owner.startswith("{") and owner.endswith("}")):
+        return owner
+    if actor is not None:
+        name = str(getattr(actor, "name", "") or "").strip()
+        if name and name != "Hệ thống":
+            return name
+    return ""
+
+
+def review_workflow_task_assignees(db: Session, apply: bool = False) -> dict:
+    """Rà task do workflow tạo (id task-wf-*) có assignee lệch owner lô; apply=True thì gán lại owner + audit."""
+    tasks = db.scalars(
+        select(models.ShipmentTask).where(models.ShipmentTask.id.like("task-wf-%")).order_by(models.ShipmentTask.id)
+    ).all()
+    changes: list[dict] = []
+    for task in tasks:
+        ship = db.get(models.Shipment, task.shipment_id)
+        if ship is None or ship.deleted_at is not None:
+            continue
+        owner = (ship.owner or "").strip()
+        if not owner or (task.assignee or "").strip() == owner:
+            continue
+        changes.append(
+            {
+                "taskId": task.id,
+                "shipmentId": ship.id,
+                "title": task.title,
+                "oldAssignee": task.assignee or "",
+                "newAssignee": owner,
+            }
+        )
+        if apply:
+            task.assignee = owner
+            log_audit(
+                db,
+                SimpleNamespace(name="Rà soát workflow", role="admin"),
+                "Rà soát assignee workflow",
+                "shipment",
+                ship.id,
+                {"taskId": task.id, "oldAssignee": changes[-1]["oldAssignee"], "newAssignee": owner},
+            )
+    if apply and changes:
+        db.commit()
+    return {"checked": len(tasks), "changed": len(changes), "applied": bool(apply), "changes": changes}
+
+
 # ---------------- Actions ----------------
 
 
@@ -130,7 +193,8 @@ def act_check_ocr_quality(db, ctx, state, params, actor):
         return "success", f"OCR đạt ngưỡng ({pct} · {doc.ocr_provider or 'mock'})", detail
     if params.get("createTaskOnLow", True) and ctx.get("shipmentId"):
         title = _render(params.get("taskTitle", "Kiểm tra OCR tài liệu {documentName}"), ctx, state)
-        task, created = _create_task(db, ctx["shipmentId"], title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 1)), actor, dedupe=True)
+        assignee = _task_assignee(db, ctx, state, params, actor)
+        task, created = _create_task(db, ctx["shipmentId"], title, assignee, int(params.get("dueDays", 1)), actor, dedupe=True)
         detail.update({"taskId": task.id, "taskCreated": created})
     return "success", f"OCR thấp/thiếu trường ({pct} · {doc.ocr_provider or 'mock'}) → tạo task kiểm tra", detail
 
@@ -142,7 +206,7 @@ def act_create_task(db, ctx, state, params, actor):
     title = _render(params.get("title", ""), ctx, state).strip()
     if not title:
         return "skipped", "Thiếu tiêu đề task", {}
-    assignee = _render(params.get("assignee", ctx.get("owner", "Nguyễn Thu Hà")), ctx, state)
+    assignee = _task_assignee(db, ctx, state, params, actor)
     task, created = _create_task(db, ship_id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=bool(params.get("dedupe", True)))
     if not created:
         return "skipped", f"Task đã tồn tại (chưa hoàn thành): {title}", {"taskId": task.id, "existing": True}
@@ -162,7 +226,8 @@ def act_check_shipment_docs(db, ctx, state, params, actor):
         return "success", f"Hồ sơ có {count} tài liệu (đủ tối thiểu {min_docs})", detail
     if params.get("createTaskOnMissing", True):
         title = _render(params.get("taskTitle", "Bổ sung ảnh POD / chứng từ cho lô {shipmentId}"), ctx, state)
-        task, created = _create_task(db, ship_id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 2)), actor, dedupe=True)
+        assignee = _task_assignee(db, ctx, state, params, actor)
+        task, created = _create_task(db, ship_id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=True)
         detail.update({"taskId": task.id, "taskCreated": created})
     return "success", f"Thiếu tài liệu ({count}/{min_docs}) → tạo task bổ sung POD/chứng từ", detail
 
@@ -197,7 +262,8 @@ def act_audit_debit_note(db, ctx, state, params, actor):
         ship = None
     if params.get("createTask", True) and ship is not None:
         title = _render(params.get("taskTitle", "Xử lý chênh lệch Debit Note {noteCode} ({discrepancyM} Tr)"), ctx, state)
-        task, created = _create_task(db, ship.id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 2)), actor, dedupe=True)
+        assignee = _task_assignee(db, ctx, state, params, actor, ship=ship)
+        task, created = _create_task(db, ship.id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=True)
         detail.update({"shipmentId": ship.id, "taskId": task.id, "taskCreated": created})
         summary = f"Debit Note {note.code} lệch {disc:g} Tr (ngưỡng {threshold:g} Tr) — đã tạo task xử lý cho lô {ship.id}."
     else:
@@ -242,7 +308,8 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
     detail = {"rateCardId": card.id, "rateCardMode": card.mode, "quoteTotal": total, "shipmentMode": ship.mode}
     if params.get("createTask", True):
         title = _render(params.get("taskTitle", "Gửi báo giá cho lô {shipmentId}"), ctx, state)
-        task, created = _create_task(db, ship.id, title, params.get("owner", "Nguyễn Thu Hà"), int(params.get("dueDays", 1)), actor, dedupe=True)
+        assignee = _task_assignee(db, ctx, state, params, actor, ship=ship)
+        task, created = _create_task(db, ship.id, title, assignee, int(params.get("dueDays", 1)), actor, dedupe=True)
         detail.update({"taskId": task.id, "taskCreated": created})
     return "success", f"Rate card {card.mode}: {quote} (lô {ship.mode})", detail
 

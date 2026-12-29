@@ -107,7 +107,9 @@ cd backend
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///./logiai.db` | Chuỗi kết nối SQLAlchemy (Postgres: `postgresql+psycopg://user:pass@host:5432/db`) |
-| `AUTH_MODE` | `dev` | `dev` hoặc `oidc` |
+| `APP_ENV` | `development` | `development` / `test` / `production`; production bắt buộc OIDC + không seed demo |
+| `SEED_SAMPLE_DATA` | bỏ trống | Bỏ trống = bật ở dev/test, tắt ở production; `true` bị cấm ở production |
+| `AUTH_MODE` | `dev` | `dev` (chỉ local/test) hoặc `oidc` (bắt buộc ở production) |
 | `OIDC_ISSUER` | — | Issuer URL (dùng để lấy `/.well-known/openid-configuration`) |
 | `OIDC_AUDIENCE` | — | Audience của access token (nếu bật kiểm tra `aud`) |
 | `OIDC_JWKS_URL` | — | Ghi đè URL JWKS (bỏ trống → lấy từ discovery) |
@@ -401,7 +403,14 @@ cd backend
   - Không có allowlist → chỉ email trong `Contacts` (Danh bạ).
   - Không có allowlist và không có contact email → không tìm/tải email nào (tránh đánh dấu spam đã đọc).
 - Nhờ vậy hộp thư cá nhân có nhiều email UNSEEN lạ không bị xử lý/đánh dấu đã đọc; test `test_gmail_fetch_filters_by_allowed_senders`. Gmail thật 29/12/2026: 40 email lạ bị poller cũ đánh dấu đã đọc đã được khôi phục `\Unseen` qua IMAP; poll tắt (`GMAIL_POLL_SECONDS=0`) trong `.env` hiện tại.
-- Tổng test: **133 passed** SQLite & PostgreSQL (11 migration, alembic check sạch).
+- Tổng test trước P0: **133 passed** SQLite & PostgreSQL (13 migration, alembic check sạch).
+
+### P0 — Khoá production & RBAC theo phạm vi dữ liệu (29/12/2026)
+
+- `APP_ENV=production` + `Settings.validate_runtime_config()` chặn startup nếu còn `AUTH_MODE=dev`, thiếu `OIDC_ISSUER`/`OIDC_AUDIENCE` hoặc bật `SEED_SAMPLE_DATA=true`; seed demo/tài khoản demo tách riêng bởi `SEED_SAMPLE_DATA` (mặc định tắt ở production).
+- `users.ops_ids` (migration 14 `a7c9e1d2f3b4`) + `opsIds` API/UI form Người dùng; staff scope theo owner/ops_ids/task assignee/approval requester. Áp dụng cho list/detail/update/field owner-opsId, payment/tasks/approvals, tài liệu/OCR/download/delete, cut-off, operations, audit, trash, workflow run/list, email intake; `/email/sync` staff bỏ qua email ngoài scope. Ma trận đầy đủ: [../docs/RBAC.md](../docs/RBAC.md).
+- Test mới `tests/test_p0_production_rbac.py` (11 test); full suite SQLite **140 passed, 4 skipped**; `alembic upgrade head → check → downgrade base` PASS SQLite. Chưa chạy lại full suite PostgreSQL/E2E cho phần P0.
+- **Rà assignee workflow (P1/P2, 29/12/2026):** bỏ hard-code `Nguyễn Thu Hà` trong `workflow_defs.py`/`workflow_engine.py`; task workflow lấy assignee động theo `shipment.owner` (fallback actor/người tạo nếu lô chưa có owner), nên upload tài liệu vào lô của người khác không còn tự mở scope cho staff khác. Có script rà task cũ: `python scripts/review_workflow_assignees.py [--apply]` (chỉ task `task-wf-*` lệch owner; `--apply` gán lại owner + audit).
 
 ## Người dùng: mã NV/phòng ban & Chat nội bộ (29/12/2026)
 

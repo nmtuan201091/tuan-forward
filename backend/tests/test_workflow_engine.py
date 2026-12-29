@@ -351,8 +351,9 @@ def test_stage_changed_event_triggers_workflow(client, staff):
             ship_obj.stage = old_stage
             db.commit()
 
-def test_manual_debit_workflow_does_not_pick_unrelated_note(client, staff):
-    r = client.post("/workflows/lwf-freight-audit/run", json={"shipmentId": "IMP-261198"}, headers=staff)
+def test_manual_debit_workflow_does_not_pick_unrelated_note(client, admin, staff):
+    # IMP-261198 thuộc ops-import (ngoài scope staff ops-export) → dùng admin để test hành vi workflow.
+    r = client.post("/workflows/lwf-freight-audit/run", json={"shipmentId": "IMP-261198"}, headers=admin)
     assert r.status_code == 200, r.text
     run = r.json()["run"]
     step = next(s for s in run["steps"] if s["action"] == "audit_debit_note")

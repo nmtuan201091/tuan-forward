@@ -15,6 +15,7 @@ Realm export `realm-tunforwarder.json` tạo sẵn: realm **tunforwarder**, clie
 Từ thư mục gốc repo:
 
 ```bash
+APP_ENV=development SEED_SAMPLE_DATA=true \
 AUTH_MODE=oidc \
 OIDC_ISSUER=http://localhost:8081/realms/tunforwarder \
 OIDC_AUDIENCE=tunforwarder-web \
@@ -25,10 +26,12 @@ VITE_OIDC_REDIRECT_URI=http://localhost:8080/auth/callback \
 docker compose --profile oidc up --build
 ```
 
+> Docker Compose mặc định `APP_ENV=production`, `AUTH_MODE=oidc`, `SEED_SAMPLE_DATA=false`. Ví dụ trên dùng `APP_ENV=development SEED_SAMPLE_DATA=true` để có dữ liệu mẫu + tài khoản demo cho local; khi chạy production thật bỏ hai biến đầu (bắt buộc cấu hình OIDC_ISSUER/OIDC_AUDIENCE, không seed demo).
+
 - Web: http://localhost:8080 — bấm **Đăng nhập OIDC**, đăng nhập `admin`/`123456` hoặc `user`/`123456`.
   Access token được gửi dạng `Authorization: Bearer …` tới API; đăng xuất dùng `signoutRedirect` (post logout về `/dashboard`).
 - Keycloak console: http://localhost:8081/admin (bootstrap admin `admin`/`123456` — đổi bằng `KC_ADMIN_USER`/`KC_ADMIN_PASSWORD`).
-- API: http://localhost:8000/docs (kiểm tra `AUTH_MODE=oidc`, `health.authMode`).
+- API: http://localhost:8000/docs (kiểm tra `AUTH_MODE=oidc`, `health.authMode`). Gán scope mảng cho staff OIDC trong **Người dùng** (email token phải trùng email user nội bộ) hoặc dùng owner/assignee.
 
 ### Vì sao `OIDC_ISSUER` != `OIDC_JWKS_URL`?
 

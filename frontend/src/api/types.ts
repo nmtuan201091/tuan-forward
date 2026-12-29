@@ -405,6 +405,7 @@ export interface GmailSyncResult {
   ignored: number;
   duplicates: number;
   failed: number;
+  skipped?: number;
   messages: EmailIntake[];
   message: string;
 }
@@ -614,6 +615,7 @@ export interface AdminUser {
   email: string;
   employeeCode: string;
   department: string;
+  opsIds: string[];
   role: UserRole;
   active: boolean;
   createdAt: string;
@@ -627,6 +629,7 @@ export interface UserCreateInput {
   email: string;
   employeeCode?: string;
   department?: string;
+  opsIds?: string[];
   password: string;
   role: UserRole;
   active: boolean;
@@ -637,6 +640,7 @@ export type UserUpdateInput = Partial<{
   email: string;
   employeeCode: string;
   department: string;
+  opsIds: string[];
   password: string;
   role: UserRole;
   active: boolean;

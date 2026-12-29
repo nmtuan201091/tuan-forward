@@ -139,8 +139,8 @@ const state = {
   rateCards: structuredClone(mockRateCards) as RateCard[],
   notifications: structuredClone(mockNotifications) as NotificationItem[],
   users: [
-    { id: "usr-001", username: "admin", name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev", employeeCode: "NV001", department: "Ban Điều hành", role: "admin", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
-    { id: "usr-002", username: "user", name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev", employeeCode: "NV002", department: "Phòng Vận hành", role: "staff", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+    { id: "usr-001", username: "admin", name: "Trần Minh Quân", email: "quan.tran@tunforwarder.dev", employeeCode: "NV001", department: "Ban Điều hành", opsIds: [], role: "admin", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
+    { id: "usr-002", username: "user", name: "Nguyễn Thu Hà", email: "ha.nguyen@tunforwarder.dev", employeeCode: "NV002", department: "Phòng Vận hành", opsIds: ["ops-export"], role: "staff", active: true, createdAt: "27/12/2026", updatedAt: "27/12/2026", lastLoginAt: "", password: "123456" },
   ] as (AdminUser & { password: string })[],
 };
 
@@ -943,6 +943,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         ignored: 0,
         duplicates: 0,
         failed: 0,
+        skipped: 0,
         messages: [row],
         message: "Đã quét 1 email: 1 nhập chứng từ, 0 chưa gắn lô, 0 bị từ chối, 0 bỏ qua, 0 trùng, 0 lỗi. (mock)",
       };
@@ -1169,6 +1170,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         email,
         employeeCode,
         department,
+        opsIds: (input.opsIds || []).map((id) => id.trim()).filter((id, idx, arr) => id && arr.indexOf(id) === idx),
         role: input.role,
         active: input.active !== false,
         createdAt: todayStr(),
@@ -1487,6 +1489,9 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       }
       if (patch.department !== undefined) {
         cur.department = patch.department.trim();
+      }
+      if (patch.opsIds !== undefined) {
+        cur.opsIds = patch.opsIds.map((id) => id.trim()).filter((id, idx, arr) => id && arr.indexOf(id) === idx);
       }
       if (patch.password !== undefined) {
         if (patch.password.length < 6) throw new MockHttpError(422, "Mật khẩu phải có ít nhất 6 ký tự");

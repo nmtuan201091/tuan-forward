@@ -5,6 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # Môi trường chạy: development | test | production. Production bắt buộc OIDC + không seed demo.
+    app_env: str = "development"
+    # Tách cờ seed dữ liệu mẫu/tài khoản demo khỏi môi trường. None = bật ở dev/test, tắt ở production.
+    seed_sample_data: bool | None = None
     database_url: str = "sqlite:///./logiai.db"
     auth_mode: str = "dev"
     oidc_issuer: str = ""
@@ -129,6 +133,43 @@ class Settings(BaseSettings):
         if self.auto_create_tables is not None:
             return self.auto_create_tables
         return self.database_url.startswith("sqlite")
+
+    @property
+    def environment(self) -> str:
+        return (self.app_env or "development").strip().lower()
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment in {"production", "prod"}
+
+    @property
+    def should_seed_sample_data(self) -> bool:
+        if self.seed_sample_data is not None:
+            return bool(self.seed_sample_data)
+        return not self.is_production
+
+    def validate_runtime_config(self) -> None:
+        """Chặn cấu hình nguy hiểm ở production: dev-auth hoặc bật seed dữ liệu mẫu."""
+        env = self.environment
+        if env not in {"development", "dev", "test", "production", "prod"}:
+            raise RuntimeError(
+                f"APP_ENV không hợp lệ: {self.app_env!r}. Chỉ chấp nhận development, test, production."
+            )
+        if not self.is_production:
+            return
+        if (self.auth_mode or "").strip().lower() != "oidc":
+            raise RuntimeError(
+                "APP_ENV=production yêu cầu AUTH_MODE=oidc. Không được dùng dev-auth "
+                "(token dev-admin/dev-staff/dev-{id} cố định) trong production."
+            )
+        if not (self.oidc_issuer or "").strip():
+            raise RuntimeError("APP_ENV=production yêu cầu cấu hình OIDC_ISSUER.")
+        if not (self.oidc_audience or "").strip():
+            raise RuntimeError("APP_ENV=production yêu cầu cấu hình OIDC_AUDIENCE.")
+        if self.seed_sample_data is True:
+            raise RuntimeError(
+                "APP_ENV=production không được bật SEED_SAMPLE_DATA=true (tài khoản demo/dữ liệu mẫu)."
+            )
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -948,6 +948,7 @@ class UserOut(CamelModel):
     email: str
     employee_code: str = ""
     department: str = ""
+    ops_ids: list[str] = []
     role: Literal["admin", "staff"]
     active: bool
     created_at: str = ""
@@ -961,6 +962,7 @@ class UserCreate(CamelModel):
     email: str
     employee_code: str = Field(default="", max_length=50)
     department: str = Field(default="", max_length=100)
+    ops_ids: list[str] = Field(default_factory=list)
     password: str = Field(min_length=6, max_length=128)
     role: Literal["admin", "staff"] = "staff"
     active: bool = True
@@ -969,6 +971,18 @@ class UserCreate(CamelModel):
     @classmethod
     def _strip_org_fields(cls, v: str) -> str:
         return (v or "").strip()
+
+    @field_validator("ops_ids")
+    @classmethod
+    def _check_ops_ids(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for item in v or []:
+            value = str(item).strip()
+            if value and value not in out:
+                out.append(value)
+        if len(out) > 10:
+            raise ValueError("Tối đa 10 mảng vận hành")
+        return out
 
     @field_validator("username")
     @classmethod
@@ -1000,6 +1014,7 @@ class UserUpdate(CamelModel):
     email: str | None = None
     employee_code: str | None = Field(default=None, max_length=50)
     department: str | None = Field(default=None, max_length=100)
+    ops_ids: list[str] | None = None
     password: str | None = Field(default=None, max_length=128)
     role: Literal["admin", "staff"] | None = None
     active: bool | None = None
@@ -1008,6 +1023,20 @@ class UserUpdate(CamelModel):
     @classmethod
     def _strip_org_fields(cls, v: str | None) -> str | None:
         return None if v is None else v.strip()
+
+    @field_validator("ops_ids")
+    @classmethod
+    def _check_ops_ids(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        out: list[str] = []
+        for item in v:
+            value = str(item).strip()
+            if value and value not in out:
+                out.append(value)
+        if len(out) > 10:
+            raise ValueError("Tối đa 10 mảng vận hành")
+        return out
 
     @field_validator("name")
     @classmethod
@@ -1184,6 +1213,7 @@ class GmailSyncOut(CamelModel):
     ignored: int = 0
     duplicates: int = 0
     failed: int = 0
+    skipped: int = 0
     messages: list[EmailIntakeOut] = []
     message: str = ""
 

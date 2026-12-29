@@ -355,6 +355,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     employee_code: Mapped[str] = mapped_column(String(50), default="", server_default="")
     department: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    # Phạm vi mảng vận hành được phép truy cập (CSV ops_id; rỗng = không có scope mảng, chỉ theo owner/assignee).
+    ops_ids: Mapped[str] = mapped_column(String(200), default="", server_default="")
     role: Mapped[str] = mapped_column(String(20), default="staff")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     password_hash: Mapped[str] = mapped_column(String(300), default="")

@@ -334,6 +334,7 @@ DEFAULT_USERS = [
         "email": "quan.tran@tunforwarder.dev",
         "employee_code": "NV001",
         "department": "Ban Điều hành",
+        "ops_ids": "",
         "role": "admin",
     },
     {
@@ -343,6 +344,7 @@ DEFAULT_USERS = [
         "email": "ha.nguyen@tunforwarder.dev",
         "employee_code": "NV002",
         "department": "Phòng Vận hành",
+        "ops_ids": "ops-export",
         "role": "staff",
     },
 ]
@@ -362,6 +364,7 @@ def ensure_default_users(db: Session) -> None:
                 email=u["email"],
                 employee_code=u.get("employee_code", ""),
                 department=u.get("department", ""),
+                ops_ids=u.get("ops_ids", ""),
                 role=u["role"],
                 active=True,
                 password_hash=hash_password("123456"),

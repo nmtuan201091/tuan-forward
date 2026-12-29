@@ -21,7 +21,11 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://logiai:logiai@db:5432/logiai
-      AUTH_MODE: ${AUTH_MODE:-dev}
+      # Mặc định production: bắt buộc OIDC, không seed dữ liệu/tài khoản demo.
+      # Local dev: APP_ENV=development AUTH_MODE=dev SEED_SAMPLE_DATA=true docker compose up --build
+      APP_ENV: ${APP_ENV:-production}
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-false}
+      AUTH_MODE: ${AUTH_MODE:-oidc}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
@@ -85,6 +89,7 @@ services:
       REDIS_URL: ${REDIS_URL:-}
       REDIS_NOTIFICATIONS_CHANNEL: ${REDIS_NOTIFICATIONS_CHANNEL:-tunforwarder:notifications}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-0}
+      # RBAC theo phạm vi dữ liệu: gán ops_ids cho user qua API/UI Người dùng (admin)
     volumes:
       - apidata:/data/storage
     ports:

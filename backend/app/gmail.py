@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import models, realtime, workflow_engine
+from . import models, rbac, realtime, workflow_engine
 from .audit import log_audit
 from .config import settings
 
@@ -579,6 +579,7 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
         "ignored": 0,
         "duplicates": 0,
         "failed": 0,
+        "skipped": 0,
         "messages": [],
         "message": "",
     }
@@ -597,6 +598,16 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
         attachments = msg.get("attachments") or []
         subject = (msg.get("subject") or "")[:500]
         sender = (msg.get("sender") or "")[:300]
+        matching_text = " ".join([subject, msg.get("body") or "", " ".join(a.get("filename", "") for a in attachments)])
+        codes = find_shipment_codes(matching_text)
+
+        # Staff chỉ được sync email vào lô trong scope; bỏ qua email ngoài scope mà không claim/ack
+        # để admin (hoặc staff có quyền) vẫn có thể sync sau.
+        if actor is not None and not rbac.is_admin(actor):
+            target_ship, _, _ = _resolve_shipment(db, codes)
+            if target_ship is not None and not rbac.can_access_shipment(db, actor, target_ship):
+                result["skipped"] += 1
+                continue
 
         # 1) Claim Message-ID trước khi có side effect (chống trùng khi poller + sync tay chạy đồng thời)
         row = models.EmailIntake(
@@ -653,8 +664,6 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                 continue
 
             # 3) Xác định lô (mã lô trong email > lô mặc định; sai/nhiều mã → unmatched)
-            matching_text = " ".join([subject, msg.get("body") or "", " ".join(a.get("filename", "") for a in attachments)])
-            codes = find_shipment_codes(matching_text)
             ship, used_code, unmatched_reason = _resolve_shipment(db, codes)
 
             if not attachments:

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AdminUser, UserCreateInput, UserUpdateInput } from "../api/types";
+import { useOperations } from "../api/hooks";
 import { useI18n } from "../lib/i18n";
 import { Field, Modal } from "./ui";
 
@@ -29,10 +30,12 @@ export function UserFormModal({
   const [email, setEmail] = useState("");
   const [employeeCode, setEmployeeCode] = useState("");
   const [department, setDepartment] = useState("");
+  const [opsIds, setOpsIds] = useState<string[]>([]);
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"admin" | "staff">("staff");
   const [active, setActive] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
+  const operationsQuery = useOperations();
 
   useEffect(() => {
     if (!open) return;
@@ -41,6 +44,7 @@ export function UserFormModal({
     setEmail(user?.email ?? "");
     setEmployeeCode(user?.employeeCode ?? "");
     setDepartment(user?.department ?? "");
+    setOpsIds(user?.opsIds ?? []);
     setPassword("");
     setRole(user?.role ?? "staff");
     setActive(user?.active ?? true);
@@ -65,6 +69,7 @@ export function UserFormModal({
         email: email.trim().toLowerCase(),
         employeeCode: employeeCode.trim(),
         department: department.trim(),
+        opsIds,
         password,
         role,
         active,
@@ -80,6 +85,7 @@ export function UserFormModal({
         email: email.trim().toLowerCase(),
         employeeCode: employeeCode.trim(),
         department: department.trim(),
+        opsIds,
         role,
         active,
       };
@@ -200,6 +206,30 @@ export function UserFormModal({
             <option value="admin">{t("Quản trị (admin)", "Admin")}</option>
           </select>
         </Field>
+        <div className="form-grid-full">
+          <span className="field-label">{t("Mảng vận hành được phân công (Nhân viên)", "Assigned operations (Staff)")}</span>
+          <div className="ops-scope-options" role="group" aria-label={t("Mảng vận hành được phân công", "Assigned operations")}>
+            {(operationsQuery.data || []).map((op) => (
+              <label key={op.id} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={opsIds.includes(op.id)}
+                  onChange={(e) => {
+                    setOpsIds((prev) => (e.target.checked ? [...prev, op.id] : prev.filter((id) => id !== op.id)));
+                  }}
+                  aria-label={op.name}
+                />
+                <span><span className="mono">{op.code}</span> — {op.name}</span>
+              </label>
+            ))}
+          </div>
+          <p className="cell-sub">
+            {t(
+              "Nhân viên chỉ thấy/sửa lô thuộc mảng được chọn, lô có owner hoặc task/approval giao cho mình; Quản trị xem toàn bộ.",
+              "Staff only see/edit shipments in selected operations, or shipments owned by / assigned to them; Admin sees everything.",
+            )}
+          </p>
+        </div>
         <label className="checkbox-row form-grid-full user-active-row">
           <input
             type="checkbox"
