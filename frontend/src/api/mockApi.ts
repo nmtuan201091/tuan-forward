@@ -45,6 +45,9 @@ import type {
   ChatGroupMessageInput,
   ChatMessage,
   ChatSendInput,
+  DeadlineReminderResult,
+  ShipmentDeadline,
+  ShipmentDeadlinesResult,
   DebitNoteInput,
   DebitNoteItemInput,
   DebitNoteUpdateInput,
@@ -205,6 +208,83 @@ function mockChatContent(body: { body?: string; attachmentId?: string }): { text
   const attachment = attachmentId ? mockChatAttachments.get(attachmentId) || null : null;
   if (attachmentId && !attachment) throw new MockHttpError(404, "Không tìm thấy tệp đính kèm.");
   return { text, attachmentId, attachment };
+}
+
+function mockDeadlineDate(raw: string): Date | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?$/.exec((raw || "").trim());
+  if (!m) return null;
+  return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), m[4] ? Number(m[4]) : 23, m[5] ? Number(m[5]) : 59, 59);
+}
+
+function mockDeadlineRecipient(ship: { owner?: string }, assignee: string, me: AdminUser): AdminUser | null {
+  const active = state.users.filter((u) => u.active && u.id !== me.id);
+  const key = (name: string) => (name || "").trim().toLowerCase();
+  for (const name of [assignee, ship.owner || ""]) {
+    const k = key(name);
+    if (!k) continue;
+    const hit = active.find((u) => [u.name, u.username, u.email].some((v) => (v || "").trim().toLowerCase() === k));
+    if (hit) return hit;
+  }
+  const staff = active.filter((u) => u.role === "staff").sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  if (staff.length > 0) return staff[0];
+  const others = [...active].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  return others[0] || null;
+}
+
+function mockShipmentDeadlines(shipId: string): ShipmentDeadlinesResult {
+  const ship = state.shipments.find((s) => s.id === shipId && !s.deletedAt);
+  if (!ship) throw new MockHttpError(404, "Không tìm thấy lô hàng.");
+  const me = mockChatMe();
+  const now = new Date();
+  const items: ShipmentDeadline[] = [];
+  const pushItem = (input: {
+    key: string; kind: ShipmentDeadline["kind"]; refId: string; title: string; due: string;
+    done: boolean; assignee: string; note: string;
+  }) => {
+    const dt = mockDeadlineDate(input.due);
+    let daysLeft: number | null = null;
+    let status: ShipmentDeadline["status"];
+    if (!dt) status = input.done ? "done" : "no_due";
+    else {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const end = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      daysLeft = Math.round((end.getTime() - start.getTime()) / 86400000);
+      if (input.done) status = "done";
+      else if (dt.getTime() < now.getTime()) status = "overdue";
+      else if (daysLeft <= 3) status = "due_soon";
+      else status = "upcoming";
+    }
+    const remindable = Boolean(!input.done && dt && (status === "overdue" || (daysLeft !== null && daysLeft <= 3)));
+    const recipient = remindable ? mockDeadlineRecipient(ship, input.assignee, me) : null;
+    items.push({
+      key: input.key, kind: input.kind, refId: input.refId, title: input.title, due: input.due,
+      daysLeft, status, done: input.done, remindable,
+      assignee: input.assignee, owner: ship.owner || "", note: input.note,
+      recipient: recipient ? mockChatUser(recipient) : null,
+    });
+  };
+  for (const t of state.tasks[ship.id] || []) {
+    pushItem({ key: `task:${t.id}`, kind: "task", refId: t.id, title: t.title, due: t.due || "", done: Boolean(t.done), assignee: t.assignee || "", note: t.createdBy ? `Tạo bởi ${t.createdBy}` : "" });
+  }
+  for (const c of state.cutoffs.filter((x) => x.shipmentId === ship.id)) {
+    for (const [field, kind, label] of [["cfsCutoff", "cutoff_cfs", "Cut-off CFS"], ["siCutoff", "cutoff_si", "Cut-off SI"]] as const) {
+      const raw = String((c as unknown as Record<string, unknown>)[field] ?? "");
+      if (!raw.trim()) continue;
+      const done = Boolean(c.docsUpdated);
+      pushItem({
+        key: `cutoff:${c.id}:${kind === "cutoff_cfs" ? "cfs" : "si"}`, kind, refId: c.id,
+        title: `${label} — ${c.mode || "lô hàng"}`, due: raw, done, assignee: "",
+        note: [c.mode, done ? "Đã cập nhật chứng từ" : c.docsNote].filter(Boolean).join(" · "),
+      });
+    }
+  }
+  const order: Record<string, number> = { overdue: 0, due_soon: 1, upcoming: 2, no_due: 3, done: 4 };
+  items.sort((a, b) => (order[a.status] - order[b.status]) || ((a.daysLeft ?? 9999) - (b.daysLeft ?? 9999)) || a.due.localeCompare(b.due));
+  return {
+    shipmentId: ship.id, stage: ship.stage, stageLabel: ship.stage,
+    items, dueSoonCount: items.filter((x) => x.status === "due_soon").length,
+    overdueCount: items.filter((x) => x.status === "overdue").length, reminderDays: 3,
+  };
 }
 
 function todayStr(): string {
@@ -434,6 +514,9 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       return lookupMockHs(rawId) as T;
     }
     if (root === "cutoffs") return state.cutoffs as T;
+    if (root === "shipments" && id && action === "deadlines") {
+      return mockShipmentDeadlines(id) as T;
+    }
     if (root === "shipments") {
       if (id) {
         const ship = state.shipments.find((s) => s.id === id);
@@ -902,6 +985,43 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     }
     if (root === "outlook" && ["sync", "test-connection", "send"].includes(id || "") && !action) {
       throw new MockHttpError(503, "Chưa cấu hình Outlook. Điền OUTLOOK_ADDRESS + OUTLOOK_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN (OAuth2 bắt buộc) trong backend/.env rồi khởi động lại backend.");
+    }
+    if (root === "shipments" && id && action === "deadlines" && subId === "remind") {
+      requireMockAdmin();
+      const me = mockChatMe();
+      const input = bodyOf<{ key?: string }>(body);
+      const key = (input.key || "").trim();
+      const deadlines = mockShipmentDeadlines(id);
+      const item = deadlines.items.find((x) => x.key === key);
+      if (!item) throw new MockHttpError(404, "Không tìm thấy công việc/deadline trong lô hàng.");
+      if (item.done) throw new MockHttpError(409, "Công việc/deadline này đã hoàn thành.");
+      if (item.daysLeft === null) throw new MockHttpError(422, "Công việc/deadline chưa có hạn.");
+      if (!item.remindable) throw new MockHttpError(422, "Chỉ gửi nhắc khi deadline còn tối đa 3 ngày hoặc đã quá hạn.");
+      if (!item.recipient) throw new MockHttpError(422, "Không tìm thấy nhân viên đang quản lý lô hàng có tài khoản chat.");
+      const peer = state.users.find((u) => u.id === item.recipient?.id);
+      if (!peer || !peer.active) throw new MockHttpError(422, "Người nhận nhắc không còn hoạt động.");
+      const due = mockDeadlineDate(item.due);
+      let when = "hạn hôm nay";
+      if (due && due.getTime() < Date.now()) {
+        when = item.daysLeft !== null && item.daysLeft < 0 ? `đã quá hạn ${Math.abs(item.daysLeft)} ngày` : "đã quá hạn trong hôm nay";
+      } else if (item.daysLeft !== null && item.daysLeft > 0) {
+        when = `còn ${item.daysLeft} ngày`;
+      }
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const msg: ChatMessage = {
+        id: `chat-mock-${(++chatSeq).toString(36)}${Date.now().toString(36).slice(-3)}`,
+        senderId: me.id, recipientId: peer.id, attachmentId: "", attachment: null,
+        body: `[Nhắc hạn] Lô ${id} · ${item.title} — ${when} (hạn ${item.due || "—"}). Vui lòng kiểm tra và cập nhật tiến độ.`,
+        createdAt: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        createdEpoch: now.getTime(), readAt: "", mine: true,
+      };
+      mockChatMessages.push(msg);
+      const result: DeadlineReminderResult = {
+        ok: true, shipmentId: id, key: item.key, title: item.title, due: item.due, daysLeft: item.daysLeft,
+        recipient: mockChatUser(peer), message: msg.body, chatMessageId: msg.id,
+      };
+      return result as T;
     }
     if (root === "chat" && id === "attachments" && !action) {
       const input = bodyOf<{ mockUpload?: boolean; name?: string; size?: number; contentType?: string; text?: string }>(body);

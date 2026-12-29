@@ -890,6 +890,52 @@ class ChatGroupMessageOut(CamelModel):
     mine: bool = False
 
 
+# ---------------- Shipment deadlines & nhắc việc qua chat ----------------
+
+
+class ShipmentDeadlineOut(CamelModel):
+    key: str
+    kind: Literal["task", "cutoff_cfs", "cutoff_si"]
+    ref_id: str
+    title: str
+    due: str = ""
+    days_left: int | None = None
+    status: Literal["done", "no_due", "overdue", "due_soon", "upcoming"]
+    done: bool = False
+    remindable: bool = False
+    assignee: str = ""
+    owner: str = ""
+    note: str = ""
+    recipient: ChatUserOut | None = None
+
+
+class ShipmentDeadlinesOut(CamelModel):
+    shipment_id: str
+    stage: str
+    stage_label: str = ""
+    items: list[ShipmentDeadlineOut] = []
+    due_soon_count: int = 0
+    overdue_count: int = 0
+    reminder_days: int = 3
+
+
+class DeadlineRemindIn(CamelModel):
+    key: str = Field(min_length=1, max_length=120)
+    recipient_id: str = Field(default="", max_length=40)
+
+
+class DeadlineReminderOut(CamelModel):
+    ok: bool = True
+    shipment_id: str
+    key: str
+    title: str
+    due: str = ""
+    days_left: int | None = None
+    recipient: ChatUserOut
+    message: str = ""
+    chat_message_id: str = ""
+
+
 # ---------------- Người dùng & phân quyền (admin) ----------------
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")

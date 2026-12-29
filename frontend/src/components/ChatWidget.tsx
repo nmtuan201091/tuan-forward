@@ -15,6 +15,7 @@ import {
 } from "../api/hooks";
 import type { ChatAttachment, ChatGroupMessage, ChatMessage } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { CHAT_OPEN_EVENT } from "../lib/chatBus";
 import { useI18n } from "../lib/i18n";
 import { errorText } from "./ui";
 
@@ -209,6 +210,25 @@ export function ChatWidget() {
     markedRef.current = "";
     markedGroupRef.current = "";
   }, [user?.email]);
+
+  // Mở chat tới user được yêu cầu (vd. click deadline → nhắc qua chat)
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId?: string }>).detail || {};
+      if (!detail.userId) return;
+      setOpen(true);
+      setTab("direct");
+      setPeerId(detail.userId);
+      setGroupId(null);
+      setCreateGroupOpen(false);
+      setDraft("");
+      setFile(null);
+      setLocalError(null);
+      markedRef.current = "";
+    };
+    window.addEventListener(CHAT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(CHAT_OPEN_EVENT, onOpen);
+  }, []);
 
   // Tự đánh dấu đã đọc tin nhắn trực tiếp đang mở
   useEffect(() => {

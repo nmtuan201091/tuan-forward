@@ -18,6 +18,7 @@ import { formatMoneyM, formatVnd } from "../lib/format";
 import { t as globalT, useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
 import { HsCodeCard } from "./HsCodeCard";
+import { ShipmentDeadlineCard } from "./ShipmentDeadlineCard";
 import { RagAskCard } from "./RagAskCard";
 import { Banner, errorText } from "./ui";
 
@@ -385,6 +386,7 @@ export function ShipmentDetailPanel({
               <Info label={t("Ngày tạo / cập nhật", "Created / updated")}>{d.createdAt} · {d.updatedAt}</Info>
             </div>
             {d.note && <p className="detail-note">{t("Ghi chú:", "Notes:")} {d.note}</p>}
+            <ShipmentDeadlineCard shipmentId={d.id} />
           </>
         )}
 

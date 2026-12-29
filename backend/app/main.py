@@ -2427,6 +2427,268 @@ async def chat_stream(request: Request, user=Depends(auth.get_current_user)):
     )
 
 
+# ---------------- Deadline lô hàng & nhắc việc qua chat nội bộ ----------------
+
+
+DEADLINE_REMINDER_DAYS = 3
+
+
+def _parse_deadline_due(raw: str) -> datetime | None:
+    value = (raw or "").strip()
+    if not value:
+        return None
+    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+        try:
+            dt = datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+        if fmt == "%d/%m/%Y":
+            dt = dt.replace(hour=23, minute=59, second=59)
+        return dt
+    return None
+
+
+def _chat_local_user(db: Session, current: auth.CurrentUser) -> models.User | None:
+    row = db.get(models.User, current.user_id) if current.user_id else None
+    if row is None and current.email:
+        row = db.scalars(select(models.User).where(func.lower(models.User.email) == current.email.strip().lower())).first()
+    return row if (row is not None and row.active) else None
+
+
+def _match_deadline_user(db: Session, name: str, exclude_id: str = "") -> models.User | None:
+    key = (name or "").strip().lower()
+    if not key:
+        return None
+    rows = db.scalars(select(models.User).where(models.User.active.is_(True))).all()
+    for u in rows:
+        if exclude_id and u.id == exclude_id:
+            continue
+        if key in {(u.name or "").strip().lower(), (u.username or "").strip().lower(), (u.email or "").strip().lower()}:
+            return u
+    return None
+
+
+def _resolve_deadline_recipient(db: Session, ship: models.Shipment, assignee: str, current: auth.CurrentUser) -> models.User | None:
+    """Người nhận nhắc: người làm task (assignee) khớp tài khoản → chủ lô (owner) khớp → nhân viên active fallback."""
+    me = _chat_local_user(db, current)
+    exclude_id = me.id if me is not None else ""
+    matched = _match_deadline_user(db, assignee, exclude_id) or _match_deadline_user(db, ship.owner, exclude_id)
+    if matched is not None:
+        return matched
+    rows = db.scalars(select(models.User).where(models.User.active.is_(True), models.User.id != exclude_id)).all()
+    staff_rows = sorted([u for u in rows if u.role == "staff"], key=lambda u: ((u.name or u.username or "").lower(), u.id))
+    if staff_rows:
+        return staff_rows[0]
+    others = sorted(rows, key=lambda u: ((u.name or u.username or "").lower(), u.id))
+    return others[0] if others else None
+
+
+def _deadline_item(
+    *,
+    key: str,
+    kind: str,
+    ref_id: str,
+    title: str,
+    due: str,
+    done: bool,
+    assignee: str = "",
+    owner: str = "",
+    note: str = "",
+    recipient: models.User | None,
+    now: datetime,
+) -> schemas.ShipmentDeadlineOut:
+    due_dt = _parse_deadline_due(due)
+    days_left: int | None = None
+    if due_dt is None:
+        status = "done" if done else "no_due"
+    else:
+        days_left = (due_dt.date() - now.date()).days
+        if done:
+            status = "done"
+        elif due_dt < now:
+            status = "overdue"
+        elif days_left <= DEADLINE_REMINDER_DAYS:
+            status = "due_soon"
+        else:
+            status = "upcoming"
+    remindable = bool((not done) and due_dt is not None and (status == "overdue" or (days_left is not None and days_left <= DEADLINE_REMINDER_DAYS)))
+    return schemas.ShipmentDeadlineOut(
+        key=key,
+        kind=kind,  # type: ignore[arg-type]
+        ref_id=ref_id,
+        title=title,
+        due=(due or "").strip(),
+        days_left=days_left,
+        status=status,  # type: ignore[arg-type]
+        done=bool(done),
+        remindable=remindable,
+        assignee=assignee or "",
+        owner=owner or "",
+        note=note or "",
+        recipient=_chat_user_out(recipient) if recipient is not None else None,
+    )
+
+
+def _shipment_deadline_items(db: Session, ship: models.Shipment, current: auth.CurrentUser) -> list[schemas.ShipmentDeadlineOut]:
+    now = datetime.now()
+    items: list[schemas.ShipmentDeadlineOut] = []
+    tasks = db.scalars(
+        select(models.ShipmentTask).where(models.ShipmentTask.shipment_id == ship.id).order_by(models.ShipmentTask.created_at, models.ShipmentTask.id)
+    ).all()
+    for task in tasks:
+        recipient = None if task.done else _resolve_deadline_recipient(db, ship, task.assignee, current)
+        items.append(
+            _deadline_item(
+                key=f"task:{task.id}",
+                kind="task",
+                ref_id=task.id,
+                title=task.title or "Công việc",
+                due=task.due or "",
+                done=bool(task.done),
+                assignee=task.assignee or "",
+                owner=ship.owner or "",
+                note=("Tạo bởi " + (task.created_by or "—")) if task.created_by else "",
+                recipient=recipient,
+                now=now,
+            )
+        )
+    cutoffs = db.scalars(select(models.CutOffDeadline).where(models.CutOffDeadline.shipment_id == ship.id)).all()
+    for c in cutoffs:
+        for field, kind, label in (("cfs_cutoff", "cutoff_cfs", "Cut-off CFS"), ("si_cutoff", "cutoff_si", "Cut-off SI")):
+            raw_due = getattr(c, field, "") or ""
+            if not raw_due.strip():
+                continue
+            done = bool(c.docs_updated)
+            recipient = None if done else _resolve_deadline_recipient(db, ship, "", current)
+            note_parts = [c.mode or ""]
+            if done:
+                note_parts.append("Đã cập nhật chứng từ")
+            elif c.docs_note:
+                note_parts.append(c.docs_note)
+            items.append(
+                _deadline_item(
+                    key=f"cutoff:{c.id}:{kind.replace('cutoff_', '')}",
+                    kind=kind,
+                    ref_id=c.id,
+                    title=f"{label} — {c.mode or 'lô hàng'}",
+                    due=raw_due,
+                    done=done,
+                    assignee="",
+                    owner=ship.owner or "",
+                    note=" · ".join(p for p in note_parts if p),
+                    recipient=recipient,
+                    now=now,
+                )
+            )
+    order = {"overdue": 0, "due_soon": 1, "upcoming": 2, "no_due": 3, "done": 4}
+    items.sort(key=lambda x: (order.get(x.status, 9), x.days_left if x.days_left is not None else 9999, x.due, x.title.lower()))
+    return items
+
+
+@app.get("/shipments/{ship_id}/deadlines", response_model=schemas.ShipmentDeadlinesOut)
+def get_shipment_deadlines(ship_id: str, db: Session = Depends(get_db), current=Depends(auth.get_current_user)):
+    ship = get_ship(db, ship_id)
+    items = _shipment_deadline_items(db, ship, current)
+    stage_label = next((s.get("label", s.get("id", "")) for s in STAGE_DEFS if s.get("id") == ship.stage), ship.stage or "")
+    return schemas.ShipmentDeadlinesOut(
+        shipment_id=ship.id,
+        stage=ship.stage or "",
+        stage_label=stage_label,
+        items=items,
+        due_soon_count=sum(1 for x in items if x.status == "due_soon"),
+        overdue_count=sum(1 for x in items if x.status == "overdue"),
+        reminder_days=DEADLINE_REMINDER_DAYS,
+    )
+
+
+@app.post("/shipments/{ship_id}/deadlines/remind", response_model=schemas.DeadlineReminderOut)
+def remind_shipment_deadline(
+    ship_id: str,
+    payload: schemas.DeadlineRemindIn,
+    db: Session = Depends(get_db),
+    admin=Depends(auth.require_admin),
+):
+    ship = get_ship(db, ship_id)
+    me = _chat_require_user(db, admin)
+    items = _shipment_deadline_items(db, ship, admin)
+    key = (payload.key or "").strip()
+    item = next((x for x in items if x.key == key), None)
+    if item is None:
+        raise HTTPException(404, "Không tìm thấy công việc/deadline trong lô hàng.")
+    if item.done:
+        raise HTTPException(409, "Công việc/deadline này đã hoàn thành.")
+    if item.days_left is None:
+        raise HTTPException(422, "Công việc/deadline chưa có hạn.")
+    if not item.remindable:
+        raise HTTPException(422, f"Chỉ gửi nhắc khi deadline còn tối đa {DEADLINE_REMINDER_DAYS} ngày hoặc đã quá hạn.")
+
+    peer: models.User | None
+    if payload.recipient_id.strip():
+        peer = db.get(models.User, payload.recipient_id.strip())
+        if peer is None or not peer.active:
+            raise HTTPException(404, "Người nhận không tồn tại hoặc đã bị khoá.")
+        if peer.id == me.id:
+            raise HTTPException(400, "Không thể tự nhắc chính mình.")
+    else:
+        if item.recipient is None:
+            raise HTTPException(422, "Không tìm thấy nhân viên đang quản lý lô hàng có tài khoản chat.")
+        peer = db.get(models.User, item.recipient.id)
+        if peer is None or not peer.active:
+            raise HTTPException(422, "Người nhận nhắc không còn hoạt động.")
+        if peer.id == me.id:
+            raise HTTPException(422, "Không tìm thấy nhân viên khác đang quản lý lô hàng để nhắc.")
+
+    due_dt = _parse_deadline_due(item.due)
+    if due_dt is not None and due_dt < datetime.now():
+        if (item.days_left or 0) < 0:
+            when = f"đã quá hạn {abs(int(item.days_left or 0))} ngày"
+        else:
+            when = "đã quá hạn trong hôm nay"
+    elif item.days_left == 0:
+        when = "hạn hôm nay"
+    else:
+        when = f"còn {int(item.days_left or 0)} ngày"
+    body = (
+        f"[Nhắc hạn] Lô {ship.id} · {item.title} — {when} (hạn {item.due or '—'}). "
+        "Vui lòng kiểm tra và cập nhật tiến độ."
+    )[:2000]
+    now = datetime.now()
+    msg = models.ChatMessage(
+        id=f"chat-{uuid.uuid4().hex[:12]}",
+        sender_id=me.id,
+        recipient_id=peer.id,
+        body=body,
+        attachment_id="",
+        created_at=now.strftime("%d/%m/%Y %H:%M"),
+        created_epoch=now.timestamp(),
+        read_at="",
+        read_epoch=0.0,
+    )
+    db.add(msg)
+    log_audit(
+        db,
+        admin,
+        "Gửi nhắc deadline",
+        "shipment",
+        ship.id,
+        {"key": item.key, "title": item.title, "recipientId": peer.id, "chatMessageId": msg.id},
+    )
+    db.commit()
+    db.refresh(msg)
+    _publish_chat([me.id, peer.id], {"type": "direct", "messageId": msg.id, "senderId": me.id, "recipientId": peer.id, "reminder": True})
+    return schemas.DeadlineReminderOut(
+        ok=True,
+        shipment_id=ship.id,
+        key=item.key,
+        title=item.title,
+        due=item.due,
+        days_left=item.days_left,
+        recipient=_chat_user_out(peer),
+        message=body,
+        chat_message_id=msg.id,
+    )
+
+
 # ---------------- Tra cứu mã HS (mô tả, chính sách, danh mục chứng từ) ----------------
 
 

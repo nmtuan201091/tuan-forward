@@ -382,6 +382,36 @@ const check = (name, ok, detail = "") => {
   await waitFor(`!Array.from(document.querySelectorAll('#shipDetailCard .task-row')).some(r => r.innerText.includes('Việc E2E'))`, "task gone");
   check("detail: task add/toggle/delete mutations", true);
 
+  // Deadline còn 2 ngày → click quá trình → chat tự nhắc nhân viên phụ trách
+  const dueDeadline = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 2);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  })();
+  const deadlineTask = await apiJson(`/shipments/SHP-261201/tasks`, {
+    method: "POST",
+    body: JSON.stringify({ title: "E2E nhắc deadline", assignee: "Nguyễn Thu Hà", due: dueDeadline }),
+  });
+  if (deadlineTask.status !== 201) throw new Error("create deadline task failed: " + JSON.stringify(deadlineTask));
+  const deadlineTaskId = deadlineTask.body && deadlineTask.body.id;
+  await clickText("#shipDetailCard .tab-btn", "Tổng quan");
+  await waitFor(`Array.from(document.querySelectorAll('.deadline-card .deadline-item')).some(r => r.innerText.includes('E2E nhắc deadline'))`, "deadline card item");
+  const deadlineUi = await evaluate(cdp, `(() => {
+    const row = Array.from(document.querySelectorAll('.deadline-card .deadline-item')).find(r => r.innerText.includes('E2E nhắc deadline'));
+    return { text: row?.innerText || '', hasHit: !!row?.querySelector('.deadline-hit'), cardTitle: document.querySelector('.deadline-card .sub-title')?.textContent || '' };
+  })()`);
+  check("deadlines: lô hiển thị quá trình còn 2 ngày, click được để nhắc", deadlineUi.text.includes("Còn 2 ngày") && deadlineUi.hasHit && deadlineUi.cardTitle.includes("Quá trình"), JSON.stringify(deadlineUi));
+  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.deadline-card .deadline-item')).find(r => r.innerText.includes('E2E nhắc deadline')); const hit = row?.querySelector('.deadline-hit'); if (!hit) throw new Error('deadline hit missing'); hit.click(); return true; })()`);
+  await waitFor(`(document.querySelector('.chat-peer-info strong')?.textContent || '').includes('Nguyễn Thu Hà') && Array.from(document.querySelectorAll('.chat-bubble')).some(b => b.textContent.includes('[Nhắc hạn]') && b.textContent.includes('E2E nhắc deadline'))`, "deadline reminder chat", 15000);
+  const chatReminder = await evaluate(cdp, `(() => { const peer = document.querySelector('.chat-peer-info strong')?.textContent || ''; const bubbles = Array.from(document.querySelectorAll('.chat-bubble')).map(b => b.textContent || ''); return { peer, hasMsg: bubbles.some(b => b.includes('[Nhắc hạn]') && b.includes('E2E nhắc deadline')), sample: bubbles.slice(-2) }; })()`);
+  check("deadlines: click quá trình tự gửi nhắc vào chat cho nhân viên phụ trách", chatReminder.hasMsg && chatReminder.peer.includes("Nguyễn Thu Hà"), JSON.stringify(chatReminder));
+  await click(".chat-close");
+  await waitFor(`!document.querySelector('.chat-panel')`, "chat closed after deadline reminder");
+  if (deadlineTaskId) await apiJson(`/shipments/SHP-261201/tasks/${deadlineTaskId}`, { method: "DELETE" });
+  await clickText("#shipDetailCard .tab-btn", "Công việc & Duyệt");
+  await waitFor(`!!document.querySelector('#shipDetailCard input[aria-label="Tiêu đề yêu cầu duyệt"]')`, "tasks tab after deadline check");
+
   // Tạo yêu cầu duyệt → staff thu hồi (không thấy nút Duyệt)
   await setVal('#shipDetailCard input[aria-label="Tiêu đề yêu cầu duyệt"]', "Duyệt E2E");
   await clickText("#shipDetailCard button", "Gửi yêu cầu duyệt");

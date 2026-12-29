@@ -781,3 +781,42 @@ export interface ChatGroupMessageInput {
   body?: string;
   attachmentId?: string;
 }
+
+
+export interface ShipmentDeadline {
+  key: string;
+  kind: "task" | "cutoff_cfs" | "cutoff_si";
+  refId: string;
+  title: string;
+  due: string;
+  daysLeft: number | null;
+  status: "done" | "no_due" | "overdue" | "due_soon" | "upcoming";
+  done: boolean;
+  remindable: boolean;
+  assignee: string;
+  owner: string;
+  note: string;
+  recipient: ChatUser | null;
+}
+
+export interface ShipmentDeadlinesResult {
+  shipmentId: string;
+  stage: string;
+  stageLabel: string;
+  items: ShipmentDeadline[];
+  dueSoonCount: number;
+  overdueCount: number;
+  reminderDays: number;
+}
+
+export interface DeadlineReminderResult {
+  ok: boolean;
+  shipmentId: string;
+  key: string;
+  title: string;
+  due: string;
+  daysLeft: number | null;
+  recipient: ChatUser;
+  message: string;
+  chatMessageId: string;
+}

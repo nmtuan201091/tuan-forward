@@ -19,7 +19,9 @@ import type {
   ChatMessage,
   ChatReadResult,
   ChatSendInput,
+  DeadlineReminderResult,
   HsCodeInfo,
+  ShipmentDeadlinesResult,
   RagAnswer,
   GmailStatus,
   EmailIntake,
@@ -85,6 +87,7 @@ export const queryKeys = {
   chatMessages: ["chat", "messages"] as const,
   chatGroups: ["chat", "groups"] as const,
   chatGroupMessages: ["chat", "group-messages"] as const,
+  shipmentDeadlines: (shipmentId: string) => ["shipment-deadlines", shipmentId] as const,
 };
 
 /* ---------------- Operations & dashboard ---------------- */
@@ -200,6 +203,7 @@ function useInvalidateShipment() {
   return (shipId: string) => {
     void qc.invalidateQueries({ queryKey: queryKeys.shipment(shipId) });
     void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+    void qc.invalidateQueries({ queryKey: queryKeys.shipmentDeadlines(shipId) });
   };
 }
 
@@ -360,6 +364,7 @@ export function useUpdateCutoff() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.allCutoffs });
       void qc.invalidateQueries({ queryKey: ["operations"] });
+      void qc.invalidateQueries({ queryKey: ["shipment-deadlines"] });
     },
   });
 }
@@ -1015,4 +1020,30 @@ export function useChatStream(enabled = true, token?: string | null) {
       if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [enabled, token, qc]);
+}
+
+
+/* ---------------- Deadline lô hàng & nhắc việc qua chat ---------------- */
+
+export function useShipmentDeadlines(shipmentId: string) {
+  return useQuery({
+    queryKey: queryKeys.shipmentDeadlines(shipmentId),
+    queryFn: ({ signal }) => apiGet<ShipmentDeadlinesResult>(`/shipments/${encodeURIComponent(shipmentId)}/deadlines`, signal),
+    enabled: Boolean(shipmentId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 30000,
+    retry: false,
+  });
+}
+
+export function useRemindDeadline(shipmentId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { key: string; recipientId?: string }) =>
+      apiPost<DeadlineReminderResult>(`/shipments/${encodeURIComponent(shipmentId)}/deadlines/remind`, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["chat"] });
+    },
+  });
 }
