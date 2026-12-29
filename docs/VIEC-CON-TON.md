@@ -107,6 +107,38 @@ Cập nhật: **28/12/2026** (bổ sung **RAG hybrid BM25 + embedding/vector in-
 - [x] **Kiểm thử backend:** thêm `tests/test_advanced_hardening.py` (8 test) + `test_backup.py` retention; toàn bộ suite SQLite **101 passed, 4 skipped**; `tests/test_migrations.py` xác nhận upgrade head → `alembic check` → downgrade base sạch drift với migration 10. **Chưa chạy lại suite mới trên PostgreSQL** trong môi trường Windows native này.
 - [ ] Giới hạn còn lại: vector index in-memory (chưa `pgvector`/Chroma/FAISS, chưa rerank, chưa crawl toàn bộ ECUS tự động — mới nhập file thủ công/API/CLI); embedding OpenAI-compatible chưa test với endpoint thật; idempotency chưa TTL; outbox chưa có lease/khoá phân tán cho multi-worker; Redis chưa test server thật; `/metrics` public; backup JSON chưa phải PITR; chưa có alerting/log tập trung.
 
+
+## Còn tồn cần làm sau Codex review 29/12/2026 (ưu tiên giảm dần)
+
+> Báo cáo chi tiết (file:line, kịch bản tái hiện, đề xuất sửa): `docs/CODEX-REVIEW-2026-12-29.md`. Tình trạng: **chưa đủ chuẩn production** cho luồng `new → closed`; chatbot nhắc deadline & chat chữ đã chạy/test, các việc dưới đây cần làm tiếp.
+
+### P0 — Bắt buộc trước khi dùng dữ liệu thật
+- [ ] **Khóa cấu hình production:** Docker Compose mặc định `AUTH_MODE=dev` + seed `admin/user` + token dev cố định (`dev-admin`/`dev-staff`/`dev-{id}`). Bắt buộc OIDC (issuer/audience/JWKS), chặn startup nếu production còn dev-auth/seed demo; tách cờ seed sample.
+- [ ] **RBAC theo phạm vi dữ liệu:** hiện staff xem/sửa lô mọi mảng, tải tài liệu, xem payment/audit/trash; chốt ma trận quyền theo owner/ops/assignee/field và áp dụng đồng bộ list/detail/download/trash/audit/workflow.
+
+### P1 — Luồng nghiệp vụ lô hàng
+- [ ] **State machine chặng:** lô mới bắt buộc `new`; chỉ cho chuyển chặng hợp lệ theo thứ tự/điều kiện/quyền; khóa lô `closed` (không nhận payment/task/doc); mở lại lô đóng phải có quyền + lý do + audit; chống PATCH đồng thời ghi đè (version/lock).
+- [ ] **API/UI ghi đủ nghiệp vụ cho lô mới:** booking (bookingNo/carrier/vessel/voyage), báo giá chính thức + quote items, customs decl/status, invoice/amount; workflow rate quote phải lưu giá đã chọn vào lô; từ chối field ngoài schema thay vì bỏ qua.
+- [ ] **Chặn thao tác con trên lô đã xoá mềm:** task/approval/payment/document upload/OCR/delete/cutoff đều phải kiểm tra lô cha đang hoạt động; đồng bộ với delete/restore.
+- [ ] **Cut-off CFS/SI:** tạo/cập nhật mốc theo lô; tách cờ hoàn thành CFS vs SI (không dùng chung `docsUpdated`); FK/kiểm tra cut-off mồ côi; sửa seed `cut-05` trỏ tới lô không tồn tại.
+- [ ] **Phê duyệt 2 cấp:** lưu người yêu cầu/người quyết định từng cấp; chặn tự duyệt/tự yêu cầu tự duyệt; nếu 2 cấp độc lập thì bắt buộc 2 người khác nhau; chỉ người yêu cầu/admin được thu hồi; UI khớp policy.
+- [ ] **Idempotency tài chính/duyệt:** UI gửi `Idempotency-Key` theo intention và giữ khi retry; backend claim key nguyên tử (unique insert trước side effect), trả response gốc cho retry; tiền dùng `Numeric`/số nguyên VND; xử lý thu vượt/ứng trước; `expectedLevel` cho approval; test retry đồng thời SQLite & PostgreSQL.
+- [ ] **Outbox thực sự bền:** claim nguyên tử (lease/lock) trước khi xử lý; không để 2 dispatcher nhận cùng row; action `failed` phải khiến event retry/failed thay vì `done`; recovery không lấy event đang chạy; bật dispatch nền mặc định hoặc có worker; test SMTP lỗi/worker chết.
+- [ ] **Transaction storage ↔ metadata:** upload/delete object có trạng thái + retry; commit metadata liên kết (email intake links documents) cùng transaction; job đối soát object mồ côi/metadata thiếu file; không trả 204 khi xoá storage thất bại.
+- [ ] **Nghiệm thu full lifecycle `new → closed`:** bộ test E2E/API bắt buộc trên PostgreSQL & SQLite: tạo lô mới qua UI/API → đủ 8 chặng → chuyển chặng cấm/đóng/mở lại → xoá–khôi phục → CFS/SI → deadline nhắc → mất response khi ghi tiền/duyệt → worker chết giữa giao dịch.
+
+### P2 — Chất lượng dữ liệu & nghiệp vụ phụ
+- [ ] **Validation dữ liệu:** ngày không có thật (`31/02`), PATCH `null` vào cột non-null, trim trước kiểm tra length, ETA/ETD logic, `next_id()` dùng sequence/atomic allocation.
+- [ ] **Debit Note reconcile:** lưu phiên bản giá/đầu vào, re-audit khi đổi vendor/shipment, khóa chuyển trạng thái + chống emit trùng.
+- [ ] **Chạy thử workflow:** bắt buộc chọn lô cho workflow cần ngữ cảnh; xét trạng thái lô (không tác động lô closed/xoá); staff chạy workflow tắt phải bị chặn/đúng quyền; scheduler khóa phân tán; dedupe task bằng khóa nghiệp vụ/unique index; quét cut-off lọc hạn + trạng thái.
+- [ ] **OCR/POD/rate quote:** OCR quality gate bắt buộc provider trường thật/loại chứng từ; OCR lại phải chạy lại gate; POD kiểm tra loại/đủ field; rate quote chọn theo hiệu lực + quy đổi số lượng, lưu kết quả vào lô.
+- [ ] **Vision/claims:** nối POD–vision–claim vào vòng đời lô; claim cần tạo/gắn lô, quyền đổi trạng thái, lý do + audit.
+- [ ] **Nhắc deadline:** lưu owner/assignee theo user ID thay vì tên tự do; fallback theo mảng/ca trực + xác nhận; chống gửi trùng/rate limit; cấu hình ngưỡng/giờ nhắc; xử lý múi giờ nghiệp vụ.
+- [ ] **Chat an toàn dữ liệu:** query key theo user/session (đã xoá cache chat khi đổi user, cần thêm key theo phiên); đọc chat >100 tin phải theo cursor/số thực sự hiển thị; read nhóm chỉ khi tải xong; chuyển quyền creator khi xoá user; chính sách lịch sử thành viên mới; OIDC user chưa có trong bảng `users` bị 403.
+- [ ] **Migration/nâng cấp DB cũ:** SQLite helper bổ sung cột hữu hạn → chạy Alembic head bắt buộc; backfill approval `approved_level` theo dữ liệu thật; biểu diễn phần lịch sử không khôi phục được.
+- [ ] **Email intake:** parser nhận thêm mã `DOM-` (dùng chung quy tắc với tạo lô); dọn 40 dòng rejected/ignored cũ (nếu muốn); test Gmail OAuth2 thật & Outlook thật; retention/xoá tệp chat cũ (hiện chat attachments đã tắt mặc định).
+- [ ] **Vận hành/QA:** Redis pub/sub thật multi-worker, S3/MinIO & Keycloak thật trên Docker, `pg_dump`/PITR/backup offsite, alerting/log tập trung, test Firefox/Safari/Edge & screen reader; QA tự động cho tab Tổng quan/deadline card (hiện QA script không mở tab này).
+
 ## Giới hạn môi trường hiện tại (ghi nhớ)
 
 - **Windows native:** đã bổ sung `python-multipart` vào `requirements.txt` (trước đây thiếu nên cài mới bị lỗi import Form upload); `alembic.ini` đã chuyển comment sang ASCII để console cp1252 đọc được; `vite build` cần `esbuild` spawn được tiến trình (sandbox DSH chặn, chạy ngoài sandbox hoặc cấp quyền rộng hơn).
