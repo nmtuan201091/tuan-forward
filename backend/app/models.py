@@ -280,6 +280,7 @@ class ShipmentApproval(Base):
     level: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     requested_by: Mapped[str] = mapped_column(String(120), default="")
+    requested_by_id: Mapped[str] = mapped_column(String(120), default="", server_default="")
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[str] = mapped_column(String(30), default="")
     decided_by: Mapped[str] = mapped_column(String(120), default="")

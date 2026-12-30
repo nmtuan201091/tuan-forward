@@ -201,6 +201,7 @@ class ShipmentApprovalOut(CamelModel):
     decided_at: str
     decision_note: str
     approved_level: int = 0
+    requested_by_id: str = ""
     decisions: list[dict[str, Any]] = []
 
 
@@ -213,6 +214,7 @@ class ShipmentApprovalCreate(CamelModel):
 class ShipmentApprovalUpdate(CamelModel):
     status: Literal["approved", "rejected", "withdrawn"]
     decision_note: str = ""
+    expected_level: int | None = Field(default=None, ge=1, le=3)
 
 
 class ShipmentDocumentOut(CamelModel):

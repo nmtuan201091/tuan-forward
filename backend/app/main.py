@@ -8,6 +8,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import quote
 
@@ -67,6 +68,7 @@ def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, dat
         if ship is None or ship.deleted_at is not None or not rbac.can_access_shipment(db, user, ship):
             raise LookupError("Không tìm thấy lô hàng.")
         doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
+        storage_key = doc.storage_key
         workflow_engine.queue_event(
             db,
             "document.uploaded",
@@ -75,7 +77,16 @@ def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, dat
             {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
             actor=user,
         )
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            # Metadata không ghi được → dọn object vừa lưu để không tạo tệp mồ côi
+            try:
+                storage.delete_object(storage_key)
+            except Exception:  # noqa: BLE001
+                logger.exception("Không xoá được tệp sau khi commit tài liệu lỗi: %s", storage_key)
+            raise
         db.refresh(doc)
         doc_id = doc.id
     with SessionLocal() as db:
@@ -862,13 +873,21 @@ def add_payment(
     payload_dict = payload.model_dump(mode="json")
     path = f"/shipments/{ship_id}/payments"
     get_ship(db, ship_id, user)
-    cached = idempotency.replay(db, idempotency_key, user, "POST", path, payload_dict)
+    cached = idempotency.claim(db, idempotency_key, user, "POST", path, payload_dict)
     if cached is not None:
         return schemas.PaymentOut.model_validate(cached)
     ship = db.scalars(select(models.Shipment).where(models.Shipment.id == ship_id).with_for_update()).first()
     if ship is None or ship.deleted_at is not None:
         raise HTTPException(404, "Không tìm thấy lô hàng.")
     _ensure_ship_mutable(ship, "ghi nhận thanh toán")
+    try:
+        amount_dec = Decimal(str(payload.amount))
+        invoice_dec = Decimal(str(ship.invoice_amount or 0))
+        paid_dec = Decimal(str(ship.paid_amount or 0))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, "Số tiền thanh toán không hợp lệ.") from exc
+    if invoice_dec > 0 and paid_dec + amount_dec > invoice_dec + Decimal("0.01"):
+        raise HTTPException(422, "Tổng thanh toán vượt quá giá trị hoá đơn của lô.")
     payment = {
         "id": f"pay-{uuid.uuid4().hex[:8]}",
         "date": payload.date or today(),
@@ -877,7 +896,7 @@ def add_payment(
         "ref": payload.ref.strip(),
     }
     ship.payments = [*(ship.payments or []), payment]
-    ship.paid_amount = float(sum(float(p.get("amount", 0)) for p in ship.payments))
+    ship.paid_amount = float(sum(Decimal(str(p.get("amount", 0))) for p in ship.payments))
     ship.updated_at = today()
     log_audit(
         db,
@@ -982,6 +1001,28 @@ def delete_task(ship_id: str, task_id: str, db: Session = Depends(get_db), user=
     return Response(status_code=204)
 
 
+def _user_identity(user) -> str:
+    return str(getattr(user, "user_id", "") or (getattr(user, "email", "") or "").strip().lower() or getattr(user, "name", "")).strip()
+
+
+def _is_approval_requester(approval: models.ShipmentApproval, user) -> bool:
+    ident = _user_identity(user)
+    if (approval.requested_by_id or "").strip():
+        return approval.requested_by_id == ident
+    # Dữ liệu cũ chưa có requested_by_id: fallback theo tên/email
+    return (approval.requested_by or "").strip().lower() in {
+        (getattr(user, "name", "") or "").strip().lower(),
+        (getattr(user, "email", "") or "").strip().lower(),
+    }
+
+
+def _decision_actor_matches(decision: dict, user) -> bool:
+    ident = _user_identity(user)
+    if (decision.get("byId") or "").strip():
+        return decision.get("byId") == ident
+    return (decision.get("by") or "").strip().lower() == ((getattr(user, "name", "") or "").strip().lower())
+
+
 @app.post("/shipments/{ship_id}/approvals", response_model=schemas.ShipmentApprovalOut, status_code=201)
 def create_approval(
     ship_id: str,
@@ -998,6 +1039,7 @@ def create_approval(
         level=payload.level,
         status="pending",
         requested_by=user.name,
+        requested_by_id=_user_identity(user),
         note=payload.note.strip(),
         created_at=now_stamp(),
         decided_by="",
@@ -1026,7 +1068,7 @@ def decide_approval(
     payload_dict = payload.model_dump(mode="json")
     path = f"/shipments/{ship_id}/approvals/{approval_id}"
     ship = get_ship(db, ship_id, user)
-    cached = idempotency.replay(db, idempotency_key, user, "PATCH", path, payload_dict)
+    cached = idempotency.claim(db, idempotency_key, user, "PATCH", path, payload_dict)
     if cached is not None:
         return schemas.ShipmentApprovalOut.model_validate(cached)
     _ensure_ship_mutable(get_ship(db, ship_id), "xử lý yêu cầu duyệt")
@@ -1039,8 +1081,20 @@ def decide_approval(
         raise HTTPException(404, "Không tìm thấy yêu cầu duyệt.")
     if approval.status != "pending":
         raise HTTPException(409, "Yêu cầu này đã được xử lý.")
-    if payload.status in ("approved", "rejected") and user.role != "admin":
-        raise HTTPException(403, "Chỉ Quản trị (admin) được duyệt/từ chối yêu cầu.")
+    next_expected = (approval.approved_level or 0) + 1
+    if payload.expected_level is not None and payload.expected_level != next_expected:
+        raise HTTPException(409, f"Cấp duyệt đã thay đổi (hiện chờ cấp {next_expected}/{approval.level}); hãy tải lại yêu cầu.")
+    if payload.status == "withdrawn":
+        if user.role != "admin" and not _is_approval_requester(approval, user):
+            raise HTTPException(403, "Chỉ người yêu cầu hoặc Quản trị mới được thu hồi yêu cầu.")
+    else:
+        if user.role != "admin":
+            raise HTTPException(403, "Chỉ Quản trị (admin) được duyệt/từ chối yêu cầu.")
+        if _is_approval_requester(approval, user):
+            raise HTTPException(403, "Không thể tự duyệt/từ chối yêu cầu của chính mình.")
+        prior_approved = [d for d in (approval.decisions or []) if d.get("status") == "approved"]
+        if prior_approved and any(_decision_actor_matches(d, user) for d in prior_approved):
+            raise HTTPException(403, f"Người duyệt cấp {next_expected} phải khác người đã duyệt cấp trước.")
 
     note = payload.decision_note.strip()
     decisions = list(approval.decisions or [])
@@ -1051,7 +1105,7 @@ def decide_approval(
         approval.decided_by = user.name
         approval.decided_at = at
         approval.decision_note = note or "Thu hồi yêu cầu."
-        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "at": at, "status": "withdrawn", "note": approval.decision_note})
+        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "byId": _user_identity(user), "at": at, "status": "withdrawn", "note": approval.decision_note})
         action = "Thu hồi yêu cầu duyệt"
         _notify(db, "Yêu cầu duyệt đã thu hồi", f"{customer} — {approval.title} (thu hồi bởi {user.name}).", "approval", "admin")
     elif payload.status == "rejected":
@@ -1059,7 +1113,7 @@ def decide_approval(
         approval.decided_by = user.name
         approval.decided_at = at
         approval.decision_note = note
-        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "at": at, "status": "rejected", "note": note})
+        decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "byId": _user_identity(user), "at": at, "status": "rejected", "note": note})
         action = "Từ chối yêu cầu"
         _notify(db, "Yêu cầu duyệt bị từ chối", f"{customer} — {approval.title} (từ chối ở cấp {(approval.approved_level or 0) + 1}/{approval.level}).", "approval", "all")
     else:
@@ -1068,7 +1122,7 @@ def decide_approval(
         approval.decided_by = user.name
         approval.decided_at = at
         approval.decision_note = note
-        decisions.append({"level": approval.approved_level, "by": user.name, "at": at, "status": "approved", "note": note})
+        decisions.append({"level": approval.approved_level, "by": user.name, "byId": _user_identity(user), "at": at, "status": "approved", "note": note})
         if approval.approved_level >= approval.level:
             approval.status = "approved"
             _notify(db, "Yêu cầu đã được duyệt", f"{customer} — {approval.title} (đã duyệt đủ {approval.level} cấp).", "approval", "all")
@@ -1199,13 +1253,31 @@ def delete_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), us
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")
+    storage_key = doc.storage_key
+    content_type = doc.content_type
+    backup: bytes | None = None
     try:
-        storage.delete_object(doc.storage_key)
+        backup = storage.load_bytes(storage_key)
+    except FileNotFoundError:
+        backup = None
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không đọc được tệp trước khi xoá: {exc}") from exc
+    try:
+        storage.delete_object(storage_key)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không xoá được tệp lưu trữ: {exc}") from exc
+    try:
+        log_audit(db, user, "Xoá tài liệu", "shipment", ship_id, {"documentId": doc.id, "name": doc.name})
+        db.delete(doc)
+        db.commit()
     except Exception:
-        pass
-    log_audit(db, user, "Xoá tài liệu", "shipment", ship_id, {"documentId": doc.id, "name": doc.name})
-    db.delete(doc)
-    db.commit()
+        db.rollback()
+        if backup is not None:
+            try:
+                storage.save_bytes(storage_key, backup, content_type)
+            except Exception:  # noqa: BLE001
+                logger.exception("Không phục hồi được tệp sau khi commit xoá lỗi: %s", storage_key)
+        raise
     return Response(status_code=204)
 
 

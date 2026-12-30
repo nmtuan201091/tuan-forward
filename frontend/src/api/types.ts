@@ -160,6 +160,7 @@ export interface Approval {
   level: number;
   status: ApprovalStatus;
   requestedBy: string;
+  requestedById?: string;
   note: string;
   createdAt: string;
   decidedBy: string;
@@ -172,6 +173,7 @@ export interface Approval {
 export interface ApprovalDecision {
   level: number;
   by: string;
+  byId?: string;
   at: string;
   status: string;
   note: string;

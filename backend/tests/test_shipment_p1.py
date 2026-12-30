@@ -207,3 +207,91 @@ def test_cutoff_create_and_separate_cfs_si_flags(client, admin, staff):
     assert c5["shipmentId"] != "IMP-261202"
     assert client.get(f"/shipments/{c5['shipmentId']}", headers=admin).status_code == 200
     assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204
+
+
+def test_approval_policy_self_dual_and_expected_level(client, admin, staff):
+    # staff tạo lô + yêu cầu duyệt 2 cấp
+    ship = _create(client, staff)
+    sid = ship["id"]
+    ap = client.post(f"/shipments/{sid}/approvals", json={"title": "Duyệt 2 cấp P1", "level": 2}, headers=staff)
+    assert ap.status_code == 201
+    aid = ap.json()["id"]
+    # staff không được duyệt; requester admin không được tự duyệt
+    assert client.patch(f"/shipments/{sid}/approvals/{aid}", json={"status": "approved"}, headers=staff).status_code == 403
+    own = client.post(f"/shipments/{sid}/approvals", json={"title": "Admin tự tạo", "level": 1}, headers=admin).json()
+    self_deny = client.patch(f"/shipments/{sid}/approvals/{own['id']}", json={"status": "approved"}, headers=admin)
+    assert self_deny.status_code == 403 and "chính mình" in self_deny.json()["detail"]
+    # admin duyệt cấp 1; cùng admin không được duyệt cấp 2
+    first = client.patch(f"/shipments/{sid}/approvals/{aid}", json={"status": "approved", "expectedLevel": 1}, headers=admin)
+    assert first.status_code == 200 and first.json()["approvedLevel"] == 1
+    same = client.patch(f"/shipments/{sid}/approvals/{aid}", json={"status": "approved", "expectedLevel": 2}, headers=admin)
+    assert same.status_code == 403 and "khác người đã duyệt" in same.json()["detail"]
+    # expectedLevel sai -> 409
+    stale = client.patch(f"/shipments/{sid}/approvals/{aid}", json={"status": "approved", "expectedLevel": 1}, headers=admin)
+    assert stale.status_code == 409
+    # manager (admin thứ 2) duyệt cấp 2 thành công, decision lưu identity người duyệt
+    mgr_token = client.post("/auth/login", json={"username": "manager", "password": "123456"}).json()["token"]
+    manager = {"Authorization": f"Bearer {mgr_token}"}
+    second = client.patch(f"/shipments/{sid}/approvals/{aid}", json={"status": "approved", "expectedLevel": 2}, headers=manager)
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["status"] == "approved" and body["approvedLevel"] == 2 and len(body["decisions"]) == 2
+    assert body["decisions"][0]["by"] == "Trần Minh Quân" and body["decisions"][1]["by"] == "Hoàng Quản Lý"
+    assert body["decisions"][1].get("level") == 2
+    # manager duyệt yêu cầu do admin tạo (không tự duyệt)
+    assert client.patch(f"/shipments/{sid}/approvals/{own['id']}", json={"status": "approved"}, headers=manager).status_code == 200
+    # chỉ requester/staff khác không được thu hồi; người yêu cầu được thu hồi
+    ap2 = client.post(f"/shipments/{sid}/approvals", json={"title": "Thu hồi P1", "level": 1}, headers=staff).json()
+    assert client.patch(f"/shipments/{sid}/approvals/{ap2['id']}", json={"status": "withdrawn"}, headers=admin).status_code == 200
+    ap3 = client.post(f"/shipments/{sid}/approvals", json={"title": "Thu hồi", "level": 1}, headers=staff).json()
+    assert client.patch(f"/shipments/{sid}/approvals/{ap3['id']}", json={"status": "withdrawn"}, headers=staff).status_code == 200
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204
+
+
+def test_payment_idempotency_atomic_claim_and_overpay(client, admin, staff):
+    from app import idempotency, models
+    from app.database import SessionLocal
+
+    ship = _create(client, staff)
+    sid = ship["id"]
+    # đặt invoice 1.000.000
+    assert client.patch(f"/shipments/{sid}", json={"invoiceNo": "INV-P1-IDEM", "invoiceAmount": 1000000}, headers=staff).status_code == 200
+    path = f"/shipments/{sid}/payments"
+    k = "p1-pay-idem-atomic"
+    headers = {**staff, "Idempotency-Key": k}
+    p1 = client.post(path, json={"amount": 600000, "method": "Chuyển khoản", "ref": "R1"}, headers=headers)
+    assert p1.status_code == 201, p1.text
+    pay_id = p1.json()["id"]
+    replay = client.post(path, json={"amount": 600000, "method": "Chuyển khoản", "ref": "R1"}, headers=headers)
+    assert replay.status_code == 201 and replay.json()["id"] == pay_id
+    conflict = client.post(path, json={"amount": 1, "method": "Chuyển khoản", "ref": "R1"}, headers=headers)
+    assert conflict.status_code == 409
+    other_user = client.post(path, json={"amount": 600000, "method": "Chuyển khoản", "ref": "R1"}, headers={**admin, "Idempotency-Key": k})
+    assert other_user.status_code == 409
+    # overpay bị chặn và transaction không tạo payment
+    over = client.post(path, json={"amount": 500000, "method": "Tiền mặt", "ref": "OVER"}, headers=staff)
+    assert over.status_code == 422 and "vượt quá" in over.json()["detail"]
+    detail = client.get(f"/shipments/{sid}", headers=staff).json()
+    assert detail["paidAmount"] == 600000 and len(detail["payments"]) == 1
+    # trả đủ còn lại OK
+    assert client.post(path, json={"amount": 400000, "method": "Tiền mặt", "ref": "R2"}, headers=staff).status_code == 201
+    assert client.get(f"/shipments/{sid}", headers=staff).json()["paidAmount"] == 1000000
+
+    # row IdempotencyKey đang xử lý (response rỗng) → request thứ 2 bị 409, không side effect
+    payload = {"amount": 1000.0, "method": "Tiền mặt", "ref": "INPROG", "date": None}
+    # payload model_dump(mode=json) của PaymentCreate: amount, method, ref, date
+    key_inprog = "p1-in-progress-key"
+    with SessionLocal() as db:
+        db.add(models.IdempotencyKey(
+            key=key_inprog, user_id="usr-002", method="POST", path=path,
+            request_hash=idempotency.request_hash(payload), status_code=0, response={},
+            created_at="30/12/2026 10:00:00",
+        ))
+        db.commit()
+    r_inprog = client.post(path, json={"amount": 1000, "method": "Tiền mặt", "ref": "INPROG"}, headers={**staff, "Idempotency-Key": key_inprog})
+    assert r_inprog.status_code == 409 and "đang được xử lý" in r_inprog.json()["detail"]
+    with SessionLocal() as db:
+        row = db.get(models.IdempotencyKey, key_inprog)
+        if row is not None:
+            db.delete(row); db.commit()
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204

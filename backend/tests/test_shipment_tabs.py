@@ -76,15 +76,40 @@ def test_approvals_request_and_admin_decision(client, admin, staff):
     assert body["decisions"][0]["level"] == 1 and body["decisions"][0]["by"] == "Trần Minh Quân"
     assert body["decisions"][0]["status"] == "approved"
 
-    second = client.patch(
+    # Cùng admin đã duyệt cấp 1 không được duyệt cấp 2
+    same = client.patch(
         f"/shipments/SHP-261211/approvals/{ap['id']}",
-        json={"status": "approved", "decisionNote": "Đồng ý cấp 2."},
+        json={"status": "approved", "decisionNote": "Cố duyệt lại."},
         headers=admin,
     )
-    assert second.status_code == 200
+    assert same.status_code == 403 and "khác người đã duyệt" in same.json()["detail"]
+    # Manager (admin thứ 2) duyệt cấp 2
+    mgr_token = client.post("/auth/login", json={"username": "manager", "password": "123456"}).json()["token"]
+    manager = {"Authorization": f"Bearer {mgr_token}"}
+    second = client.patch(
+        f"/shipments/SHP-261211/approvals/{ap['id']}",
+        json={"status": "approved", "decisionNote": "Đồng ý cấp 2.", "expectedLevel": 2},
+        headers=manager,
+    )
+    assert second.status_code == 200, second.text
     final = second.json()
     assert final["status"] == "approved" and final["approvedLevel"] == 2 and len(final["decisions"]) == 2
-    assert final["decidedBy"] == "Trần Minh Quân" and final["decisionNote"] == "Đồng ý cấp 2."
+    assert final["decisions"][1]["by"] == "Hoàng Quản Lý" and final["decisions"][1]["level"] == 2
+    assert final["decidedBy"] == "Hoàng Quản Lý" and final["decisionNote"] == "Đồng ý cấp 2."
+    # expectedLevel cũ bị từ chối
+    ap_late = client.post("/shipments/SHP-261211/approvals", json={"title": "Duyệt expected level", "level": 1}, headers=staff).json()
+    late = client.patch(f"/shipments/SHP-261211/approvals/{ap_late['id']}", json={"status": "approved", "expectedLevel": 2}, headers=admin)
+    assert late.status_code == 409
+    # Admin tạo yêu cầu của chính mình không được tự duyệt; manager duyệt được
+    own = client.post("/shipments/SHP-261211/approvals", json={"title": "Tự tạo", "level": 1}, headers=admin).json()
+    self_deny = client.patch(f"/shipments/SHP-261211/approvals/{own['id']}", json={"status": "approved"}, headers=admin)
+    assert self_deny.status_code == 403 and "chính mình" in self_deny.json()["detail"]
+    own_ok = client.patch(f"/shipments/SHP-261211/approvals/{own['id']}", json={"status": "approved"}, headers=manager)
+    assert own_ok.status_code == 200 and own_ok.json()["status"] == "approved"
+    # Staff khác không phải requester không được thu hồi
+    other = client.post("/shipments/SHP-261211/approvals", json={"title": "Chỉ requester thu hồi", "level": 1}, headers=admin).json()
+    deny_withdraw = client.patch(f"/shipments/SHP-261211/approvals/{other['id']}", json={"status": "withdrawn"}, headers=staff)
+    assert deny_withdraw.status_code == 403
 
     again = client.patch(f"/shipments/SHP-261211/approvals/{ap['id']}", json={"status": "rejected"}, headers=admin)
     assert again.status_code == 409
@@ -102,7 +127,7 @@ def test_approvals_request_and_admin_decision(client, admin, staff):
     assert rj.status_code == 200 and rj.json()["status"] == "rejected"
 
     d = client.get("/shipments/SHP-261211", headers=staff).json()
-    assert len(d["approvals"]) == n0 + 3
+    assert len(d["approvals"]) == n0 + 6
     assert any(h["action"] == "Duyệt yêu cầu" for h in d["history"])
 
 

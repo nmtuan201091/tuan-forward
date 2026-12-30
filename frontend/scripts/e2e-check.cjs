@@ -360,13 +360,15 @@ const check = (name, ok, detail = "") => {
 
   // Admin duyệt yêu cầu đang chờ — yêu cầu mẫu cần 2 cấp (ap-201-2)
   await click("#shipDetailCard .approval-row .btn-primary");
-  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success')?.textContent || ''; const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return b.includes('Đã duyệt cấp 1/2') && row && row.innerText.includes('Đã duyệt 1/2') && Array.from(row.querySelectorAll('button')).some((x) => x.textContent.includes('Duyệt cấp 2/2')); })()`, "approve level 1 banner & row");
-  const afterOne = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { text: row.innerText, stillPending: row.innerText.includes('Chờ duyệt'), lvlBtn: row.querySelector('.btn-primary')?.textContent.trim() || '', decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
-  check("detail: 2-level approval — cấp 1/2 xong vẫn Chờ duyệt, nút chuyển Duyệt cấp 2/2", !!afterOne && afterOne.stillPending && afterOne.lvlBtn.includes("Duyệt cấp 2/2") && afterOne.decisions === 1, JSON.stringify(afterOne));
-  await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); row.querySelector('.btn-primary').click(); return true; })()`);
-  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success')?.textContent || ''; const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return b.includes('Đã duyệt yêu cầu') && row && row.innerText.includes('Đã duyệt 2/2') && row.querySelectorAll('.decision-list li').length === 2 && !row.querySelector('.btn-primary'); })()`, "approve level 2 banner & row");
-  const afterTwo = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { approvedBadge: row.innerText.includes('Đã duyệt'), progress: row.innerText.includes('Đã duyệt 2/2'), decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
-  check("detail: approval approved after 2 levels (2/2, 2 decisions)", !!afterTwo && afterTwo.approvedBadge && afterTwo.progress && afterTwo.decisions === 2, JSON.stringify(afterTwo));
+  await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success')?.textContent || ''; const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return b.includes('Đã duyệt cấp 1/2') && row && row.innerText.includes('Đã duyệt 1/2') && row.querySelectorAll('.decision-list li').length === 1 && !row.querySelector('.btn-primary'); })()`, "approve level 1 banner & row");
+  const afterOne = await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('#shipDetailCard .approval-row')).find(r => r.innerText.includes('Cần 2 cấp')); return row ? { text: row.innerText, stillPending: row.innerText.includes('Chờ duyệt'), hasApproveBtn: !!row.querySelector('.btn-primary'), decisions: row.querySelectorAll('.decision-list li').length } : null; })()`);
+  check("detail: 2-level approval — cấp 1/2 xong vẫn Chờ duyệt, ẩn nút duyệt cấp 2 với người đã duyệt", !!afterOne && afterOne.stillPending && !afterOne.hasApproveBtn && afterOne.decisions === 1, JSON.stringify(afterOne));
+  const secondApproval = await evaluate(cdp, `(async () => {
+    const login = await fetch(${JSON.stringify(API)} + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'manager', password: '123456' }) }).then((r) => r.json());
+    const r = await fetch(${JSON.stringify(API)} + '/shipments/SHP-261201/approvals/ap-201-2', { method: 'PATCH', headers: { Authorization: 'Bearer ' + login.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'approved', decisionNote: 'Đồng ý cấp 2.', expectedLevel: 2 }) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  })()`);
+  check("detail: 2-level approval cấp 2 bởi người duyệt khác (manager)", secondApproval.status === 200 && secondApproval.body.status === 'approved' && secondApproval.body.approvedLevel === 2 && secondApproval.body.decisions.length === 2 && new Set(secondApproval.body.decisions.map((d) => d.by)).size === 2, JSON.stringify(secondApproval));
 
   // Thêm task → tick → xoá
   await setVal('#shipDetailCard input[aria-label="Tiêu đề công việc"]', "Việc E2E");
@@ -412,7 +414,9 @@ const check = (name, ok, detail = "") => {
   await clickText("#shipDetailCard .tab-btn", "Công việc & Duyệt");
   await waitFor(`!!document.querySelector('#shipDetailCard input[aria-label="Tiêu đề yêu cầu duyệt"]')`, "tasks tab after deadline check");
 
-  // Tạo yêu cầu duyệt → staff thu hồi (không thấy nút Duyệt)
+  // Tạo yêu cầu duyệt (staff là requester) → staff thu hồi (không thấy nút Duyệt)
+  await setVal(".auth-box select", "staff");
+  await sleep(300);
   await setVal('#shipDetailCard input[aria-label="Tiêu đề yêu cầu duyệt"]', "Duyệt E2E");
   await clickText("#shipDetailCard button", "Gửi yêu cầu duyệt");
   await waitFor(`(() => { const b = document.querySelector('#shipDetailCard .banner-success'); return b && b.textContent.includes('Đã gửi yêu cầu duyệt'); })()`, "approval requested");

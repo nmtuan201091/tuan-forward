@@ -220,7 +220,10 @@ export function useShipmentDetail(shipId: string | null) {
 export function useAddPayment(shipId: string) {
   const invalidate = useInvalidateShipment();
   return useMutation({
-    mutationFn: (input: PaymentInput) => apiPost<Payment>(`/shipments/${shipId}/payments`, input),
+    mutationFn: (input: PaymentInput & { idempotencyKey?: string }) => {
+      const { idempotencyKey, ...payload } = input;
+      return apiPost<Payment>(`/shipments/${shipId}/payments`, payload, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined);
+    },
     onSuccess: () => invalidate(shipId),
   });
 }
@@ -270,11 +273,19 @@ export function useDecideApproval(shipId: string) {
       approvalId,
       status,
       decisionNote,
+      expectedLevel,
+      idempotencyKey,
     }: {
       approvalId: string;
       status: "approved" | "rejected" | "withdrawn";
       decisionNote?: string;
-    }) => apiPatch<Approval>(`/shipments/${shipId}/approvals/${approvalId}`, { status, decisionNote: decisionNote ?? "" }),
+      expectedLevel?: number;
+      idempotencyKey?: string;
+    }) => apiPatch<Approval>(
+      `/shipments/${shipId}/approvals/${approvalId}`,
+      { status, decisionNote: decisionNote ?? "", expectedLevel },
+      idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    ),
     onSuccess: () => {
       invalidate(shipId);
       void qc.invalidateQueries({ queryKey: ["notifications"] });

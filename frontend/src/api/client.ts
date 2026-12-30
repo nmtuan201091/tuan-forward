@@ -21,11 +21,17 @@ export function setAuthTokenGetter(fn: TokenGetter | null) {
   getAuthToken = fn;
 }
 
-async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request<T>(
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   if (USE_MOCK) return mockRequest<T>(method, path, body);
 
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const headers: Record<string, string> = { Accept: "application/json", ...(extraHeaders || {}) };
+  if (body !== undefined && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   const token = getAuthToken?.() ?? null;
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -61,8 +67,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
 }
 
 export const apiGet = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
-export const apiPost = <T>(path: string, body: unknown) => request<T>("POST", path, body);
-export const apiPatch = <T>(path: string, body: unknown) => request<T>("PATCH", path, body);
+export const apiPost = <T>(path: string, body: unknown, headers?: Record<string, string>) => request<T>("POST", path, body, undefined, headers);
+export const apiPatch = <T>(path: string, body: unknown, headers?: Record<string, string>) => request<T>("PATCH", path, body, undefined, headers);
 export const apiDelete = <T = void>(path: string) => request<T>("DELETE", path);
 
 /** Upload multipart (FormData có field "file") — dùng cho tài liệu lô hàng. */

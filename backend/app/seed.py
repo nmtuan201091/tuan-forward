@@ -349,15 +349,31 @@ DEFAULT_USERS = [
         "ops_ids": "ops-export",
         "role": "staff",
     },
+    {
+        "id": "usr-003",
+        "username": "manager",
+        "name": "Hoàng Quản Lý",
+        "email": "manager@tunforwarder.dev",
+        "employee_code": "NV003",
+        "department": "Ban Giám đốc",
+        "ops_ids": "",
+        "role": "admin",
+    },
 ]
 
 
 def ensure_default_users(db: Session) -> None:
-    """Tạo 2 tài khoản demo (admin/123456 & user/123456) nếu bảng users còn trống."""
-    if db.query(models.User).first() is not None:
-        return
+    """Đảm bảo các tài khoản demo (DEFAULT_USERS) tồn tại; chỉ thêm user còn thiếu, không ghi đè user đã có."""
     today = datetime.now().strftime("%d/%m/%Y")
+    changed = False
     for u in DEFAULT_USERS:
+        exists = db.get(models.User, u["id"])
+        if exists is None:
+            exists = db.query(models.User).filter(
+                (models.User.username == u["username"]) | (models.User.email == u["email"])
+            ).first()
+        if exists is not None:
+            continue
         db.add(
             models.User(
                 id=u["id"],
@@ -375,7 +391,9 @@ def ensure_default_users(db: Session) -> None:
                 last_login_at="",
             )
         )
-    db.commit()
+        changed = True
+    if changed:
+        db.commit()
 
 
 def ensure_workflow_defs(db: Session) -> None:

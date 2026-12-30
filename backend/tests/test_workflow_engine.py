@@ -247,7 +247,7 @@ def test_payment_recorded_event_triggers_workflow(client, staff):
         ship = db.get(models.Shipment, "SHP-261204")
         original_payments = list(ship.payments or [])
         original_paid = ship.paid_amount
-    before = client.get("/workflows/lwf-payment-alert/runs", headers=staff).json()
+    before = client.get("/workflows/lwf-payment-alert/runs?limit=50", headers=staff).json()
     try:
         r = client.post(
             "/shipments/SHP-261204/payments",
@@ -255,7 +255,7 @@ def test_payment_recorded_event_triggers_workflow(client, staff):
             headers=staff,
         )
         assert r.status_code == 201, r.text
-        runs = client.get("/workflows/lwf-payment-alert/runs", headers=staff).json()
+        runs = client.get("/workflows/lwf-payment-alert/runs?limit=50", headers=staff).json()
         assert len(runs) == len(before) + 1
         run = runs[0]
         assert run["triggerEvent"] == "payment.recorded" and run["status"] == "success"
@@ -278,7 +278,7 @@ def test_approval_decided_event_triggers_workflow(client, staff, admin):
     from app import models
     from app.database import SessionLocal
 
-    before = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+    before = client.get("/workflows/lwf-approval-followup/runs?limit=50", headers=staff).json()
     r = client.post(
         "/shipments/SHP-261204/approvals",
         json={"title": "Duyệt hồ sơ workflow test", "level": 2},
@@ -288,7 +288,7 @@ def test_approval_decided_event_triggers_workflow(client, staff, admin):
     ap_id = r.json()["id"]
     try:
         # Tạo yêu cầu duyệt chưa phải quyết định → chưa chạy workflow approval.decided
-        assert len(client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()) == len(before)
+        assert len(client.get("/workflows/lwf-approval-followup/runs?limit=50", headers=staff).json()) == len(before)
 
         r1 = client.patch(
             f"/shipments/SHP-261204/approvals/{ap_id}",
@@ -297,19 +297,27 @@ def test_approval_decided_event_triggers_workflow(client, staff, admin):
         )
         assert r1.status_code == 200, r1.text
         assert r1.json()["status"] == "pending" and r1.json()["approvedLevel"] == 1
-        runs1 = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+        runs1 = client.get("/workflows/lwf-approval-followup/runs?limit=50", headers=staff).json()
         assert len(runs1) == len(before) + 1
         assert runs1[0]["triggerEvent"] == "approval.decided" and runs1[0]["status"] == "success"
         assert runs1[0]["entityId"] == "SHP-261204"
 
+        # Cấp 2 phải do người duyệt khác (manager admin) quyết định
+        same_admin = client.patch(
+            f"/shipments/SHP-261204/approvals/{ap_id}",
+            json={"status": "approved", "decisionNote": "Cố duyệt cấp 2"},
+            headers=admin,
+        )
+        assert same_admin.status_code == 403
+        mgr_token = client.post("/auth/login", json={"username": "manager", "password": "123456"}).json()["token"]
         r2 = client.patch(
             f"/shipments/SHP-261204/approvals/{ap_id}",
-            json={"status": "approved", "decisionNote": "OK cấp 2"},
-            headers=admin,
+            json={"status": "approved", "decisionNote": "OK cấp 2", "expectedLevel": 2},
+            headers={"Authorization": f"Bearer {mgr_token}"},
         )
         assert r2.status_code == 200, r2.text
         assert r2.json()["status"] == "approved" and r2.json()["approvedLevel"] == 2
-        runs2 = client.get("/workflows/lwf-approval-followup/runs", headers=staff).json()
+        runs2 = client.get("/workflows/lwf-approval-followup/runs?limit=50", headers=staff).json()
         assert len(runs2) == len(before) + 2
         notifs = client.get("/notifications", headers=staff).json()
         assert any(

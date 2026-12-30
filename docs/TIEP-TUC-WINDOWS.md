@@ -147,5 +147,11 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 ## 12. P1 phase 1–2 (30/12/2026, remote P0 đã merge)
 
 - Merge remote `b2b6d10` (P0 production lock/RBAC + ops scope) với P1: `c49d37b` + cutoff/backfill. State machine chặng, khóa lô closed, reopen admin+lý do, ghi booking/quote/customs/invoice, guards con, tách CFS/SI, outbox claim/lease/retry (Codex). Fix migration P0: `b1f7c2e9a4d0` backfill `usr-002.ops_ids=ops-export` (PostgreSQL fresh từ migration 34 tạo user demo với ops_ids rỗng nên RBAC staff bị 403).
-- Test: **156 passed** SQLite & PostgreSQL (16 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
+- Test: **160 passed** SQLite & PostgreSQL (17 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
 - P1 còn: approval 2 cấp, idempotency UI/claim/tiền, outbox worker định kỳ, storage metadata transaction/reconcile, test nghiệm thu new→closed, POD, dọn cutoff mồ côi.
+
+## 13. P1 hoàn tất (30/12/2026)
+
+- Hoàn tất approval 2 cấp (self/dual approver/withdraw requester-admin/expectedLevel), idempotency claim nguyên tử + UI key + Decimal/overpay, storage transaction (upload/delete/Gmail link), outbox worker compose 30s, full lifecycle test SQLite+PG. Migration 17 `bf98ebfd4adf_approval_requested_by_id`; seed dev thêm admin `manager/123456` (không seed ở production).
+- Test: backend **160 passed** SQLite & PostgreSQL (17 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
+- Còn P2: chuyển cột tiền Float→Numeric, POD API/UI, job đối soát storage mồ côi, dọn cut-off orphan khi xoá cứng.

@@ -150,6 +150,9 @@ export function ShipmentDetailPanel({
   const [customsDecl, setCustomsDecl] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
   const [invoiceAmount, setInvoiceAmount] = useState("0");
+  const payIdemRef = useRef<{ key: string; sig: string }>({ key: "", sig: "" });
+  const approvalIdemRef = useRef<{ key: string; sig: string }>({ key: "", sig: "" });
+  const idemKey = (prefix: string) => (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? `${prefix}-${crypto.randomUUID()}` : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     const s = detailQuery.data;
     if (!s) return;
@@ -239,11 +242,17 @@ export function ShipmentDetailPanel({
       setError(t("Ngày thanh toán phải theo định dạng dd/mm/yyyy.", "Payment date must use dd/mm/yyyy format."));
       return;
     }
+    const payload = { amount, method: payMethod.trim(), ref: payRef.trim(), date: date || undefined };
+    const sig = JSON.stringify(payload);
+    if (!payIdemRef.current.key || payIdemRef.current.sig !== sig) {
+      payIdemRef.current = { key: idemKey("pay"), sig };
+    }
     const ok = await run(
-      () => addPayment.mutateAsync({ amount, method: payMethod.trim(), ref: payRef.trim(), date: date || undefined }),
+      () => addPayment.mutateAsync({ ...payload, idempotencyKey: payIdemRef.current.key }),
       t("Đã ghi nhận thanh toán {amount}.", "Recorded payment {amount}.", { amount: formatVnd(amount) }),
     );
     if (ok) {
+      payIdemRef.current = { key: "", sig: "" };
       setPayAmount("");
       setPayRef("");
     }
@@ -292,7 +301,18 @@ export function ShipmentDetailPanel({
     setMessage(null);
     setBusy(true);
     try {
-      const res = await decideApproval.mutateAsync({ approvalId: a.id, status });
+      const expectedLevel = status === "withdrawn" ? undefined : (a.approvedLevel ?? 0) + 1;
+      const sig = `${a.id}:${status}:${expectedLevel ?? ""}`;
+      if (!approvalIdemRef.current.key || approvalIdemRef.current.sig !== sig) {
+        approvalIdemRef.current = { key: idemKey("appr"), sig };
+      }
+      const res = await decideApproval.mutateAsync({
+        approvalId: a.id,
+        status,
+        expectedLevel,
+        idempotencyKey: approvalIdemRef.current.key,
+      });
+      approvalIdemRef.current = { key: "", sig: "" };
       if (status === "withdrawn") setMessage(t("Đã thu hồi yêu cầu \"{title}\".", "Request \"{title}\" withdrawn.", { title: a.title }));
       else if (res.status === "approved") setMessage(t("Đã duyệt yêu cầu \"{title}\" (đủ {level} cấp).", "Request \"{title}\" approved ({level} level(s)).", { title: a.title, level: res.level }));
       else if (res.status === "rejected") setMessage(t("Đã từ chối yêu cầu \"{title}\".", "Request \"{title}\" rejected.", { title: a.title }));
@@ -666,6 +686,10 @@ export function ShipmentDetailPanel({
               <ul className="approval-list">
                 {d.approvals.map((a) => {
                   const st = approvalStatus(a.status);
+                  const requesterSelf = (a.requestedBy || "").trim() === (user?.name || "").trim();
+                  const alreadyApproved = (a.decisions || []).some((dec) => dec.status === "approved" && (dec.by || "").trim() === (user?.name || "").trim());
+                  const canApprove = isAdmin && !requesterSelf && !alreadyApproved;
+                  const canWithdraw = isAdmin || requesterSelf;
                   return (
                     <li key={a.id} className="approval-row">
                       <div className="approval-head">
@@ -693,7 +717,7 @@ export function ShipmentDetailPanel({
                       )}
                       {a.status === "pending" && (
                         <div className="row-actions approval-actions">
-                          {isAdmin && (
+                          {canApprove && (
                             <>
                               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void handleDecide(a, "approved")}>
                                 {a.level > 1 ? t("Duyệt cấp {next}/{level}", "Approve level {next}/{level}", { next: (a.approvedLevel ?? 0) + 1, level: a.level }) : t("Duyệt", "Approve")}
@@ -703,10 +727,14 @@ export function ShipmentDetailPanel({
                               </button>
                             </>
                           )}
-                          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void handleDecide(a, "withdrawn")}>
-                            {t("Thu hồi", "Withdraw")}
-                          </button>
-                          {!isAdmin && <span className="cell-sub">{t("Chỉ Quản trị được duyệt/từ chối.", "Only Admins can approve/reject.")}</span>}
+                          {canWithdraw && (
+                            <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void handleDecide(a, "withdrawn")}>
+                              {t("Thu hồi", "Withdraw")}
+                            </button>
+                          )}
+                          {!isAdmin && <span className="cell-sub">{t("Chỉ Quản trị được duyệt/từ chối; chỉ người yêu cầu/admin được thu hồi.", "Only Admins can approve/reject; only the requester/admin can withdraw.")}</span>}
+                          {isAdmin && requesterSelf && <span className="cell-sub">{t("Không thể tự duyệt yêu cầu của chính mình.", "You cannot approve your own request.")}</span>}
+                          {isAdmin && alreadyApproved && !requesterSelf && <span className="cell-sub">{t("Bạn đã duyệt cấp trước; cấp tiếp theo cần người duyệt khác.", "You already approved a previous level; another approver is required.")}</span>}
                         </div>
                       )}
                     </li>

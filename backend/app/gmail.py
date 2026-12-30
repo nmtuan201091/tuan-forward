@@ -709,8 +709,9 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                 row.shipment_id = ship.id
             created_any = False
             for att in attachments:
+                created_doc = None
                 try:
-                    doc = document_ingest.create_shipment_document(
+                    created_doc = document_ingest.create_shipment_document(
                         db,
                         ship,
                         att.get("filename", "tai-lieu"),
@@ -724,15 +725,15 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                         "document.uploaded",
                         "shipment",
                         ship.id,
-                        {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": doc.id},
+                        {"shipmentId": ship.id, "customer": ship.customer, "owner": ship.owner, "documentId": created_doc.id},
                         actor=intake_actor,
                     )
-                    db.commit()
-                    db.refresh(doc)
+                    # Commit document + link vào email_intake + outbox trong CÙNG một transaction
                     row = db.get(models.EmailIntake, row_id)
                     if row is not None:
-                        row.documents = [*(row.documents or []), doc.id]
-                        db.commit()
+                        row.documents = [*(row.documents or []), created_doc.id]
+                    db.commit()
+                    db.refresh(created_doc)
                     created_any = True
                     try:
                         workflow_engine.dispatch_outbox(db)
@@ -740,6 +741,12 @@ def sync_inbox(db: Session, actor=None, limit: int | None = None) -> dict:
                         pass
                 except Exception as exc:  # noqa: BLE001
                     db.rollback()
+                    if created_doc is not None:
+                        # Commit thất bại sau khi đã lưu storage → dọn object để không mồ côi
+                        try:
+                            storage.delete_object(created_doc.storage_key)
+                        except Exception:  # noqa: BLE001
+                            pass
                     row = db.get(models.EmailIntake, row_id)
                     if row is not None:
                         row.error = ((row.error or "") + f" | {att.get('filename', '?')}: {exc}")[:1000]
