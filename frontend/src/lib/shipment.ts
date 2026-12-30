@@ -111,3 +111,8 @@ export function claimBadgeClass(status: string): string {
   if (status === "in_progress") return "badge-warning";
   return "badge-danger";
 }
+
+export const MODE_OPTIONS = ["FCL", "LCL"] as const;
+export const CONTAINER_TYPES = ["20DC", "40DC", "40HC", "45HC", "20RF", "40RF", "20OT", "40OT", "20FR", "40FR"] as const;
+export const SERVICE_OPTIONS = ["FCL", "LCL", "Trucking nội địa", "Kho bãi/CFS", "Hải quan", "Door-to-door"] as const;
+export const INCOTERM_OPTIONS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF", "N/A"] as const;

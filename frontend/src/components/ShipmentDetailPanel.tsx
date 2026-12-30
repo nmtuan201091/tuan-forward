@@ -426,7 +426,7 @@ export function ShipmentDetailPanel({
             </div>
             <div className="detail-grid">
               <Info label={t("Tuyến", "Route")}>{d.route}</Info>
-              <Info label={t("Phương thức / Dịch vụ", "Mode / Service")}>{d.mode}{d.service ? ` · ${d.service}` : ""}</Info>
+              <Info label={t("Phương thức / Dịch vụ", "Mode / Service")}>{d.modeSummary || d.mode}{d.service ? ` · ${d.service}` : ""}</Info>
               <Info label="Incoterm">{d.incoterm || "—"}</Info>
               <Info label="ETD / ETA">{d.etd} → {d.eta}</Info>
               <Info label={t("Phụ trách", "Owner")}>{d.owner}</Info>
@@ -452,7 +452,7 @@ export function ShipmentDetailPanel({
               <Info label={t("Hãng tàu / Đại lý", "Carrier / Agent")}>{d.carrier || "—"}</Info>
               <Info label={t("Tàu / Chuyến", "Vessel / Voyage")}>{d.vessel || "—"}{d.voyage ? ` · ${d.voyage}` : ""}</Info>
               <Info label="ETD / ETA">{d.etd} → {d.eta}</Info>
-              <Info label={t("Phương thức", "Mode")}>{d.mode}</Info>
+              <Info label={t("Phương thức", "Mode")}>{d.modeSummary || d.mode}</Info>
               <Info label={t("Dịch vụ", "Service")}>{d.service || "—"}</Info>
               <Info label="Incoterm">{d.incoterm || "—"}</Info>
               <Info label={t("Phụ trách", "Owner")}>{d.owner}</Info>

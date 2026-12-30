@@ -81,6 +81,17 @@ class CutOffDeadline(Base):
     docs_note: Mapped[str] = mapped_column(String(300), default="")
 
 
+class Port(Base):
+    __tablename__ = "ports"
+
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    country: Mapped[str] = mapped_column(String(80), default="")
+    type: Mapped[str] = mapped_column(String(20), default="sea")
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_text("true"))
+
+
 class Shipment(Base):
     __tablename__ = "shipments"
 
@@ -99,6 +110,12 @@ class Shipment(Base):
     cartons: Mapped[int] = mapped_column(Integer, default=0)
     gross_kg: Mapped[float] = mapped_column(Float, default=0)
     cbm: Mapped[float] = mapped_column(Float, default=0)
+    origin: Mapped[str] = mapped_column(String(200), default="")
+    destination: Mapped[str] = mapped_column(String(200), default="")
+    origin_port_code: Mapped[str] = mapped_column(String(12), default="")
+    destination_port_code: Mapped[str] = mapped_column(String(12), default="")
+    containers: Mapped[list] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+    contact_id: Mapped[str] = mapped_column(String(40), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     stage: Mapped[str] = mapped_column(String(30), default="new")
     created_at: Mapped[str] = mapped_column(String(20), default="")

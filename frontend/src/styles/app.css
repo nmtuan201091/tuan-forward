@@ -1243,3 +1243,8 @@ html[data-theme="dark"] .notif-count {
   .deadline-hit { flex-direction: column; align-items: stretch; }
   .deadline-action { align-self: flex-end; }
 }
+
+.container-lines { display: flex; flex-direction: column; gap: 6px; }
+.container-line { display: flex; gap: 6px; align-items: center; }
+.container-line select { max-width: 180px; }
+.container-line input { max-width: 100px; }

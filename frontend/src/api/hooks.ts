@@ -7,6 +7,7 @@ import type {
   ApprovalInput,
   Carrier,
   CarrierInput,
+  Port,
   Claim,
   ContainerTracking,
   Contact,
@@ -71,6 +72,7 @@ export const queryKeys = {
   shipment: (shipId: string) => ["shipment", shipId] as const,
   contacts: ["contacts"] as const,
   carriers: ["carriers"] as const,
+  ports: ["ports"] as const,
   claims: ["claims"] as const,
   debitNotes: ["debit-notes"] as const,
   workflows: ["workflows"] as const,
@@ -431,6 +433,14 @@ export function useCarriers() {
     queryKey: queryKeys.carriers,
     queryFn: ({ signal }) => apiGet<Carrier[]>("/carriers", signal),
     staleTime: 60_000,
+  });
+}
+
+export function usePorts() {
+  return useQuery({
+    queryKey: queryKeys.ports,
+    queryFn: ({ signal }) => apiGet<Port[]>("/ports", signal),
+    staleTime: 120_000,
   });
 }
 

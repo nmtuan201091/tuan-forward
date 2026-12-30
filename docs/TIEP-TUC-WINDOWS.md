@@ -147,16 +147,23 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 ## 12. P1 phase 1–2 (30/12/2026, remote P0 đã merge)
 
 - Merge remote `b2b6d10` (P0 production lock/RBAC + ops scope) với P1: `c49d37b` + cutoff/backfill. State machine chặng, khóa lô closed, reopen admin+lý do, ghi booking/quote/customs/invoice, guards con, tách CFS/SI, outbox claim/lease/retry (Codex). Fix migration P0: `b1f7c2e9a4d0` backfill `usr-002.ops_ids=ops-export` (PostgreSQL fresh từ migration 34 tạo user demo với ops_ids rỗng nên RBAC staff bị 403).
-- Test: **161 passed** SQLite & PostgreSQL (17 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
+- Test: **163 passed** SQLite & PostgreSQL (18 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
 - P1 còn: approval 2 cấp, idempotency UI/claim/tiền, outbox worker định kỳ, storage metadata transaction/reconcile, test nghiệm thu new→closed, POD, dọn cutoff mồ côi.
 
 ## 13. P1 hoàn tất (30/12/2026)
 
 - Hoàn tất approval 2 cấp (self/dual approver/withdraw requester-admin/expectedLevel), idempotency claim nguyên tử + UI key + Decimal/overpay, storage transaction (upload/delete/Gmail link), outbox worker compose 30s, full lifecycle test SQLite+PG. Migration 17 `bf98ebfd4adf_approval_requested_by_id`; seed dev thêm admin `manager/123456` (không seed ở production).
-- Test: backend **161 passed** SQLite & PostgreSQL (17 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
+- Test: backend **163 passed** SQLite & PostgreSQL (18 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
 - Còn P2: chuyển cột tiền Float→Numeric, POD API/UI, job đối soát storage mồ côi, dọn cut-off orphan khi xoá cứng.
 
 ## 14. Danh mục hãng tàu + thêm mã thủ công (30/12/2026)
 
 - Seed thêm 6 mã: MSCU, ONEY, HLCU, EGLV, YMLU, HMMU → tổng 13 carrier; `POST /carriers` (staff/admin) chuẩn hóa uppercase, chặn trùng, validate mã/tên, audit; form lô hàng + Booking dùng datalist mã hãng tàu, vẫn nhập tay được; trang Carriers có form thêm mã/tên/nhóm.
-- Test mới `tests/test_carriers_manual.py`; full backend **161 passed** SQLite & PostgreSQL (17 migration, alembic check sạch), frontend build PASS, E2E **107/107 ALL PASS**.
+- Test mới `tests/test_carriers_manual.py`; full backend **163 passed** SQLite & PostgreSQL (18 migration, alembic check sạch), frontend build PASS, E2E **107/107 ALL PASS**.
+
+## 15. Danh mục cảng + FCL/LCL + dịch vụ/incoterm + danh bạ + owner (30/12/2026)
+
+- Migration 18 `e9d521855a18_ports_origin_destination_containers_`: bảng `ports` (23 cảng/địa điểm), shipment thêm `origin/destination/origin_port_code/destination_port_code/containers/contact_id`; backfill tách route cũ, chuẩn hóa mode/service cũ.
+- Backend: `GET/POST /ports`, validate port/contact, normalize FCL containers & legacy mode, service/incoterm allowlist; `ShipmentOut.modeSummary`. Seed_data chuẩn hóa mode/containers/service/origin-destination.
+- Frontend: form lô chọn danh bạ → customer, chọn cảng hoặc nhập tay, mode FCL/LCL + dòng container, dropdown dịch vụ/incoterm, staff owner readonly/admin chọn user, datalist mã hãng tàu; bảng/chi tiết hiển thị `modeSummary`.
+- Kiểm thử: `tests/test_ports_containers_origin.py`; full backend **163 passed** SQLite & PostgreSQL (18 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.

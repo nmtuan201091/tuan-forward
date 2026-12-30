@@ -90,7 +90,7 @@ export function ShipmentsPage() {
         <>
           <div>{row.original.route}</div>
           <div className="cell-sub">
-            {row.original.mode}
+            {row.original.modeSummary || row.original.mode}
             {row.original.service ? ` · ${row.original.service}` : ""}
           </div>
         </>

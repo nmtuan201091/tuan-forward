@@ -119,6 +119,12 @@ def seed_if_empty(db: Session) -> None:
                 cartons=int(s.get("cartons", 0)),
                 gross_kg=float(s.get("grossKg", 0)),
                 cbm=float(s.get("cbm", 0)),
+                origin=s.get("origin", ""),
+                destination=s.get("destination", ""),
+                origin_port_code=s.get("originPortCode", ""),
+                destination_port_code=s.get("destinationPortCode", ""),
+                containers=s.get("containers", []),
+                contact_id=s.get("contactId", ""),
                 note=s.get("note", ""),
                 stage=s.get("stage", "new"),
                 created_at=s.get("createdAt", ""),
@@ -360,6 +366,53 @@ DEFAULT_USERS = [
         "role": "admin",
     },
 ]
+
+
+DEFAULT_PORTS = [
+    {"code": "VNSGN", "name": "Cảng Sài Gòn / Cát Lái", "country": "Việt Nam", "type": "sea", "aliases": ["SGN", "Hồ Chí Minh", "Cát Lái"]},
+    {"code": "VNHPH", "name": "Cảng Hải Phòng", "country": "Việt Nam", "type": "sea", "aliases": ["HPH", "Đình Vũ", "Hải Phòng"]},
+    {"code": "VNDAD", "name": "Cảng Đà Nẵng", "country": "Việt Nam", "type": "sea", "aliases": ["DAD", "Đà Nẵng"]},
+    {"code": "VNUIH", "name": "Cảng Quy Nhơn", "country": "Việt Nam", "type": "sea", "aliases": ["UIH", "Quy Nhơn"]},
+    {"code": "VNCLI", "name": "Cảng Cái Lân", "country": "Việt Nam", "type": "sea", "aliases": ["CLI", "Cái Lân", "Quảng Ninh"]},
+    {"code": "VNCMT", "name": "Cảng Cái Mép - Thị Vải", "country": "Việt Nam", "type": "sea", "aliases": ["CMT", "Cái Mép", "Thị Vải"]},
+    {"code": "VNNHA", "name": "Cảng Nha Trang", "country": "Việt Nam", "type": "sea", "aliases": ["NHA", "Nha Trang"]},
+    {"code": "SGN", "name": "Sân bay Tân Sơn Nhất", "country": "Việt Nam", "type": "air", "aliases": ["Tân Sơn Nhất", "Hồ Chí Minh"]},
+    {"code": "HAN", "name": "Sân bay Nội Bài", "country": "Việt Nam", "type": "air", "aliases": ["Nội Bài", "Hà Nội"]},
+    {"code": "DAD", "name": "Sân bay Đà Nẵng", "country": "Việt Nam", "type": "air", "aliases": ["Đà Nẵng"]},
+    {"code": "SGSIN", "name": "Cảng Singapore", "country": "Singapore", "type": "sea", "aliases": ["SIN", "Singapore"]},
+    {"code": "USLAX", "name": "Cảng Los Angeles", "country": "Hoa Kỳ", "type": "sea", "aliases": ["LAX", "Los Angeles"]},
+    {"code": "USLGB", "name": "Cảng Long Beach", "country": "Hoa Kỳ", "type": "sea", "aliases": ["LGB", "Long Beach"]},
+    {"code": "USNYC", "name": "Cảng New York / New Jersey", "country": "Hoa Kỳ", "type": "sea", "aliases": ["NYC", "New York"]},
+    {"code": "CNSHA", "name": "Cảng Thượng Hải", "country": "Trung Quốc", "type": "sea", "aliases": ["SHA", "Shanghai", "Thượng Hải"]},
+    {"code": "CNNGB", "name": "Cảng Ningbo", "country": "Trung Quốc", "type": "sea", "aliases": ["NGB", "Ningbo", "Ninh Ba"]},
+    {"code": "HKHKG", "name": "Cảng Hồng Kông", "country": "Hồng Kông", "type": "sea", "aliases": ["HKG", "Hong Kong"]},
+    {"code": "JPTYO", "name": "Cảng Tokyo", "country": "Nhật Bản", "type": "sea", "aliases": ["TYO", "Tokyo"]},
+    {"code": "NLRTM", "name": "Cảng Rotterdam", "country": "Hà Lan", "type": "sea", "aliases": ["RTM", "Rotterdam"]},
+    {"code": "DEHAM", "name": "Cảng Hamburg", "country": "Đức", "type": "sea", "aliases": ["HAM", "Hamburg"]},
+    {"code": "GBFXT", "name": "Cảng Felixstowe", "country": "Anh", "type": "sea", "aliases": ["FXT", "Felixstowe"]},
+    {"code": "AEJEA", "name": "Cảng Jebel Ali", "country": "UAE", "type": "sea", "aliases": ["JEA", "Jebel Ali", "Dubai"]},
+    {"code": "KRPUS", "name": "Cảng Busan", "country": "Hàn Quốc", "type": "sea", "aliases": ["PUS", "Busan"]},
+]
+
+
+def ensure_default_ports(db: Session) -> None:
+    """Bổ sung danh mục cảng/địa điểm chuẩn nếu còn thiếu (chỉ thêm theo mã, không ghi đè chỉnh sửa)."""
+    changed = False
+    for p in DEFAULT_PORTS:
+        if db.get(models.Port, p["code"]) is None:
+            db.add(
+                models.Port(
+                    code=p["code"],
+                    name=p["name"],
+                    country=p["country"],
+                    type=p["type"],
+                    aliases=p.get("aliases", []),
+                    active=True,
+                )
+            )
+            changed = True
+    if changed:
+        db.commit()
 
 
 def ensure_default_users(db: Session) -> None:

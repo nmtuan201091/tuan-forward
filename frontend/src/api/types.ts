@@ -76,6 +76,20 @@ export interface StageDef {
   label: string;
 }
 
+export interface ContainerLine {
+  type: string;
+  quantity: number;
+}
+
+export interface Port {
+  code: string;
+  name: string;
+  country: string;
+  type: string;
+  aliases: string[];
+  active: boolean;
+}
+
 export interface Shipment {
   id: string;
   opsId: string;
@@ -92,6 +106,13 @@ export interface Shipment {
   cartons: number;
   grossKg: number;
   cbm: number;
+  origin?: string;
+  destination?: string;
+  originPortCode?: string;
+  destinationPortCode?: string;
+  containers?: ContainerLine[];
+  contactId?: string;
+  modeSummary?: string;
   note: string;
   stage: string;
   createdAt: string;
@@ -253,6 +274,12 @@ export interface ShipmentInput {
   cbm: number;
   note: string;
   stage: string;
+  origin?: string;
+  destination?: string;
+  originPortCode?: string;
+  destinationPortCode?: string;
+  containers?: ContainerLine[];
+  contactId?: string;
   bookingNo?: string;
   carrier?: string;
   vessel?: string;

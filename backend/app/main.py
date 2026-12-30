@@ -24,7 +24,7 @@ from .middleware import install_middlewares
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
 from .passwords import hash_password
-from .seed import STAGE_DEFS, ensure_default_users, ensure_workflow_defs, seed_if_empty
+from .seed import STAGE_DEFS, ensure_default_ports, ensure_default_users, ensure_workflow_defs, seed_if_empty
 
 
 logger = logging.getLogger("logiai.workflow")
@@ -225,6 +225,7 @@ async def lifespan(_app: FastAPI):
         if settings.should_seed_sample_data:
             seed_if_empty(db)
             ensure_default_users(db)
+        ensure_default_ports(db)
         ensure_workflow_defs(db)
         try:
             workflow_engine.recover_outbox(db)
@@ -335,6 +336,54 @@ def _next_stage(stage: str) -> str | None:
     except ValueError:
         return None
     return STAGE_ORDER[idx + 1] if idx + 1 < len(STAGE_ORDER) else None
+
+
+def _legacy_fcl_containers(mode: str) -> list[dict]:
+    match = re.search(r"(\d+)\s*[x×]\s*(\d{2})'?\s*(HC|DC|RF|OT|FR)?", mode or "", re.I)
+    if not match:
+        return []
+    qty = int(match.group(1))
+    typ = f"{match.group(2)}{(match.group(3) or 'DC').upper()}"
+    if qty < 1 or qty > 99 or typ not in schemas.CONTAINER_TYPES:
+        return []
+    return [{"type": typ, "quantity": qty}]
+
+
+def _normalize_mode_containers(mode: str, containers) -> tuple[str, list[dict]]:
+    raw_mode = (mode or "").strip()
+    lines: list[dict] = []
+    for item in containers or []:
+        obj = item.model_dump() if hasattr(item, "model_dump") else dict(item)
+        typ = str(obj.get("type", "")).strip().upper()
+        qty = int(obj.get("quantity", 0))
+        if typ not in schemas.CONTAINER_TYPES or qty < 1 or qty > 99:
+            raise HTTPException(422, "Loại/số lượng container không hợp lệ.")
+        lines.append({"type": typ, "quantity": qty})
+    upper = raw_mode.upper()
+    if upper.startswith("FCL"):
+        if not lines:
+            lines = _legacy_fcl_containers(raw_mode)
+        if not lines:
+            raise HTTPException(422, "FCL cần chọn ít nhất một loại container và số lượng.")
+        return "FCL", lines
+    if upper.startswith("LCL"):
+        return "LCL", []
+    raise HTTPException(422, "Phương thức chỉ hỗ trợ FCL hoặc LCL.")
+
+
+def _require_port(db: Session, code: str, label: str) -> models.Port:
+    port = db.scalars(
+        select(models.Port).where(models.Port.code == code.upper(), models.Port.active.is_(True))
+    ).first()
+    if port is None:
+        raise HTTPException(422, f"{label} không có trong danh mục cảng: {code}.")
+    return port
+
+
+def _validate_contact_id(db: Session, contact_id: str) -> None:
+    contact = db.get(models.Contact, contact_id)
+    if contact is None or contact.deleted_at is not None:
+        raise HTTPException(422, "Liên hệ trong danh bạ không tồn tại hoặc đã xoá.")
 
 
 def get_contact(db: Session, contact_id: str) -> models.Contact:
@@ -693,9 +742,39 @@ def create_shipment(
     prefix = {"ops-import": "IMP-26", "ops-domestic": "DOM-26"}.get(payload.ops_id, "SHP-26")
     new_id = next_id(db, models.Shipment, prefix, 7000)
     now = today()
+    mode, containers = _normalize_mode_containers(payload.mode, payload.containers)
+    origin = (payload.origin or "").strip()
+    destination = (payload.destination or "").strip()
+    origin_port_code = (payload.origin_port_code or "").strip().upper()
+    destination_port_code = (payload.destination_port_code or "").strip().upper()
+    if origin_port_code:
+        port = _require_port(db, origin_port_code, "Cảng đi")
+        origin = origin or port.name
+    if destination_port_code:
+        port = _require_port(db, destination_port_code, "Cảng đến")
+        destination = destination or port.name
+    route = (payload.route or "").strip()
+    if origin or destination:
+        route = f"{origin} → {destination}".strip(" →")
+    elif "→" in route and not origin and not destination:
+        left, right = route.split("→", 1)
+        origin, destination = left.strip(), right.strip()
+    contact_id = (payload.contact_id or "").strip()
+    if contact_id:
+        _validate_contact_id(db, contact_id)
     ship = models.Shipment(
         id=new_id,
-        **payload.model_dump(exclude={"stage"}),
+        **payload.model_dump(exclude={"stage", "mode", "containers", "origin", "destination", "origin_port_code", "destination_port_code", "contact_id", "route", "service", "incoterm"}),
+        route=route,
+        mode=mode,
+        containers=containers,
+        origin=origin,
+        destination=destination,
+        origin_port_code=origin_port_code,
+        destination_port_code=destination_port_code,
+        contact_id=contact_id,
+        service=payload.service,
+        incoterm=payload.incoterm,
         stage="new",
         created_at=now,
         updated_at=now,
@@ -749,11 +828,48 @@ def update_shipment(
                 f"Chỉ được chuyển chặng kế tiếp: {old_stage} → {nxt or '(không có)'}."
                 + (" Lô đã đóng dùng chức năng mở lại lô." if old_stage == "closed" else ""),
             )
+    # Chuẩn hóa mode/container + tuyến/điểm đi-đến + danh bạ
+    if "mode" in data or "containers" in data:
+        eff_mode = data.get("mode") if data.get("mode") is not None else ship.mode
+        eff_containers = data.get("containers") if "containers" in data and data.get("containers") is not None else (ship.containers or [])
+        norm_mode, norm_containers = _normalize_mode_containers(eff_mode, eff_containers)
+        data["mode"] = norm_mode
+        data["containers"] = norm_containers
+    if any(k in data for k in ("origin", "destination", "origin_port_code", "destination_port_code")):
+        new_origin = data.get("origin", ship.origin) if data.get("origin", ship.origin) is not None else ""
+        new_destination = data.get("destination", ship.destination) if data.get("destination", ship.destination) is not None else ""
+        new_opc = data.get("origin_port_code", ship.origin_port_code) if data.get("origin_port_code", ship.origin_port_code) is not None else ""
+        new_dpc = data.get("destination_port_code", ship.destination_port_code) if data.get("destination_port_code", ship.destination_port_code) is not None else ""
+        new_origin = str(new_origin).strip()
+        new_destination = str(new_destination).strip()
+        new_opc = str(new_opc).strip().upper()
+        new_dpc = str(new_dpc).strip().upper()
+        if new_opc:
+            port = _require_port(db, new_opc, "Cảng đi")
+            new_origin = new_origin or port.name
+        if new_dpc:
+            port = _require_port(db, new_dpc, "Cảng đến")
+            new_destination = new_destination or port.name
+        ship.origin = new_origin
+        ship.destination = new_destination
+        ship.origin_port_code = new_opc
+        ship.destination_port_code = new_dpc
+        ship.route = f"{new_origin} → {new_destination}".strip(" →") or ship.route
+        for k in ("origin", "destination", "origin_port_code", "destination_port_code"):
+            data.pop(k, None)
+    if "contact_id" in data:
+        cid = (data.get("contact_id") or "").strip()
+        if cid:
+            _validate_contact_id(db, cid)
+        ship.contact_id = cid
+        data.pop("contact_id", None)
     eta_updated = "eta" in data and data.get("eta") != old_eta
     update_fields = ["ops_id", "customer", "route", "mode", "service", "incoterm", "etd", "eta", "owner", "cargo", "hs_code", "cartons", "gross_kg", "cbm", "note", "stage", "booking_no", "carrier", "vessel", "voyage", "quote_status", "customs_status", "customs_decl", "invoice_no", "invoice_amount"]
     for key in update_fields:
         if key in data and data[key] is not None:
             setattr(ship, key, data[key])
+    if "containers" in data and data["containers"] is not None:
+        ship.containers = data["containers"]
     if "quote_items" in data and data["quote_items"] is not None:
         items = [dict(it) for it in data["quote_items"]]
         ship.quote_items = items
@@ -1467,6 +1583,35 @@ def get_trash(db: Session = Depends(get_db), user=Depends(auth.get_current_user)
         shipments=[schemas.ShipmentOut.model_validate(s) for s in ships],
         contacts=[schemas.ContactOut.model_validate(c) for c in contacts],
     )
+
+
+@app.get("/ports", response_model=list[schemas.PortOut])
+def list_ports(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    return db.scalars(select(models.Port).where(models.Port.active.is_(True)).order_by(models.Port.code)).all()
+
+
+@app.post("/ports", response_model=schemas.PortOut, status_code=201)
+def create_port(
+    payload: schemas.PortCreate,
+    db: Session = Depends(get_db),
+    admin=Depends(auth.require_admin),
+):
+    code = payload.code.strip().upper()
+    if db.get(models.Port, code) is not None:
+        raise HTTPException(409, f"Mã cảng {code} đã tồn tại.")
+    port = models.Port(
+        code=code,
+        name=payload.name.strip(),
+        country=payload.country.strip(),
+        type=payload.type,
+        aliases=[str(a).strip() for a in payload.aliases if str(a).strip()],
+        active=True,
+    )
+    db.add(port)
+    log_audit(db, admin, "Thêm cảng/địa điểm", "port", code, {"name": port.name, "type": port.type})
+    db.commit()
+    db.refresh(port)
+    return port
 
 
 # ---------------- Carriers, claims, debit notes, workflows, vision ----------------

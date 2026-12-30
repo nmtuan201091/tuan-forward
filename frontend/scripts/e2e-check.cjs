@@ -248,8 +248,9 @@ const check = (name, ok, detail = "") => {
 
   const testCustomer = "Công ty E2E Kiểm thử";
   await setVal("#sf-customer", testCustomer);
-  await setVal("#sf-route", "Hải Phòng → Los Angeles");
-  await setVal("#sf-mode", "FCL 1×40'HC");
+  await setVal("#sf-origin", "Hải Phòng");
+  await setVal("#sf-destination", "Los Angeles");
+  await setVal("#sf-mode", "FCL");
   await setVal("#sf-etd", "20/12/2026");
   await setVal("#sf-eta", "20/01/2027");
   await setVal("#sf-owner", "Nguyễn Thu Hà");

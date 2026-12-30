@@ -2,13 +2,17 @@ import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 DATE_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 STAGES = {"new", "booking", "docs", "customs", "transit", "delivered", "billed", "closed"}
 CONTACT_GROUPS = {"customer", "carrier", "trucking", "logistics", "internal"}
+CONTAINER_TYPES = {"20DC", "40DC", "40HC", "45HC", "20RF", "40RF", "20OT", "40OT", "20FR", "40FR"}
+SERVICE_OPTIONS = ("FCL", "LCL", "Trucking nội địa", "Kho bãi/CFS", "Hải quan", "Door-to-door")
+LEGACY_SERVICE_MAP = {"FCL export": "FCL", "FCL import": "FCL", "LCL consol": "LCL"}
+INCOTERM_OPTIONS = ("EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF", "N/A")
 
 
 class CamelModel(BaseModel):
@@ -104,6 +108,50 @@ class CutOffCreate(CamelModel):
             except ValueError:
                 continue
         raise ValueError("Mốc cut-off phải theo dạng dd/mm/yyyy HH:mm (ngày hợp lệ)")
+
+
+class ContainerLine(CamelModel):
+    type: str
+    quantity: int = Field(ge=1, le=99)
+
+    @field_validator("type")
+    @classmethod
+    def _check_type(cls, v: str) -> str:
+        v = (v or "").strip().upper()
+        if v not in CONTAINER_TYPES:
+            raise ValueError(f"Loại container không hợp lệ (hỗ trợ: {', '.join(sorted(CONTAINER_TYPES))})")
+        return v
+
+
+class PortOut(CamelModel):
+    code: str
+    name: str
+    country: str
+    type: str
+    aliases: list[str] = []
+    active: bool = True
+
+
+class PortCreate(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=3, max_length=12)
+    name: str = Field(min_length=2, max_length=160)
+    country: str = Field(default="", max_length=80)
+    type: Literal["sea", "air", "land", "warehouse"] = "sea"
+    aliases: list[str] = []
+
+    @field_validator("code")
+    @classmethod
+    def _code_upper(cls, v: str) -> str:
+        v = (v or "").strip().upper()
+        if not re.match(r"^[A-Z0-9]{3,12}$", v):
+            raise ValueError("Mã cảng chỉ gồm chữ/số, 3–12 ký tự")
+        return v
+
+    @field_validator("name", "country")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
 
 
 class StageOut(CamelModel):
@@ -278,7 +326,22 @@ class ShipmentOut(CamelModel):
     paid_amount: float
     quote_items: list[QuoteItemOut] = []
     payments: list[PaymentOut] = []
+    origin: str = ""
+    destination: str = ""
+    origin_port_code: str = ""
+    destination_port_code: str = ""
+    containers: list[ContainerLine] = []
+    contact_id: str = ""
     deleted_at: str | None = None
+
+    @computed_field
+    @property
+    def mode_summary(self) -> str:
+        if self.mode.upper() == "FCL" and self.containers:
+            return " + ".join(f"{c.quantity}×{c.type}" for c in self.containers)
+        if self.mode.upper() == "LCL":
+            return f"LCL {self.cbm:g} CBM" if self.cbm else "LCL"
+        return self.mode
 
 
 class ShipmentDetailOut(ShipmentOut):
@@ -312,6 +375,12 @@ class ShipmentBase(CamelModel):
     cartons: int = Field(default=0, ge=0)
     gross_kg: float = Field(default=0, ge=0)
     cbm: float = Field(default=0, ge=0)
+    origin: str = Field(default="", max_length=200)
+    destination: str = Field(default="", max_length=200)
+    origin_port_code: str = Field(default="", max_length=12)
+    destination_port_code: str = Field(default="", max_length=12)
+    containers: list[ContainerLine] = []
+    contact_id: str = Field(default="", max_length=40)
     note: str = ""
     carrier: str = Field(default="", max_length=80)
     stage: str = "new"
@@ -329,6 +398,25 @@ class ShipmentBase(CamelModel):
     def _check_stage(cls, v: str) -> str:
         if v not in STAGES:
             raise ValueError("Chặng không hợp lệ")
+        return v
+
+    @field_validator("service")
+    @classmethod
+    def _check_service(cls, v: str) -> str:
+        v = (v or "").strip()
+        v = LEGACY_SERVICE_MAP.get(v, v)
+        if v and v not in SERVICE_OPTIONS:
+            raise ValueError(f"Dịch vụ không hợp lệ (hỗ trợ: {', '.join(SERVICE_OPTIONS)})")
+        return v
+
+    @field_validator("incoterm")
+    @classmethod
+    def _check_incoterm(cls, v: str) -> str:
+        v = (v or "").strip().upper()
+        if v == "N/A":
+            return v
+        if v and v not in INCOTERM_OPTIONS:
+            raise ValueError(f"Incoterm không hợp lệ (hỗ trợ: {', '.join(INCOTERM_OPTIONS)})")
         return v
 
 
@@ -352,6 +440,12 @@ class ShipmentUpdate(CamelModel):
     cartons: int | None = Field(default=None, ge=0)
     gross_kg: float | None = Field(default=None, ge=0)
     cbm: float | None = Field(default=None, ge=0)
+    origin: str | None = Field(default=None, max_length=200)
+    destination: str | None = Field(default=None, max_length=200)
+    origin_port_code: str | None = Field(default=None, max_length=12)
+    destination_port_code: str | None = Field(default=None, max_length=12)
+    containers: list[ContainerLine] | None = None
+    contact_id: str | None = Field(default=None, max_length=40)
     note: str | None = None
     stage: str | None = None
     # Nghiệp vụ ghi trực tiếp trên lô (trước đây chỉ có dữ liệu seed)
@@ -381,6 +475,29 @@ class ShipmentUpdate(CamelModel):
     def _check_stage(cls, v: str | None) -> str | None:
         if v is None or v not in STAGES:
             raise ValueError("Chặng không hợp lệ")
+        return v
+
+    @field_validator("service")
+    @classmethod
+    def _check_service(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = (v or "").strip()
+        v = LEGACY_SERVICE_MAP.get(v, v)
+        if v and v not in SERVICE_OPTIONS:
+            raise ValueError(f"Dịch vụ không hợp lệ (hỗ trợ: {', '.join(SERVICE_OPTIONS)})")
+        return v
+
+    @field_validator("incoterm")
+    @classmethod
+    def _check_incoterm(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = (v or "").strip().upper()
+        if v == "N/A":
+            return v
+        if v and v not in INCOTERM_OPTIONS:
+            raise ValueError(f"Incoterm không hợp lệ (hỗ trợ: {', '.join(INCOTERM_OPTIONS)})")
         return v
 
     @field_validator("booking_no", "carrier", "vessel", "voyage", "quote_status", "customs_status", "customs_decl", "invoice_no")
