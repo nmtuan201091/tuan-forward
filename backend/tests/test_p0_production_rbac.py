@@ -168,31 +168,31 @@ def test_production_oidc_startup_does_not_seed_demo_data(tmp_path):
 def test_staff_scope_list_detail_operations_and_field_matrix(client, admin, staff):
     page = client.get("/shipments", params={"pageSize": 200}, headers=staff).json()
     items = page["items"]
-    assert page["total"] >= 36
-    # Toàn bộ 36 lô ops-export đều thuộc scope của staff; không thấy lô import không được giao.
+    assert page["total"] >= 60
+    # Staff mặc định được giao cả export + import; không thấy domestic.
     assert len([s for s in items if s["opsId"] == "ops-export"]) == 36
-    assert all(s["id"] != "IMP-262204" for s in items)
-    assert client.get("/shipments/IMP-262204", headers=staff).status_code == 404
+    assert len([s for s in items if s["opsId"] == "ops-import"]) == 24
+    assert client.get("/shipments/IMP-262204", headers=staff).status_code == 200
     assert client.get("/shipments/IMP-262204", headers=admin).status_code == 200
     # Trong cùng mảng ops-export, staff thấy cả lô do người khác phụ trách.
     assert client.get("/shipments/SHP-261204", headers=staff).status_code == 200
 
     ops = client.get("/operations", headers=staff).json()
-    assert [o["id"] for o in ops] == ["ops-export"]
+    assert [o["id"] for o in ops] == ["ops-export", "ops-import"]
     assert len(client.get("/operations", headers=admin).json()) == 3
-    assert client.get("/operations/ops-import", headers=staff).status_code == 404
+    assert client.get("/operations/ops-import", headers=staff).status_code == 200
+    assert client.get("/operations/ops-domestic", headers=staff).status_code == 404
     assert client.get("/operations/ops-export/cutoffs", headers=staff).status_code == 200
-    assert client.get("/operations/ops-import/cutoffs", headers=staff).status_code == 404
+    assert client.get("/operations/ops-import/cutoffs", headers=staff).status_code == 200
 
     cutoffs = client.get("/cutoffs", headers=staff).json()
-    assert {c["id"] for c in cutoffs} >= {"cut-01", "cut-02", "cut-03"}
-    assert all(c["id"] != "cut-05" for c in cutoffs)
-    assert client.patch("/cutoffs/cut-05", json={"docsUpdated": True}, headers=staff).status_code == 404
+    assert {c["id"] for c in cutoffs} >= {"cut-01", "cut-02", "cut-03", "cut-05"}
+    assert client.patch("/cutoffs/cut-05", json={"docsUpdated": True}, headers=staff).status_code == 200
 
     created_ids: list[str] = []
     try:
-        # Staff không được tạo lô ngoài mảng được giao hoặc gán owner cho người khác.
-        assert client.post("/shipments", json={**BASE_PAYLOAD, "opsId": "ops-import"}, headers=staff).status_code == 403
+        # Staff không được tạo lô ngoài mảng được giao (domestic) hoặc gán owner cho người khác.
+        assert client.post("/shipments", json={**BASE_PAYLOAD, "opsId": "ops-domestic"}, headers=staff).status_code == 403
         assert client.post("/shipments", json={**BASE_PAYLOAD, "owner": "Trần Minh Quân"}, headers=staff).status_code == 403
         created = client.post("/shipments", json=BASE_PAYLOAD, headers=staff)
         assert created.status_code == 201, created.text
@@ -206,18 +206,18 @@ def test_staff_scope_list_detail_operations_and_field_matrix(client, admin, staf
         ok = client.patch(f"/shipments/{sid}", json={"customer": "KH P0 Scope đã sửa", "stage": "booking"}, headers=staff)
         assert ok.status_code == 200 and ok.json()["customer"] == "KH P0 Scope đã sửa"
 
-        # Scope theo owner: lô ops-import nhưng owner là staff vẫn được thấy.
+        # Scope theo owner: lô ops-domestic (ngoài ops được giao) nhưng owner là staff vẫn được thấy.
         own = client.post(
-            "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-import", "owner": "Nguyễn Thu Hà"}, headers=admin
+            "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-domestic", "owner": "Nguyễn Thu Hà"}, headers=admin
         )
         assert own.status_code == 201, own.text
         own_id = own.json()["id"]
         created_ids.append(own_id)
         assert client.get(f"/shipments/{own_id}", headers=staff).status_code == 200
 
-        # Scope theo assignee: lô ops-import owner khác, giao task cho staff thì staff thấy.
+        # Scope theo assignee: lô ops-domestic owner khác, giao task cho staff thì staff thấy.
         other = client.post(
-            "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-import", "owner": "Phạm Văn Dũng"}, headers=admin
+            "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-domestic", "owner": "Phạm Văn Dũng"}, headers=admin
         )
         assert other.status_code == 201, other.text
         other_id = other.json()["id"]
@@ -233,7 +233,7 @@ def test_staff_scope_list_detail_operations_and_field_matrix(client, admin, staf
 
 def test_scoped_documents_trash_audit_and_workflow(client, admin, staff):
     created = client.post(
-        "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-import", "owner": "Phạm Văn Dũng"}, headers=admin
+        "/shipments", json={**BASE_PAYLOAD, "opsId": "ops-domestic", "owner": "Phạm Văn Dũng"}, headers=admin
     )
     assert created.status_code == 201, created.text
     sid = created.json()["id"]
@@ -376,6 +376,24 @@ def test_email_sync_scope_skips_out_of_scope_for_staff(monkeypatch, client, admi
     monkeypatch.setattr(settings, "gmail_default_shipment", "")
     monkeypatch.setattr(settings, "gmail_poll_seconds", 0)
 
+    # Tạo staff tạm chỉ có scope ops-export (mặc định staff demo giờ có export + import)
+    created_user = client.post(
+        "/users",
+        json={
+            "username": "p0_email_staff",
+            "name": "P0 Email Staff",
+            "email": "p0.email.staff@tunforwarder.dev",
+            "password": "secret123",
+            "role": "staff",
+            "opsIds": ["ops-export"],
+        },
+        headers=admin,
+    )
+    assert created_user.status_code == 201, created_user.text
+    scoped_uid = created_user.json()["id"]
+    scoped_token = client.post("/auth/login", json={"username": "p0_email_staff", "password": "secret123"}).json()["token"]
+    h = {"Authorization": f"Bearer {scoped_token}"}
+
     def msg(mid, uid, ship):
         return {
             "message_id": mid,
@@ -401,14 +419,14 @@ def test_email_sync_scope_skips_out_of_scope_for_staff(monkeypatch, client, admi
     acked: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(gmail, "_mark_seen", lambda folder, uids: acked.append((folder, list(uids))))
 
-    r = client.post("/email/sync", headers=staff)
+    r = client.post("/email/sync", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["processed"] == 2 and body["imported"] == 1 and body["skipped"] == 1
     assert [m["messageId"] for m in body["messages"]] == ["<p0-in-scope@example.com>"]
     assert acked and acked[0][1] == ["9001"]  # không đánh dấu đã đọc email ngoài scope
 
-    staff_intake = client.get("/email/intake", params={"limit": 100}, headers=staff).json()
+    staff_intake = client.get("/email/intake", params={"limit": 100}, headers=h).json()
     assert any(x["messageId"] == "<p0-in-scope@example.com>" for x in staff_intake)
     assert all(x["messageId"] != "<p0-out-scope@example.com>" for x in staff_intake)
     admin_intake = client.get("/email/intake", params={"limit": 100}, headers=admin).json()
@@ -428,4 +446,8 @@ def test_email_sync_scope_skips_out_of_scope_for_staff(monkeypatch, client, admi
                 db.delete(row)
             db.commit()
     finally:
-        pass
+        try:
+            client.delete(f"/users/{scoped_uid}", headers=admin)
+        except Exception:
+            pass
+

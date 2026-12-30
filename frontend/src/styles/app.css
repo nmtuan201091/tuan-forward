@@ -1248,3 +1248,10 @@ html[data-theme="dark"] .notif-count {
 .container-line { display: flex; gap: 6px; align-items: center; }
 .container-line select { max-width: 180px; }
 .container-line input { max-width: 100px; }
+
+/* Hồ sơ lô hàng mở dạng cửa sổ lớn (modal), không đẩy cuộn danh sách phía sau */
+.shipment-detail-overlay { padding: 3vh 16px; align-items: flex-start; }
+.ship-detail-modal { width: min(1180px, 100%); max-height: 92vh; overflow: hidden; display: flex; flex-direction: column; margin: 0 auto; }
+.ship-detail-modal > .card-header { flex: 0 0 auto; }
+.ship-detail-modal > .tabs { flex: 0 0 auto; overflow-x: auto; }
+.ship-detail-modal > .tab-panel { flex: 1 1 auto; overflow-y: auto; min-height: 0; max-height: none; }

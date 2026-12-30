@@ -197,3 +197,7 @@ cd frontend && node scripts/e2e-check.cjs
 ## Form lô mới: cảng/FCL/LCL/danh bạ/owner (30/12/2026)
 
 - Form chọn danh bạ để điền khách hàng; điểm đi/điểm đến chọn cảng hoặc nhập tay; FCL có dòng container loại × số lượng, LCL nhập CBM/kg/kiện; dropdown dịch vụ & Incoterm; staff owner readonly, admin chọn từ danh sách user; datalist mã hãng tàu. E2E 107/107.
+
+## Hồ sơ lô dạng modal + nhãn mảng (30/12/2026)
+
+- Click dòng lô mở modal lớn `#shipDetailCard` thay vì card inline; 8 tab giữ nguyên, body khóa cuộn danh sách, tab panel tự cuộn, Esc/click nền/Đóng; top selector hiển thị Xuất khẩu/Nhập khẩu cho staff (Nội địa cho admin/user được giao); E2E 107/107.

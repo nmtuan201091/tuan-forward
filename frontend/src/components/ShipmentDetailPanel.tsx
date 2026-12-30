@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiDownload } from "../api/client";
 import {
   useAddPayment,
@@ -171,6 +171,32 @@ export function ShipmentDetailPanel({
     setInvoiceAmount(String(s.invoiceAmount ?? 0));
   }, [detailQuery.data]);
 
+  // Modal: Esc đóng + khoá cuộn danh sách phía sau khi hồ sơ lô đang mở
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose]);
+
+  const shell = (content: ReactNode) => (
+    <div
+      className="modal-overlay shipment-detail-overlay"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {content}
+    </div>
+  );
+
   const clearMsg = () => {
     setMessage(null);
     setError(null);
@@ -203,15 +229,15 @@ export function ShipmentDetailPanel({
   const d = detailQuery.data;
 
   if (detailQuery.isLoading && !d) {
-    return (
-      <section className="card" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
+    return shell(
+      <section className="card ship-detail-modal" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
         <div className="card-body state-card">{t("Đang tải hồ sơ lô {id}…", "Loading shipment profile {id}…", { id: shipmentId })}</div>
-      </section>
+      </section>,
     );
   }
   if (!d) {
-    return (
-      <section className="card" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
+    return shell(
+      <section className="card ship-detail-modal" id="shipDetailCard" aria-label={t("Hồ sơ lô hàng", "Shipment profile")}>
         <div className="card-body state-card">
           <Banner kind="error">{errorText(detailQuery.error)}</Banner>
           <div className="row-actions">
@@ -223,7 +249,7 @@ export function ShipmentDetailPanel({
             </button>
           </div>
         </div>
-      </section>
+      </section>,
     );
   }
 
@@ -370,8 +396,8 @@ export function ShipmentDetailPanel({
     }
   };
 
-  return (
-    <section className="card" id="shipDetailCard" aria-labelledby="shipDetailTitle">
+  return shell(
+    <section className="card ship-detail-modal" id="shipDetailCard" role="dialog" aria-modal="true" aria-labelledby="shipDetailTitle">
       <header className="card-header">
         <h2 className="card-title" id="shipDetailTitle">
           <span className="mono">{d.id}</span> — {d.customer}{" "}
@@ -865,6 +891,6 @@ export function ShipmentDetailPanel({
           </>
         )}
       </div>
-    </section>
+    </section>,
   );
 }

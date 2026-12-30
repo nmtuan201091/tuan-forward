@@ -79,5 +79,5 @@ Admin bỏ qua mọi giới hạn scope.
 ## 4. Kiểm thử & giới hạn
 
 - Test: `backend/tests/test_p0_production_rbac.py` (9 test): guard production (unit + startup subprocess), chặn dev-auth/thiếu OIDC, production OIDC không seed demo; scope list/detail/ops/cutoff, owner, assignee, field owner/opsId, tài liệu, trash/audit/workflow, gán `opsIds`, email sync skip.
-- Cập nhật test cũ: staff seed có `ops_ids=ops-export` nên list mặc định còn 36 lô export (không còn 60).
+- Cập nhật 30/12/2026: staff demo mặc định được giao `ops-export,ops-import` nên list mặc định thấy 60 lô export+import (không thấy domestic); test email scope dùng user staff tạm chỉ có `ops-export`.
 - **Chưa làm trong P0/P1 (thuộc P2):** owner/assignee vẫn so khớp theo tên text (chưa dùng user ID); task workflow cũ trong DB cần chạy `scripts/review_workflow_assignees.py --apply` để đồng bộ owner; workflow `manual` không có `shipmentId` và các workflow chưa có ngữ cảnh lô vẫn cần siết ở P1; contacts/chat/claims/debit note chưa scope theo mảng; chưa có PostgreSQL RLS (chỉ enforce ở API layer); chưa chạy lại E2E/PostgreSQL cho các thay đổi P0/P1 này.

@@ -352,7 +352,7 @@ DEFAULT_USERS = [
         "email": "ha.nguyen@tunforwarder.dev",
         "employee_code": "NV002",
         "department": "Phòng Vận hành",
-        "ops_ids": "ops-export",
+        "ops_ids": "ops-export,ops-import",
         "role": "staff",
     },
     {

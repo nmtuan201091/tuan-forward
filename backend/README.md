@@ -446,11 +446,11 @@ cd backend
 ## P1 phase 1–2 (30/12/2026)
 
 - State machine `new→booking→docs→customs→transit→delivered→billed→closed` (strict next, closed locked, `POST /shipments/{id}/reopen` admin+reason+audit/event); business fields booking/quote_items/quote_amount/customs/invoice writable via PATCH (extra fields rejected); child guards for closed/deleted.
-- Cutoff CFS/SI separate `cfs_done`/`si_done` + create endpoint + seed cut-05 fix; migration `3af741aab4de`; P0 backfill ops migration `b1f7c2e9a4d0`; outbox atomic claim/lease/retry (Codex). Full **163 passed** SQLite & PostgreSQL, 18 migrations.
+- Cutoff CFS/SI separate `cfs_done`/`si_done` + create endpoint + seed cut-05 fix; migration `3af741aab4de`; P0 backfill ops migration `b1f7c2e9a4d0`; outbox atomic claim/lease/retry (Codex). Full **163 passed** SQLite & PostgreSQL, 19 migrations.
 
 ### P1 hoàn tất (30/12/2026)
 
-- Migration 17 `bf98ebfd4adf_approval_requested_by_id`; phê duyệt 2 cấp bắt buộc người duyệt khác/tắt tự duyệt/withdraw đúng quyền/expectedLevel; idempotency claim nguyên tử + UI key + Decimal/overpay; storage upload/delete/Gmail link transaction; full lifecycle test; outbox worker compose 30s. Tổng **163 passed** SQLite & PostgreSQL (18 migration, alembic check sạch), E2E 107/107.
+- Migration 17 `bf98ebfd4adf_approval_requested_by_id`; phê duyệt 2 cấp bắt buộc người duyệt khác/tắt tự duyệt/withdraw đúng quyền/expectedLevel; idempotency claim nguyên tử + UI key + Decimal/overpay; storage upload/delete/Gmail link transaction; full lifecycle test; outbox worker compose 30s. Tổng **163 passed** SQLite & PostgreSQL (19 migration, alembic check sạch), E2E 107/107.
 
 ## 15. Danh mục hãng tàu thủ công (30/12/2026)
 
@@ -459,3 +459,7 @@ cd backend
 ## 16. Cảng/tuyến/FCL-LCL/dịch vụ/incoterm/danh bạ (30/12/2026)
 
 - Migration 18 `e9d521855a18...` thêm `ports` và các cột shipment `origin/destination/origin_port_code/destination_port_code/containers/contact_id`; backfill route/mode/service cũ. `GET /ports`/`POST /ports`; validate cảng/contact; FCL container type+qty, LCL; service/incoterm allowlist; `modeSummary`. Test `test_ports_containers_origin.py`; full **163 passed** SQLite/PostgreSQL.
+
+## 17. Operations label/scope (30/12/2026)
+
+- Migration 19 `c4a7e2b9d1f0`: operations đổi nhãn generic Xuất khẩu/Nhập khẩu/Nội địa; staff demo `usr-002` được giao export+import. Full **163 passed** SQLite/PostgreSQL.
