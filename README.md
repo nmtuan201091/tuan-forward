@@ -330,3 +330,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - Staff demo mặc định được giao cả `ops-export` + `ops-import` nên dropdown góc trên có **Xuất khẩu** và **Nhập khẩu**; admin vẫn thấy cả 3 mảng; domestic chỉ admin hoặc user được giao mới thấy.
 - Click một dòng lô (vd SHP-267061) mở **modal lớn** `#shipDetailCard` với 8 tab: Tổng quan, Booking, Báo giá, Hải quan, Hoá đơn & thanh toán, Công việc & Duyệt, Tài liệu, Lịch sử; chỉ nội dung modal cuộn, khóa cuộn danh sách phía sau, Esc/click nền/Đóng để thoát.
 - Test: backend **163 passed** SQLite & PostgreSQL (19 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
+
+## Fix hiển thị báo giá (30/12/2026)
+
+- Tổng quan/ tab Báo giá dùng `formatVnd` thay `formatMoneyM`: `23.920.000 ₫` (không còn hiển thị nhầm `23.920 Tỷ` do helper định dạng theo đơn vị triệu).
+- Dịch trạng thái báo giá: draft → Nháp, sent → Đã gửi khách, accepted → Đã chấp nhận, rejected → Từ chối; dropdown sửa báo giá cũng hiện tiếng Việt.

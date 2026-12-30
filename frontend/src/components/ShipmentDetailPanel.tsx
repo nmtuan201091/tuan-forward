@@ -16,7 +16,7 @@ import {
 } from "../api/hooks";
 import type { Approval, ApprovalStatus, QuoteItem, Shipment, ShipmentDocument, ShipmentInput } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { formatMoneyM, formatVnd } from "../lib/format";
+import { formatVnd } from "../lib/format";
 import { t as globalT, useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
 import { HsCodeCard } from "./HsCodeCard";
@@ -36,6 +36,21 @@ const TABS: { id: TabId; label: string; labelEn: string }[] = [
   { id: "documents", label: "Tài liệu", labelEn: "Documents" },
   { id: "history", label: "Lịch sử", labelEn: "History" },
 ];
+
+function quoteStatusLabel(status: string): string {
+  switch ((status || "").trim().toLowerCase()) {
+    case "draft":
+      return globalT("Nháp", "Draft");
+    case "sent":
+      return globalT("Đã gửi khách", "Sent");
+    case "accepted":
+      return globalT("Đã chấp nhận", "Accepted");
+    case "rejected":
+      return globalT("Từ chối", "Rejected");
+    default:
+      return status || "—";
+  }
+}
 
 const DATE_RE = /^\d{2}\/\d{2}\/\d{4}$/;
 
@@ -459,7 +474,7 @@ export function ShipmentDetailPanel({
               <Info label={t("Mặt hàng / HS Code", "Cargo / HS Code")}>{d.cargo || "—"}{d.hsCode ? ` · ${d.hsCode}` : ""}</Info>
               <Info label={t("Kiện / Trọng lượng / CBM", "Packages / Weight / CBM")}>{t("{n} kiện", "{n} package(s)", { n: d.cartons })} · {d.grossKg} kg · {d.cbm} CBM</Info>
               <Info label={t("Booking / Hãng tàu", "Booking / Carrier")}>{d.bookingNo || "—"}{d.carrier ? ` · ${d.carrier}` : ""}</Info>
-              <Info label={t("Báo giá", "Quote")}>{formatMoneyM(d.quoteAmount)} · {d.quoteStatus || "—"}</Info>
+              <Info label={t("Báo giá", "Quote")}>{formatVnd(d.quoteAmount)} · {quoteStatusLabel(d.quoteStatus)}</Info>
               <Info label={t("Hải quan", "Customs")}>{d.customsStatus || "—"}{d.customsDecl ? ` · ${d.customsDecl}` : ""}</Info>
               <Info label={t("Hoá đơn", "Invoice")}>{d.invoiceNo || "—"} · {formatVnd(d.invoiceAmount)}</Info>
               <Info label={t("Đã thu", "Paid")}>{formatVnd(d.paidAmount)}</Info>
@@ -502,8 +517,8 @@ export function ShipmentDetailPanel({
         {tab === "quote" && (
           <>
             <div className="mini-stats">
-              <div><span>{t("Trạng thái báo giá", "Quote status")}</span><strong>{d.quoteStatus || "—"}</strong></div>
-              <div><span>{t("Tổng giá trị", "Total value")}</span><strong>{formatMoneyM(d.quoteAmount)}</strong></div>
+              <div><span>{t("Trạng thái báo giá", "Quote status")}</span><strong>{quoteStatusLabel(d.quoteStatus)}</strong></div>
+              <div><span>{t("Tổng giá trị", "Total value")}</span><strong>{formatVnd(d.quoteAmount)}</strong></div>
               <div><span>{t("Số dòng phí", "Charge lines")}</span><strong>{d.quoteItems.length}</strong></div>
             </div>
             {d.quoteItems.length === 0 ? (
@@ -547,7 +562,7 @@ export function ShipmentDetailPanel({
               ))}
               <div className="inline-form" role="group" aria-label={t("Sửa báo giá", "Edit quotation")}>
                 <button type="button" className="btn btn-outline btn-sm" disabled={d.stage === "closed"} onClick={() => setQuoteItems([...quoteItems, { desc: "", qty: 1, unit: "Cont", unitPrice: 0 }])}>+ {t("Thêm dòng phí", "Add charge line")}</button>
-                <label className="field"><span>{t("Trạng thái báo giá", "Quote status")}</span><select className="input" value={quoteStatus} onChange={(e) => setQuoteStatus(e.target.value)} disabled={d.stage === "closed"}><option value="draft">draft</option><option value="sent">sent</option><option value="accepted">accepted</option><option value="rejected">rejected</option></select></label>
+                <label className="field"><span>{t("Trạng thái báo giá", "Quote status")}</span><select className="input" value={quoteStatus} onChange={(e) => setQuoteStatus(e.target.value)} disabled={d.stage === "closed"}><option value="draft">{quoteStatusLabel("draft")}</option><option value="sent">{quoteStatusLabel("sent")}</option><option value="accepted">{quoteStatusLabel("accepted")}</option><option value="rejected">{quoteStatusLabel("rejected")}</option></select></label>
                 <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ quoteStatus, quoteItems: quoteItems.map((it) => ({ ...it, desc: it.desc.trim(), unit: it.unit.trim() })) }, t("Đã cập nhật báo giá.", "Quotation updated."))}>{t("Lưu báo giá", "Save quotation")}</button>
               </div>
             </div>
