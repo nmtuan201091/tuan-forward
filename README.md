@@ -335,3 +335,9 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 - Tổng quan/ tab Báo giá dùng `formatVnd` thay `formatMoneyM`: `23.920.000 ₫` (không còn hiển thị nhầm `23.920 Tỷ` do helper định dạng theo đơn vị triệu).
 - Dịch trạng thái báo giá: draft → Nháp, sent → Đã gửi khách, accepted → Đã chấp nhận, rejected → Từ chối; dropdown sửa báo giá cũng hiện tiếng Việt.
+
+## Cải thiện trình sửa báo giá (30/12/2026)
+
+- Trình sửa báo giá dạng bảng có header cột (Hạng mục phí / Số lượng / Đơn vị / Đơn giá VNĐ / Thành tiền), nút **Xoá** rõ ràng, nút **+ Thêm dòng phí**, tổng báo giá tự tính, responsive mobile.
+- Ô số lượng/đơn giá nhập theo định dạng Việt Nam: phân cách nghìn bằng `.`, số lẻ bằng `,` (vd `46.000.000`, `12,5`); tự format khi blur; read-only table và tổng tiền hiển thị `formatVnd` (tối đa 2 số lẻ).
+- E2E **107/107 ALL PASS**; frontend typecheck/build PASS.

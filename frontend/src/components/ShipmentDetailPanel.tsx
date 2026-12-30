@@ -109,6 +109,74 @@ function Info({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+function formatNumberValue(value: number, maxFractionDigits = 2): string {
+  if (!Number.isFinite(value)) return "";
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: maxFractionDigits }).format(value);
+}
+
+/** Parse số người dùng nhập kiểu VN (46.000.000 / 12,5) hoặc quốc tế (46000000 / 12.5). */
+function parseNumberInput(raw: string): number {
+  const cleaned = (raw || "").replace(/[^\d.,-]/g, "");
+  if (!cleaned || cleaned === "-") return NaN;
+  let text = cleaned;
+  const lastComma = text.lastIndexOf(",");
+  const lastDot = text.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    text = lastComma > lastDot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    text = text.replace(",", ".");
+  } else if (lastDot >= 0) {
+    const parts = text.split(".");
+    if (parts.length > 2 || parts[parts.length - 1].length === 3) text = text.replace(/\./g, "");
+  }
+  const n = Number(text);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function FormattedNumberInput({
+  value,
+  onChange,
+  ariaLabel,
+  disabled,
+  maxFractionDigits = 2,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  maxFractionDigits?: number;
+}) {
+  const [text, setText] = useState(formatNumberValue(value, maxFractionDigits));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(formatNumberValue(value, maxFractionDigits));
+  }, [value, maxFractionDigits]);
+  return (
+    <input
+      className="input tabular quote-number-input"
+      type="text"
+      inputMode="decimal"
+      value={text}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => {
+        focused.current = false;
+        const parsed = parseNumberInput(text);
+        const safe = Number.isFinite(parsed) ? parsed : 0;
+        setText(formatNumberValue(safe, maxFractionDigits));
+        onChange(safe);
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        const parsed = parseNumberInput(next);
+        if (Number.isFinite(parsed)) onChange(parsed);
+      }}
+    />
+  );
+}
+
 export function ShipmentDetailPanel({
   shipmentId,
   onClose,
@@ -269,6 +337,7 @@ export function ShipmentDetailPanel({
   }
 
   const outstanding = Math.max(0, d.invoiceAmount - d.paidAmount);
+  const quoteTotal = quoteItems.reduce((sum, it) => sum + (Number.isFinite(it.qty) ? it.qty : 0) * (Number.isFinite(it.unitPrice) ? it.unitPrice : 0), 0);
 
   const handleAddPayment = async () => {
     clearMsg();
@@ -551,17 +620,49 @@ export function ShipmentDetailPanel({
             )}
             <h3 className="sub-title">{t("Sửa báo giá", "Edit quotation")}</h3>
             <div className="quote-editor">
+              {quoteItems.length === 0 && (
+                <p className="empty-note">{t("Chưa có dòng phí. Bấm “Thêm dòng phí” để nhập báo giá.", "No charge lines yet. Click “Add charge line” to start.")}</p>
+              )}
+              {quoteItems.length > 0 && (
+                <div className="quote-editor-head" aria-hidden="true">
+                  <span>{t("Hạng mục phí", "Charge item")}</span>
+                  <span>{t("Số lượng", "Qty")}</span>
+                  <span>{t("Đơn vị", "Unit")}</span>
+                  <span>{t("Đơn giá (VNĐ)", "Unit price (VND)")}</span>
+                  <span>{t("Thành tiền", "Amount")}</span>
+                  <span />
+                </div>
+              )}
               {quoteItems.map((it, idx) => (
                 <div key={idx} className="quote-editor-row">
-                  <input className="input" placeholder={t("Hạng mục phí", "Charge item")} value={it.desc} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, desc: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Hạng mục phí", "Charge item")} />
-                  <input className="input" type="number" min={0} step="any" value={it.qty} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, qty: Number(e.target.value) } : x))} disabled={d.stage === "closed"} aria-label={t("Số lượng", "Quantity")} />
-                  <input className="input" placeholder={t("Đơn vị", "Unit")} value={it.unit} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unit: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Đơn vị", "Unit")} />
-                  <input className="input" type="number" min={0} step="any" value={it.unitPrice} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unitPrice: Number(e.target.value) } : x))} disabled={d.stage === "closed"} aria-label={t("Đơn giá", "Unit price")} />
-                  <button type="button" className="btn btn-soft-danger btn-sm" disabled={d.stage === "closed"} onClick={() => setQuoteItems(quoteItems.filter((_, i) => i !== idx))} aria-label={t("Xoá dòng báo giá", "Remove quote line")}>×</button>
+                  <label className="quote-field">
+                    <span>{t("Hạng mục phí", "Charge item")}</span>
+                    <input className="input" value={it.desc} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, desc: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Hạng mục phí", "Charge item")} placeholder={t("Ví dụ: Cước biển", "e.g. Ocean freight")} />
+                  </label>
+                  <label className="quote-field">
+                    <span>{t("Số lượng", "Qty")}</span>
+                    <FormattedNumberInput value={it.qty} onChange={(n) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, qty: n } : x))} disabled={d.stage === "closed"} ariaLabel={t("Số lượng", "Quantity")} />
+                  </label>
+                  <label className="quote-field">
+                    <span>{t("Đơn vị", "Unit")}</span>
+                    <input className="input" value={it.unit} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unit: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Đơn vị", "Unit")} placeholder="CBM / Cont" />
+                  </label>
+                  <label className="quote-field">
+                    <span>{t("Đơn giá (VNĐ)", "Unit price (VND)")}</span>
+                    <FormattedNumberInput value={it.unitPrice} onChange={(n) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unitPrice: n } : x))} disabled={d.stage === "closed"} ariaLabel={t("Đơn giá", "Unit price")} />
+                  </label>
+                  <div className="quote-field quote-line-total">
+                    <span>{t("Thành tiền", "Amount")}</span>
+                    <strong className="tabular">{formatVnd((Number.isFinite(it.qty) ? it.qty : 0) * (Number.isFinite(it.unitPrice) ? it.unitPrice : 0))}</strong>
+                  </div>
+                  <button type="button" className="btn btn-soft-danger btn-sm quote-remove-btn" disabled={d.stage === "closed"} onClick={() => setQuoteItems(quoteItems.filter((_, i) => i !== idx))} aria-label={t("Xoá dòng báo giá", "Remove quote line")}>{t("Xoá", "Remove")}</button>
                 </div>
               ))}
-              <div className="inline-form" role="group" aria-label={t("Sửa báo giá", "Edit quotation")}>
+              <div className="quote-editor-footer">
                 <button type="button" className="btn btn-outline btn-sm" disabled={d.stage === "closed"} onClick={() => setQuoteItems([...quoteItems, { desc: "", qty: 1, unit: "Cont", unitPrice: 0 }])}>+ {t("Thêm dòng phí", "Add charge line")}</button>
+                <div className="quote-total"><span>{t("Tổng báo giá", "Quote total")}</span><strong className="tabular">{formatVnd(quoteTotal)}</strong></div>
+              </div>
+              <div className="inline-form quote-settings" role="group" aria-label={t("Thiết lập báo giá", "Quotation settings")}>
                 <label className="field"><span>{t("Trạng thái báo giá", "Quote status")}</span><select className="input" value={quoteStatus} onChange={(e) => setQuoteStatus(e.target.value)} disabled={d.stage === "closed"}><option value="draft">{quoteStatusLabel("draft")}</option><option value="sent">{quoteStatusLabel("sent")}</option><option value="accepted">{quoteStatusLabel("accepted")}</option><option value="rejected">{quoteStatusLabel("rejected")}</option></select></label>
                 <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ quoteStatus, quoteItems: quoteItems.map((it) => ({ ...it, desc: it.desc.trim(), unit: it.unit.trim() })) }, t("Đã cập nhật báo giá.", "Quotation updated."))}>{t("Lưu báo giá", "Save quotation")}</button>
               </div>

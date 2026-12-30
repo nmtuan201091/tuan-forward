@@ -25,5 +25,5 @@ export function cutoffMinutes(value: string): number | null {
 export function formatVnd(value: number): string {
   const locale = readLang() === "en" ? "en-US" : "vi-VN";
   if (!Number.isFinite(value)) return "—";
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} ₫`;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ₫`;
 }
