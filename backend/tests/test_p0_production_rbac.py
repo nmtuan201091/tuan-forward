@@ -28,7 +28,7 @@ BASE_PAYLOAD = {
     "grossKg": 100.5,
     "cbm": 2.5,
     "note": "P0 scope test",
-    "stage": "booking",
+    "stage": "new",
 }
 
 
@@ -203,7 +203,7 @@ def test_staff_scope_list_detail_operations_and_field_matrix(client, admin, staf
         # Field matrix: staff không được đổi owner/opsId, nhưng được sửa trường nghiệp vụ trong scope.
         assert client.patch(f"/shipments/{sid}", json={"owner": "Trần Minh Quân"}, headers=staff).status_code == 403
         assert client.patch(f"/shipments/{sid}", json={"opsId": "ops-import"}, headers=staff).status_code == 403
-        ok = client.patch(f"/shipments/{sid}", json={"customer": "KH P0 Scope đã sửa", "stage": "transit"}, headers=staff)
+        ok = client.patch(f"/shipments/{sid}", json={"customer": "KH P0 Scope đã sửa", "stage": "booking"}, headers=staff)
         assert ok.status_code == 200 and ok.json()["customer"] == "KH P0 Scope đã sửa"
 
         # Scope theo owner: lô ops-import nhưng owner là staff vẫn được thấy.

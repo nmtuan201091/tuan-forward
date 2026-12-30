@@ -18,19 +18,23 @@ export function DocsPage() {
 
   const all = cutoffsQuery.data ?? [];
   const items = all.filter((c) => scopeAll || c.opsId === opsId);
-  const missing = items.filter((c) => !c.docsUpdated).length;
-  const updated = items.length - missing;
+  const itemCfsDone = (c: CutOffDeadline) => Boolean(c.cfsDone ?? c.docsUpdated);
+  const itemSiDone = (c: CutOffDeadline) => Boolean(c.siDone ?? c.docsUpdated);
+  const missing = items.filter((c) => !itemCfsDone(c) || !itemSiDone(c)).length;
+  const updated = items.filter((c) => itemCfsDone(c) && itemSiDone(c)).length;
   const opName = (id: string) => opsQuery.data?.find((o) => o.id === id)?.shortName ?? id;
 
-  const toggle = async (c: CutOffDeadline) => {
+  const toggleMilestone = async (c: CutOffDeadline, kind: "cfs" | "si") => {
     setError(null);
     setBanner(null);
+    const current = kind === "cfs" ? itemCfsDone(c) : itemSiDone(c);
     try {
-      await updateCutoff.mutateAsync({ id: c.id, docsUpdated: !c.docsUpdated });
+      await updateCutoff.mutateAsync(kind === "cfs" ? { id: c.id, cfsDone: !current } : { id: c.id, siDone: !current });
       setBanner(
-        t("Đã đánh dấu {id}: {status}.", "Marked {id}: {status}.", {
+        t("Đã đánh dấu {id}: {kind} {status}.", "Marked {id}: {kind} {status}.", {
           id: c.shipmentId,
-          status: !c.docsUpdated ? t("chứng từ đã cập nhật", "documents updated") : t("chứng từ chưa cập nhật", "documents not updated"),
+          kind: kind.toUpperCase(),
+          status: !current ? t("chứng từ đã cập nhật", "documents updated") : t("chứng từ chưa cập nhật", "documents not updated"),
         }),
       );
     } catch (err) {
@@ -122,9 +126,8 @@ export function DocsPage() {
                   <td className="tabular">{c.cfsCutoff}</td>
                   <td className="tabular">{c.siCutoff}</td>
                   <td>
-                    <span className={`badge ${c.docsUpdated ? "badge-success" : "badge-danger"}`}>
-                      {c.docsUpdated ? t("Đã cập nhật", "Updated") : t("Chưa cập nhật", "Not updated")}
-                    </span>
+                    <span className={`badge ${itemCfsDone(c) ? "badge-success" : "badge-danger"}`}>CFS: {itemCfsDone(c) ? t("Đã cập nhật", "Updated") : t("Chưa cập nhật", "Not updated")}</span>{" "}
+                    <span className={`badge ${itemSiDone(c) ? "badge-success" : "badge-danger"}`}>SI: {itemSiDone(c) ? t("Đã cập nhật", "Updated") : t("Chưa cập nhật", "Not updated")}</span>
                   </td>
                   <td className="cell-sub">{c.docsNote || "—"}</td>
                   <td>
@@ -132,9 +135,17 @@ export function DocsPage() {
                       type="button"
                       className="btn btn-outline btn-sm"
                       disabled={updateCutoff.isPending}
-                      onClick={() => void toggle(c)}
+                      onClick={() => void toggleMilestone(c, "cfs")}
                     >
-                      {c.docsUpdated ? t("Đặt chưa cập nhật", "Mark as not updated") : t("Đánh dấu đã cập nhật", "Mark as updated")}
+                      {itemCfsDone(c) ? t("CFS chưa xong", "CFS not done") : t("CFS xong", "CFS done")}
+                    </button>{" "}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={updateCutoff.isPending}
+                      onClick={() => void toggleMilestone(c, "si")}
+                    >
+                      {itemSiDone(c) ? t("SI chưa xong", "SI not done") : t("SI xong", "SI done")}
                     </button>
                   </td>
                 </tr>

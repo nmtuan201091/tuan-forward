@@ -270,7 +270,7 @@ function mockShipmentDeadlines(shipId: string): ShipmentDeadlinesResult {
     for (const [field, kind, label] of [["cfsCutoff", "cutoff_cfs", "Cut-off CFS"], ["siCutoff", "cutoff_si", "Cut-off SI"]] as const) {
       const raw = String((c as unknown as Record<string, unknown>)[field] ?? "");
       if (!raw.trim()) continue;
-      const done = Boolean(c.docsUpdated);
+      const done = kind === "cutoff_cfs" ? Boolean(c.cfsDone ?? c.docsUpdated) : Boolean(c.siDone ?? c.docsUpdated);
       pushItem({
         key: `cutoff:${c.id}:${kind === "cutoff_cfs" ? "cfs" : "si"}`, kind, refId: c.id,
         title: `${label} — ${c.mode || "lô hàng"}`, due: raw, done, assignee: "",
@@ -1566,8 +1566,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
     if (root === "cutoffs" && id) {
       const idx = state.cutoffs.findIndex((c) => c.id === id);
       if (idx < 0) notFound(method, path);
-      const patch = bodyOf<{ docsUpdated: boolean }>(body);
-      state.cutoffs[idx] = { ...state.cutoffs[idx], docsUpdated: Boolean(patch.docsUpdated) };
+      const patch = bodyOf<{ docsUpdated?: boolean; cfsDone?: boolean; siDone?: boolean }>(body);
+      const cur = state.cutoffs[idx];
+      const nextCfs = patch.cfsDone !== undefined ? Boolean(patch.cfsDone) : patch.docsUpdated !== undefined ? Boolean(patch.docsUpdated) : Boolean(cur.cfsDone ?? cur.docsUpdated);
+      const nextSi = patch.siDone !== undefined ? Boolean(patch.siDone) : patch.docsUpdated !== undefined ? Boolean(patch.docsUpdated) : Boolean(cur.siDone ?? cur.docsUpdated);
+      state.cutoffs[idx] = { ...cur, cfsDone: nextCfs, siDone: nextSi, docsUpdated: nextCfs && nextSi };
       return state.cutoffs[idx] as T;
     }
     if (root === "contacts" && id) {

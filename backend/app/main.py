@@ -1250,8 +1250,62 @@ def update_cutoff(
     cutoff = get_or_404(db, models.CutOffDeadline, cutoff_id, "mốc cut-off")
     if not rbac.can_access_cutoff(db, user, cutoff):
         raise HTTPException(404, "Không tìm thấy mốc cut-off.")
-    cutoff.docs_updated = payload.docs_updated
-    log_audit(db, user, "Cập nhật chứng từ cut-off", "cutoff", cutoff.id, {"shipmentId": cutoff.shipment_id, "docsUpdated": cutoff.docs_updated})
+    data = payload.model_dump(exclude_unset=True)
+    if "docs_updated" in data and data["docs_updated"] is not None:
+        val = bool(data["docs_updated"])
+        cutoff.docs_updated = val
+        # Legacy: docsUpdated điều khiển cả hai mốc nếu client cũ không gửi cờ riêng
+        if "cfs_done" not in data:
+            cutoff.cfs_done = val
+        if "si_done" not in data:
+            cutoff.si_done = val
+    if "cfs_done" in data and data["cfs_done"] is not None:
+        cutoff.cfs_done = bool(data["cfs_done"])
+    if "si_done" in data and data["si_done"] is not None:
+        cutoff.si_done = bool(data["si_done"])
+    cutoff.docs_updated = bool(cutoff.cfs_done and cutoff.si_done)
+    log_audit(
+        db,
+        user,
+        "Cập nhật chứng từ cut-off",
+        "cutoff",
+        cutoff.id,
+        {"shipmentId": cutoff.shipment_id, "docsUpdated": cutoff.docs_updated, "cfsDone": cutoff.cfs_done, "siDone": cutoff.si_done},
+    )
+    db.commit()
+    db.refresh(cutoff)
+    return cutoff
+
+
+@app.post("/shipments/{ship_id}/cutoffs", response_model=schemas.CutOffOut, status_code=201)
+def create_shipment_cutoff(
+    ship_id: str,
+    payload: schemas.CutOffCreate,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
+    ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "tạo mốc cut-off")
+    if not (payload.cfs_cutoff or payload.si_cutoff):
+        raise HTTPException(422, "Cần ít nhất một mốc CFS hoặc SI.")
+    existing = db.scalars(select(models.CutOffDeadline).where(models.CutOffDeadline.shipment_id == ship.id)).first()
+    if existing is not None:
+        raise HTTPException(409, "Lô này đã có mốc cut-off; hãy cập nhật mốc hiện có (CFS/SI riêng).")
+    cutoff = models.CutOffDeadline(
+        id=f"cut-{uuid.uuid4().hex[:10]}",
+        shipment_id=ship.id,
+        ops_id=ship.ops_id,
+        customer=ship.customer,
+        mode=payload.mode.strip(),
+        cfs_cutoff=payload.cfs_cutoff.strip(),
+        si_cutoff=payload.si_cutoff.strip(),
+        docs_updated=False,
+        cfs_done=False,
+        si_done=False,
+        docs_note=payload.docs_note.strip(),
+    )
+    db.add(cutoff)
+    log_audit(db, user, "Tạo mốc cut-off", "cutoff", cutoff.id, {"shipmentId": ship.id, "cfsCutoff": cutoff.cfs_cutoff, "siCutoff": cutoff.si_cutoff})
     db.commit()
     db.refresh(cutoff)
     return cutoff
@@ -2728,7 +2782,7 @@ def _shipment_deadline_items(db: Session, ship: models.Shipment, current: auth.C
             raw_due = getattr(c, field, "") or ""
             if not raw_due.strip():
                 continue
-            done = bool(c.docs_updated)
+            done = bool(c.cfs_done if kind == "cutoff_cfs" else c.si_done)
             recipient = None if done else _resolve_deadline_recipient(db, ship, "", current)
             note_parts = [c.mode or ""]
             if done:

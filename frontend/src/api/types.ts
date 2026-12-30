@@ -66,6 +66,8 @@ export interface CutOffDeadline {
   /** Chuỗi dạng "dd/mm/yyyy HH:mm" (giờ Việt Nam). */
   siCutoff: string;
   docsUpdated: boolean;
+  cfsDone: boolean;
+  siDone: boolean;
   docsNote: string;
 }
 

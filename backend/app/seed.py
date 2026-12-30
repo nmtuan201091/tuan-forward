@@ -95,6 +95,8 @@ def seed_if_empty(db: Session) -> None:
                 cfs_cutoff=c["cfsCutoff"],
                 si_cutoff=c["siCutoff"],
                 docs_updated=bool(c["docsUpdated"]),
+                cfs_done=bool(c.get("cfsDone", c["docsUpdated"])),
+                si_done=bool(c.get("siDone", c["docsUpdated"])),
                 docs_note=c.get("docsNote", ""),
             )
         )

@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -73,11 +74,36 @@ class CutOffOut(CamelModel):
     cfs_cutoff: str
     si_cutoff: str
     docs_updated: bool
+    cfs_done: bool = False
+    si_done: bool = False
     docs_note: str
 
 
 class CutOffUpdate(CamelModel):
-    docs_updated: bool
+    docs_updated: bool | None = None
+    cfs_done: bool | None = None
+    si_done: bool | None = None
+
+
+class CutOffCreate(CamelModel):
+    mode: str = Field(default="", max_length=80)
+    cfs_cutoff: str = Field(default="", max_length=30)
+    si_cutoff: str = Field(default="", max_length=30)
+    docs_note: str = Field(default="", max_length=300)
+
+    @field_validator("cfs_cutoff", "si_cutoff")
+    @classmethod
+    def _check_cutoff_time(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            return v
+        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+            try:
+                datetime.strptime(v, fmt)
+                return v
+            except ValueError:
+                continue
+        raise ValueError("Mốc cut-off phải theo dạng dd/mm/yyyy HH:mm (ngày hợp lệ)")
 
 
 class StageOut(CamelModel):

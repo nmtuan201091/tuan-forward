@@ -164,3 +164,46 @@ def test_closed_locks_all_child_mutations_and_deleted_blocks_children(client, ad
     assert client.patch(f"/shipments/{sid2}/tasks/{task2['id']}", json={"done": True}, headers=admin).status_code == 200
     assert client.delete(f"/shipments/{sid2}", headers=admin).status_code == 204
     assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 404  # đã xoá ở trên
+
+
+def test_cutoff_create_and_separate_cfs_si_flags(client, admin, staff):
+    ship = _create(client, staff)
+    sid = ship["id"]
+    bad = client.post(f"/shipments/{sid}/cutoffs", json={"cfs_cutoff": "31/02/2026 12:00"}, headers=staff)
+    assert bad.status_code == 422
+    empty = client.post(f"/shipments/{sid}/cutoffs", json={"mode": "FCL"}, headers=staff)
+    assert empty.status_code == 422
+    created = client.post(
+        f"/shipments/{sid}/cutoffs",
+        json={"mode": "FCL 2×40'HC", "cfs_cutoff": "05/01/2027 12:00", "si_cutoff": "05/01/2027 16:00", "docsNote": "Thiếu C/O"},
+        headers=staff,
+    )
+    assert created.status_code == 201, created.text
+    c = created.json()
+    cid = c["id"]
+    assert c["shipmentId"] == sid and c["opsId"] == "ops-export" and c["customer"] == ship["customer"]
+    assert c["cfsDone"] is False and c["siDone"] is False and c["docsUpdated"] is False
+    dup = client.post(f"/shipments/{sid}/cutoffs", json={"cfs_cutoff": "06/01/2027 12:00"}, headers=staff)
+    assert dup.status_code == 409
+    # từng mốc độc lập
+    p1 = client.patch(f"/cutoffs/{cid}", json={"cfsDone": True}, headers=staff)
+    assert p1.status_code == 200, p1.text
+    b1 = p1.json()
+    assert b1["cfsDone"] is True and b1["siDone"] is False and b1["docsUpdated"] is False
+    p2 = client.patch(f"/cutoffs/{cid}", json={"siDone": True}, headers=staff)
+    assert p2.status_code == 200
+    b2 = p2.json()
+    assert b2["cfsDone"] is True and b2["siDone"] is True and b2["docsUpdated"] is True
+    # legacy docsUpdated=false tác động cả hai nếu không gửi cờ riêng
+    p3 = client.patch(f"/cutoffs/{cid}", json={"docsUpdated": False}, headers=staff)
+    assert p3.status_code == 200
+    b3 = p3.json()
+    assert b3["cfsDone"] is False and b3["siDone"] is False and b3["docsUpdated"] is False
+    # chỉ admin/staff cùng scope được đổi; user khác mảng không thấy
+    assert client.patch(f"/cutoffs/{cid}", json={"cfsDone": True}, headers=staff).status_code == 200
+    # seed cut-05 giờ trỏ tới lô tồn tại
+    all_cut = client.get("/cutoffs", headers=admin).json()
+    c5 = next(x for x in all_cut if x["id"] == "cut-05")
+    assert c5["shipmentId"] != "IMP-261202"
+    assert client.get(f"/shipments/{c5['shipmentId']}", headers=admin).status_code == 200
+    assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204

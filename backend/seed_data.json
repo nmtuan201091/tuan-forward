@@ -246,7 +246,9 @@
       "cfsCutoff": "10/12/2026 12:00",
       "siCutoff": "10/12/2026 16:00",
       "docsUpdated": false,
-      "docsNote": "Thiếu C/O, phiếu kiểm nghiệm"
+      "docsNote": "Thiếu C/O, phiếu kiểm nghiệm",
+      "cfsDone": false,
+      "siDone": false
     },
     {
       "id": "cut-02",
@@ -257,7 +259,9 @@
       "cfsCutoff": "10/12/2026 12:00",
       "siCutoff": "10/12/2026 16:00",
       "docsUpdated": false,
-      "docsNote": "Sai Gross Weight/HS Code; thiếu C/O, kiểm nghiệm"
+      "docsNote": "Sai Gross Weight/HS Code; thiếu C/O, kiểm nghiệm",
+      "cfsDone": false,
+      "siDone": false
     },
     {
       "id": "cut-03",
@@ -268,7 +272,9 @@
       "cfsCutoff": "15/12/2026 12:00",
       "siCutoff": "15/12/2026 16:00",
       "docsUpdated": true,
-      "docsNote": ""
+      "docsNote": "",
+      "cfsDone": true,
+      "siDone": true
     },
     {
       "id": "cut-04",
@@ -279,18 +285,22 @@
       "cfsCutoff": "28/11/2026 12:00",
       "siCutoff": "27/11/2026 17:00",
       "docsUpdated": true,
-      "docsNote": ""
+      "docsNote": "",
+      "cfsDone": true,
+      "siDone": true
     },
     {
       "id": "cut-05",
-      "shipmentId": "IMP-261202",
+      "shipmentId": "IMP-261205",
       "opsId": "ops-import",
-      "customer": "Điện tử VinaTech Bắc Ninh",
+      "customer": "An Phát Logistics",
       "mode": "FCL 3×40'HC",
       "cfsCutoff": "02/12/2026 12:00",
       "siCutoff": "01/12/2026 16:00",
       "docsUpdated": true,
-      "docsNote": ""
+      "docsNote": "",
+      "cfsDone": true,
+      "siDone": true
     }
   ],
   "contacts": [

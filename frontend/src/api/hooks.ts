@@ -360,8 +360,8 @@ export function useAllCutoffs() {
 export function useUpdateCutoff() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, docsUpdated }: { id: string; docsUpdated: boolean }) =>
-      apiPatch<CutOffDeadline>(`/cutoffs/${id}`, { docsUpdated }),
+    mutationFn: ({ id, docsUpdated, cfsDone, siDone }: { id: string; docsUpdated?: boolean; cfsDone?: boolean; siDone?: boolean }) =>
+      apiPatch<CutOffDeadline>(`/cutoffs/${id}`, { docsUpdated, cfsDone, siDone }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.allCutoffs });
       void qc.invalidateQueries({ queryKey: ["operations"] });

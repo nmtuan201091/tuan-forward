@@ -76,6 +76,8 @@ class CutOffDeadline(Base):
     cfs_cutoff: Mapped[str] = mapped_column(String(30), default="")
     si_cutoff: Mapped[str] = mapped_column(String(30), default="")
     docs_updated: Mapped[bool] = mapped_column(Boolean, default=False)
+    cfs_done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_text("false"))
+    si_done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_text("false"))
     docs_note: Mapped[str] = mapped_column(String(300), default="")
 
 
