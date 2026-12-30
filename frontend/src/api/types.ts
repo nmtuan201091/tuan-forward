@@ -249,6 +249,16 @@ export interface ShipmentInput {
   cbm: number;
   note: string;
   stage: string;
+  bookingNo?: string;
+  carrier?: string;
+  vessel?: string;
+  voyage?: string;
+  quoteStatus?: string;
+  quoteItems?: QuoteItem[];
+  customsStatus?: string;
+  customsDecl?: string;
+  invoiceNo?: string;
+  invoiceAmount?: number;
 }
 
 export type ContactGroup = "customer" | "carrier" | "trucking" | "logistics" | "internal";

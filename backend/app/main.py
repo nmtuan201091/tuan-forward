@@ -299,6 +299,33 @@ def get_ship(db: Session, ship_id: str, user=None, include_deleted: bool = False
     return ship
 
 
+STAGE_ORDER: list[str] = [str(s["id"]) for s in STAGE_DEFS]
+
+
+def _ship_locked(db: Session, ship_id: str, user=None) -> models.Shipment:
+    ship = db.scalars(
+        select(models.Shipment).where(models.Shipment.id == ship_id).with_for_update()
+    ).first()
+    if ship is None or ship.deleted_at is not None:
+        raise HTTPException(404, "Không tìm thấy lô hàng.")
+    if user is not None and not rbac.can_access_shipment(db, user, ship):
+        raise HTTPException(404, "Không tìm thấy lô hàng.")
+    return ship
+
+
+def _ensure_ship_mutable(ship: models.Shipment, action: str = "cập nhật dữ liệu") -> None:
+    if ship.stage == "closed":
+        raise HTTPException(409, f"Lô {ship.id} đã đóng — không thể {action}. Hãy mở lại lô trước (Quản trị, kèm lý do).")
+
+
+def _next_stage(stage: str) -> str | None:
+    try:
+        idx = STAGE_ORDER.index(stage)
+    except ValueError:
+        return None
+    return STAGE_ORDER[idx + 1] if idx + 1 < len(STAGE_ORDER) else None
+
+
 def get_contact(db: Session, contact_id: str) -> models.Contact:
     contact = db.get(models.Contact, contact_id)
     if contact is None or contact.deleted_at is not None:
@@ -650,12 +677,15 @@ def create_shipment(
 ):
     get_op(db, payload.ops_id)
     rbac.check_shipment_create(user, payload)
+    if payload.stage != "new":
+        raise HTTPException(422, "Lô mới phải bắt đầu ở chặng 'new'.")
     prefix = {"ops-import": "IMP-26", "ops-domestic": "DOM-26"}.get(payload.ops_id, "SHP-26")
     new_id = next_id(db, models.Shipment, prefix, 7000)
     now = today()
     ship = models.Shipment(
         id=new_id,
-        **payload.model_dump(),
+        **payload.model_dump(exclude={"stage"}),
+        stage="new",
         created_at=now,
         updated_at=now,
         booking_no="",
@@ -691,18 +721,45 @@ def update_shipment(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    ship = get_ship(db, ship_id, user)
+    ship = _ship_locked(db, ship_id, user)
+    if ship.stage == "closed":
+        raise HTTPException(409, f"Lô {ship_id} đã đóng — chỉ xem hoặc mở lại lô (Quản trị, kèm lý do).")
     old_eta = ship.eta
     old_stage = ship.stage
     data = payload.model_dump(exclude_unset=True)
     rbac.check_shipment_update(user, data)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
+    new_stage = data.get("stage")
+    if new_stage is not None and new_stage != old_stage:
+        nxt = _next_stage(old_stage)
+        if nxt is None or new_stage != nxt:
+            raise HTTPException(
+                422,
+                f"Chỉ được chuyển chặng kế tiếp: {old_stage} → {nxt or '(không có)'}."
+                + (" Lô đã đóng dùng chức năng mở lại lô." if old_stage == "closed" else ""),
+            )
     eta_updated = "eta" in data and data.get("eta") != old_eta
-    for key, value in data.items():
-        setattr(ship, key, value)
+    update_fields = ["ops_id", "customer", "route", "mode", "service", "incoterm", "etd", "eta", "owner", "cargo", "hs_code", "cartons", "gross_kg", "cbm", "note", "stage", "booking_no", "carrier", "vessel", "voyage", "quote_status", "customs_status", "customs_decl", "invoice_no", "invoice_amount"]
+    for key in update_fields:
+        if key in data and data[key] is not None:
+            setattr(ship, key, data[key])
+    if "quote_items" in data and data["quote_items"] is not None:
+        items = [dict(it) for it in data["quote_items"]]
+        ship.quote_items = items
+        ship.quote_amount = round(sum(float(it.get("qty", 0)) * float(it.get("unit_price", 0)) for it in items), 2)
     ship.updated_at = today()
-    log_audit(db, user, "Cập nhật lô hàng", "shipment", ship.id, {"fields": sorted(data.keys())})
+    log_audit(
+        db,
+        user,
+        "Cập nhật lô hàng",
+        "shipment",
+        ship.id,
+        {
+            "fields": sorted(data.keys()),
+            **({"fromStage": old_stage, "toStage": ship.stage} if old_stage != ship.stage else {}),
+        },
+    )
     if eta_updated and old_eta != ship.eta:
         workflow_engine.queue_event(
             db,
@@ -721,6 +778,44 @@ def update_shipment(
             {"shipmentId": ship.id, "oldStage": old_stage or "—", "newStage": ship.stage or "—"},
             actor=user,
         )
+    db.commit()
+    db.refresh(ship)
+    _dispatch_outbox(db)
+    return ship
+
+
+@app.post("/shipments/{ship_id}/reopen", response_model=schemas.ShipmentOut)
+def reopen_shipment(
+    ship_id: str,
+    payload: schemas.ShipmentReopenIn,
+    db: Session = Depends(get_db),
+    admin=Depends(auth.require_admin),
+):
+    ship = _ship_locked(db, ship_id)
+    if ship.stage != "closed":
+        raise HTTPException(409, "Chỉ lô đang ở chặng 'closed' mới cần mở lại.")
+    target = (payload.stage or "").strip()
+    if target not in STAGE_ORDER or target == "closed":
+        raise HTTPException(422, "Chặng mở lại phải là một chặng hợp lệ trước 'closed'.")
+    old_stage = ship.stage
+    ship.stage = target
+    ship.updated_at = today()
+    log_audit(
+        db,
+        admin,
+        "Mở lại lô hàng",
+        "shipment",
+        ship.id,
+        {"oldStage": old_stage, "newStage": target, "reason": payload.reason.strip()},
+    )
+    workflow_engine.queue_event(
+        db,
+        "shipment.stage_changed",
+        "shipment",
+        ship.id,
+        {"shipmentId": ship.id, "oldStage": old_stage, "newStage": target, "reason": payload.reason.strip()},
+        actor=admin,
+    )
     db.commit()
     db.refresh(ship)
     _dispatch_outbox(db)
@@ -773,6 +868,7 @@ def add_payment(
     ship = db.scalars(select(models.Shipment).where(models.Shipment.id == ship_id).with_for_update()).first()
     if ship is None or ship.deleted_at is not None:
         raise HTTPException(404, "Không tìm thấy lô hàng.")
+    _ensure_ship_mutable(ship, "ghi nhận thanh toán")
     payment = {
         "id": f"pay-{uuid.uuid4().hex[:8]}",
         "date": payload.date or today(),
@@ -822,6 +918,7 @@ def create_task(
     user=Depends(auth.get_current_user),
 ):
     ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "thêm công việc")
     task = models.ShipmentTask(
         id=f"tk-{uuid.uuid4().hex[:8]}",
         shipment_id=ship.id,
@@ -847,7 +944,8 @@ def update_task(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    get_ship(db, ship_id, user)
+    ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "sửa công việc")
     task = db.scalars(
         select(models.ShipmentTask).where(models.ShipmentTask.id == task_id, models.ShipmentTask.shipment_id == ship_id)
     ).first()
@@ -871,7 +969,8 @@ def update_task(
 
 @app.delete("/shipments/{ship_id}/tasks/{task_id}", status_code=204)
 def delete_task(ship_id: str, task_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    get_ship(db, ship_id, user)
+    ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "xoá công việc")
     task = db.scalars(
         select(models.ShipmentTask).where(models.ShipmentTask.id == task_id, models.ShipmentTask.shipment_id == ship_id)
     ).first()
@@ -891,6 +990,7 @@ def create_approval(
     user=Depends(auth.get_current_user),
 ):
     ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "tạo yêu cầu duyệt")
     approval = models.ShipmentApproval(
         id=f"ap-{uuid.uuid4().hex[:8]}",
         shipment_id=ship.id,
@@ -929,6 +1029,7 @@ def decide_approval(
     cached = idempotency.replay(db, idempotency_key, user, "PATCH", path, payload_dict)
     if cached is not None:
         return schemas.ShipmentApprovalOut.model_validate(cached)
+    _ensure_ship_mutable(get_ship(db, ship_id), "xử lý yêu cầu duyệt")
     approval = db.scalars(
         select(models.ShipmentApproval).where(
             models.ShipmentApproval.id == approval_id, models.ShipmentApproval.shipment_id == ship_id
@@ -1016,7 +1117,7 @@ async def upload_document(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    get_ship(db, ship_id, user)
+    _ensure_ship_mutable(get_ship(db, ship_id, user), "upload tài liệu")
     db.rollback()  # đóng transaction đọc trước khi worker ghi (tránh SQLite lock & giữ session ngắn)
     limit_bytes = max(1, settings.max_upload_mb) * 1024 * 1024
     data = await file.read(limit_bytes + 1)
@@ -1044,7 +1145,7 @@ async def upload_document(
 
 @app.post("/shipments/{ship_id}/documents/{doc_id}/ocr", response_model=schemas.ShipmentDocumentOut)
 def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    get_ship(db, ship_id, user)
+    _ensure_ship_mutable(get_ship(db, ship_id, user), "chạy lại OCR")
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")
@@ -1094,7 +1195,7 @@ def download_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), 
 
 @app.delete("/shipments/{ship_id}/documents/{doc_id}", status_code=204)
 def delete_document(ship_id: str, doc_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    get_ship(db, ship_id, user)
+    _ensure_ship_mutable(get_ship(db, ship_id, user), "xoá tài liệu")
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None or doc.shipment_id != ship_id:
         raise HTTPException(404, "Không tìm thấy tài liệu.")

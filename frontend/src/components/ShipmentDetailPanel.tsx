@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiDownload } from "../api/client";
 import {
   useAddPayment,
@@ -9,10 +9,11 @@ import {
   useDeleteTask,
   useRunDocumentOcr,
   useShipmentDetail,
+  useUpdateShipment,
   useUpdateTask,
   useUploadDocument,
 } from "../api/hooks";
-import type { Approval, ApprovalStatus, Shipment, ShipmentDocument } from "../api/types";
+import type { Approval, ApprovalStatus, QuoteItem, Shipment, ShipmentDocument, ShipmentInput } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { formatMoneyM, formatVnd } from "../lib/format";
 import { t as globalT, useI18n } from "../lib/i18n";
@@ -114,6 +115,7 @@ export function ShipmentDetailPanel({
   const uploadDoc = useUploadDocument(shipmentId);
   const deleteDoc = useDeleteDocument(shipmentId);
   const runOcr = useRunDocumentOcr(shipmentId);
+  const updateShipment = useUpdateShipment();
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>("overview");
@@ -137,6 +139,31 @@ export function ShipmentDetailPanel({
   // Form tài liệu
   const [file, setFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Form nghiệp vụ lô: booking / báo giá / hải quan / hoá đơn
+  const [bookingNo, setBookingNo] = useState("");
+  const [carrier, setCarrier] = useState("");
+  const [vessel, setVessel] = useState("");
+  const [voyage, setVoyage] = useState("");
+  const [quoteStatus, setQuoteStatus] = useState("draft");
+  const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
+  const [customsStatus, setCustomsStatus] = useState("pending");
+  const [customsDecl, setCustomsDecl] = useState("");
+  const [invoiceNo, setInvoiceNo] = useState("");
+  const [invoiceAmount, setInvoiceAmount] = useState("0");
+  useEffect(() => {
+    const s = detailQuery.data;
+    if (!s) return;
+    setBookingNo(s.bookingNo || "");
+    setCarrier(s.carrier || "");
+    setVessel(s.vessel || "");
+    setVoyage(s.voyage || "");
+    setQuoteStatus(s.quoteStatus || "draft");
+    setQuoteItems(s.quoteItems || []);
+    setCustomsStatus(s.customsStatus || "pending");
+    setCustomsDecl(s.customsDecl || "");
+    setInvoiceNo(s.invoiceNo || "");
+    setInvoiceAmount(String(s.invoiceAmount ?? 0));
+  }, [detailQuery.data]);
 
   const clearMsg = () => {
     setMessage(null);
@@ -161,6 +188,10 @@ export function ShipmentDetailPanel({
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveShipmentPatch = async (patch: Partial<ShipmentInput>, successMessage: string) => {
+    await run(() => updateShipment.mutateAsync({ id: shipmentId, patch }), successMessage);
   };
 
   const d = detailQuery.data;
@@ -407,6 +438,14 @@ export function ShipmentDetailPanel({
               <Info label={t("Số kiện / Trọng lượng", "Packages / Weight")}>{t("{n} kiện", "{n} package(s)", { n: d.cartons })} · {d.grossKg} kg</Info>
               <Info label={t("Thể tích (CBM)", "Volume (CBM)")}>{d.cbm}</Info>
             </div>
+            <h3 className="sub-title">{t("Cập nhật booking", "Update booking")}</h3>
+            <div className="inline-form" role="group" aria-label={t("Cập nhật booking", "Update booking")}>
+              <label className="field"><span>{t("Số booking", "Booking no")}</span><input id="booking-no" className="input" value={bookingNo} onChange={(e) => setBookingNo(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <label className="field"><span>{t("Hãng tàu", "Carrier")}</span><input id="booking-carrier" className="input" value={carrier} onChange={(e) => setCarrier(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <label className="field"><span>{t("Tàu", "Vessel")}</span><input id="booking-vessel" className="input" value={vessel} onChange={(e) => setVessel(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <label className="field"><span>{t("Chuyến", "Voyage")}</span><input id="booking-voyage" className="input" value={voyage} onChange={(e) => setVoyage(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ bookingNo, carrier, vessel, voyage }, t("Đã cập nhật booking.", "Booking updated."))}>{t("Lưu booking", "Save booking")}</button>
+            </div>
             {d.note && <p className="detail-note">{t("Ghi chú:", "Notes:")} {d.note}</p>}
           </>
         )}
@@ -446,6 +485,23 @@ export function ShipmentDetailPanel({
                 </table>
               </div>
             )}
+            <h3 className="sub-title">{t("Sửa báo giá", "Edit quotation")}</h3>
+            <div className="quote-editor">
+              {quoteItems.map((it, idx) => (
+                <div key={idx} className="quote-editor-row">
+                  <input className="input" placeholder={t("Hạng mục phí", "Charge item")} value={it.desc} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, desc: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Hạng mục phí", "Charge item")} />
+                  <input className="input" type="number" min={0} step="any" value={it.qty} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, qty: Number(e.target.value) } : x))} disabled={d.stage === "closed"} aria-label={t("Số lượng", "Quantity")} />
+                  <input className="input" placeholder={t("Đơn vị", "Unit")} value={it.unit} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unit: e.target.value } : x))} disabled={d.stage === "closed"} aria-label={t("Đơn vị", "Unit")} />
+                  <input className="input" type="number" min={0} step="any" value={it.unitPrice} onChange={(e) => setQuoteItems(quoteItems.map((x, i) => i === idx ? { ...x, unitPrice: Number(e.target.value) } : x))} disabled={d.stage === "closed"} aria-label={t("Đơn giá", "Unit price")} />
+                  <button type="button" className="btn btn-soft-danger btn-sm" disabled={d.stage === "closed"} onClick={() => setQuoteItems(quoteItems.filter((_, i) => i !== idx))} aria-label={t("Xoá dòng báo giá", "Remove quote line")}>×</button>
+                </div>
+              ))}
+              <div className="inline-form" role="group" aria-label={t("Sửa báo giá", "Edit quotation")}>
+                <button type="button" className="btn btn-outline btn-sm" disabled={d.stage === "closed"} onClick={() => setQuoteItems([...quoteItems, { desc: "", qty: 1, unit: "Cont", unitPrice: 0 }])}>+ {t("Thêm dòng phí", "Add charge line")}</button>
+                <label className="field"><span>{t("Trạng thái báo giá", "Quote status")}</span><select className="input" value={quoteStatus} onChange={(e) => setQuoteStatus(e.target.value)} disabled={d.stage === "closed"}><option value="draft">draft</option><option value="sent">sent</option><option value="accepted">accepted</option><option value="rejected">rejected</option></select></label>
+                <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ quoteStatus, quoteItems: quoteItems.map((it) => ({ ...it, desc: it.desc.trim(), unit: it.unit.trim() })) }, t("Đã cập nhật báo giá.", "Quotation updated."))}>{t("Lưu báo giá", "Save quotation")}</button>
+              </div>
+            </div>
           </>
         )}
 
@@ -458,6 +514,12 @@ export function ShipmentDetailPanel({
               <Info label={t("Cập nhật gần nhất", "Last updated")}>{d.updatedAt}</Info>
             </div>
             {!d.customsDecl && <p className="empty-note">{t("Chưa có tờ khai hải quan cho lô này.", "No customs declaration for this shipment yet.")}</p>}
+            <h3 className="sub-title">{t("Cập nhật hải quan", "Update customs")}</h3>
+            <div className="inline-form" role="group" aria-label={t("Cập nhật hải quan", "Update customs")}>
+              <label className="field"><span>{t("Trạng thái", "Status")}</span><select id="customs-status" className="input" value={customsStatus} onChange={(e) => setCustomsStatus(e.target.value)} disabled={d.stage === "closed"}><option value="pending">pending</option><option value="processing">processing</option><option value="cleared">cleared</option><option value="rejected">rejected</option></select></label>
+              <label className="field"><span>{t("Số tờ khai", "Declaration no")}</span><input id="customs-decl" className="input" value={customsDecl} onChange={(e) => setCustomsDecl(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ customsStatus, customsDecl }, t("Đã cập nhật hải quan.", "Customs updated."))}>{t("Lưu hải quan", "Save customs")}</button>
+            </div>
             <HsCodeCard initialCode={d.hsCode} />
             <RagAskCard />
           </>
@@ -472,6 +534,12 @@ export function ShipmentDetailPanel({
               <div><span>{t("Còn lại", "Remaining")}</span><strong className={outstanding > 0 ? "text-danger" : ""}>{formatVnd(outstanding)}</strong></div>
             </div>
             {d.invoiceAmount === 0 && <p className="empty-note">{t("Lô chưa xuất hoá đơn — thanh toán vẫn được ghi nhận vào “Đã thu”.", "This shipment has no invoice yet — payments are still recorded under “Paid”.")}</p>}
+            <h3 className="sub-title">{t("Cập nhật hoá đơn", "Update invoice")}</h3>
+            <div className="inline-form" role="group" aria-label={t("Cập nhật hoá đơn", "Update invoice")}>
+              <label className="field"><span>{t("Số hoá đơn", "Invoice no")}</span><input id="invoice-no" className="input" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <label className="field"><span>{t("Giá trị (VNĐ)", "Amount (VND)")}</span><input id="invoice-amount" className="input" type="number" min={0} step="any" value={invoiceAmount} onChange={(e) => setInvoiceAmount(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ invoiceNo, invoiceAmount: Math.max(0, Number(invoiceAmount) || 0) }, t("Đã cập nhật hoá đơn.", "Invoice updated."))}>{t("Lưu hoá đơn", "Save invoice")}</button>
+            </div>
 
             <h3 className="sub-title">{t("Lịch sử thanh toán", "Payment history")}</h3>
             {d.payments.length === 0 ? (

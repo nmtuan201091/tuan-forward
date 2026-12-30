@@ -270,12 +270,12 @@ const check = (name, ok, detail = "") => {
   await evaluate(cdp, `(() => { const row = Array.from(document.querySelectorAll('.vt-row')).find(r => r.innerText.includes(${JSON.stringify(newId)})); row.querySelector('.row-actions .btn').click(); return true; })()`);
   await waitFor(`!!document.querySelector('#shipmentForm')`, "edit shipment modal");
   await setVal("#sf-customer", testCustomer + " đã sửa");
-  await setVal("#sf-stage", "docs");
+  await setVal("#sf-stage", "booking");
   await click('button[form="shipmentForm"]');
   const editMsg = await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã cập nhật lô') ? b.textContent : null; })()`, "edit banner");
   check("shipments: update mutation via PATCH /shipments/:id", editMsg.includes(newId), editMsg);
   const editedApi = await apiJson(`/shipments/${newId}`);
-  check("shipments: edited fields persisted (stage docs)", editedApi.body.stage === "docs" && editedApi.body.customer.endsWith("đã sửa"), JSON.stringify({ stage: editedApi.body.stage, customer: editedApi.body.customer }));
+  check("shipments: edited fields persisted (stage booking)", editedApi.body.stage === "booking" && editedApi.body.customer.endsWith("đã sửa"), JSON.stringify({ stage: editedApi.body.stage, customer: editedApi.body.customer }));
 
   /* ---------------- Shipment detail tabs (#4) ---------------- */
   // Mở hồ sơ SHP-261201 (seed) để kiểm tra các tab dữ liệu mẫu

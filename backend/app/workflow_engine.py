@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import models, realtime
@@ -25,6 +25,8 @@ from .workflow_defs import DEFAULT_STEPS, WORKFLOW_DEFS
 logger = logging.getLogger("logiai.workflow")
 
 _PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
+_OUTBOX_TIMESTAMP_FORMAT = "%d/%m/%Y %H:%M:%S"
+OUTBOX_LEASE_SECONDS = 300
 
 
 def _render(template: str, ctx: dict, state: dict) -> str:
@@ -338,8 +340,9 @@ def act_send_email(db, ctx, state, params, actor):
             result = gmail.send_email(to, subject, body)
         except Exception as exc:  # noqa: BLE001
             return "failed", f"Gửi email lỗi: {exc}"[:300], {"to": to, "provider": provider}
-        if result.get("refused"):
-            return "failed", (result.get("message") or "Một số người nhận bị từ chối")[:300], {"to": to, "provider": provider, "messageId": result.get("message_id", ""), "refused": result.get("refused")}
+        if result.get("refused") or result.get("status") == "failed":
+            fallback = "Một số người nhận bị từ chối" if result.get("refused") else "Gửi email thất bại"
+            return "failed", (result.get("message") or fallback)[:300], {"to": to, "provider": provider, "messageId": result.get("message_id", ""), "refused": result.get("refused")}
         return "success", f"Đã gửi email tới {to}", {"to": to, "provider": provider, "messageId": result.get("message_id", "")}
 
 
@@ -564,17 +567,23 @@ def run_workflow(db: Session, wf: models.Workflow, trigger_event: str, context: 
     return run
 
 
-def emit_event(db: Session, event: str, entity_type: str, entity_id: str, context: dict | None, actor) -> list[models.WorkflowRun]:
+def emit_event(
+    db: Session, event: str, entity_type: str, entity_id: str, context: dict | None, actor, *, errors: list[str] | None = None
+) -> list[models.WorkflowRun]:
+    """Chạy các workflow đang bật, ghi exception vào errors khi caller cần theo dõi."""
     workflows = db.scalars(
         select(models.Workflow).where(models.Workflow.active.is_(True), models.Workflow.event == event).order_by(models.Workflow.id)
     ).all()
     runs: list[models.WorkflowRun] = []
     for wf in workflows:
         payload = {**(context or {}), "entityType": entity_type, "entityId": entity_id}
+        workflow_id = wf.id
         try:
             runs.append(run_workflow(db, wf, event, payload, actor))
-        except Exception:  # noqa: BLE001
-            logger.exception("Workflow %s failed on event %s", wf.id, event)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Workflow %s failed on event %s", workflow_id, event)
+            if errors is not None:
+                errors.append(f"Workflow {workflow_id}: {exc}")
             try:
                 db.rollback()
             except Exception:  # noqa: BLE001
@@ -605,7 +614,7 @@ def queue_event(db: Session, event: str, entity_type: str, entity_id: str, conte
         status="pending",
         attempts=0,
         last_error="",
-        created_at=datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+        created_at=datetime.now().strftime(_OUTBOX_TIMESTAMP_FORMAT),
         processed_at="",
     )
     db.add(row)
@@ -614,59 +623,119 @@ def queue_event(db: Session, event: str, entity_type: str, entity_id: str, conte
 
 def dispatch_outbox(db: Session, limit: int | None = None) -> list[models.WorkflowRun]:
     """Dispatch các event pending trong outbox; lỗi sẽ retry tới outbox_max_attempts."""
+    outbox = models.WorkflowEventOutbox
     batch = int(limit or settings.outbox_batch_size or 100)
     max_attempts = max(1, int(settings.outbox_max_attempts or 5))
-    rows = db.scalars(
-        select(models.WorkflowEventOutbox)
-        .where(models.WorkflowEventOutbox.status == "pending", models.WorkflowEventOutbox.attempts < max_attempts)
-        .order_by(models.WorkflowEventOutbox.id)
+    row_ids = db.scalars(
+        select(outbox.id)
+        .where(outbox.status == "pending", outbox.attempts < max_attempts)
+        .order_by(outbox.id)
         .limit(batch)
     ).all()
+    if not row_ids:
+        return []
+
+    # SQLite cần bắt đầu transaction ghi mới, tránh nâng cấp snapshot đọc khi có worker khác ghi.
+    db.commit()
     runs: list[models.WorkflowRun] = []
-    for row in rows:
-        row_id = row.id
-        row.status = "processing"
-        row.attempts += 1
+    for row_id in row_ids:
+        claimed_at = datetime.now().strftime(_OUTBOX_TIMESTAMP_FORMAT)
+        claim = db.execute(
+            update(outbox)
+            .where(outbox.id == row_id, outbox.status == "pending", outbox.attempts < max_attempts)
+            .values(status="processing", attempts=outbox.attempts + 1, processed_at=claimed_at)
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            db.rollback()
+            continue
+        attempts, event, entity_type, entity_id, context, actor_data = db.execute(
+            select(outbox.attempts, outbox.event, outbox.entity_type, outbox.entity_id, outbox.context, outbox.actor)
+            .where(outbox.id == row_id)
+        ).one()
         db.commit()
+
+        last_error = ""
         try:
-            actor = SimpleNamespace(**row.actor) if row.actor else None
-            runs.extend(emit_event(db, row.event, row.entity_type, row.entity_id, row.context or {}, actor))
-            row = db.get(models.WorkflowEventOutbox, row_id)
-            if row is not None:
-                row.status = "done"
-                row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-                row.last_error = ""
-                db.commit()
+            errors: list[str] = []
+            actor = SimpleNamespace(**actor_data) if actor_data else None
+            event_runs = emit_event(db, event, entity_type, entity_id, context or {}, actor, errors=errors)
+            runs.extend(event_runs)
+            failed_run = next((run for run in event_runs if run.status != "success"), None)
+            if failed_run is not None:
+                step = next((step for step in (failed_run.steps or []) if step["status"] == "failed"), None)
+                detail = f"{step['action']}: {step['message']}" if step else failed_run.summary or failed_run.status
+                errors.append(f"Workflow {failed_run.workflow_id} (run {failed_run.id}): {detail}")
+            last_error = " | ".join(errors)
+            # emit_event có thể để lại transaction đọc sau query hoặc refresh run.
+            db.commit()
         except Exception as exc:  # noqa: BLE001
             logger.exception("Outbox event #%s lỗi", row_id)
-            try:
-                db.rollback()
-                row = db.get(models.WorkflowEventOutbox, row_id)
-                if row is not None:
-                    row.last_error = str(exc)[:1000]
-                    row.status = "pending" if row.attempts < max_attempts else "failed"
-                    if row.status == "failed":
-                        row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-                    db.commit()
-            except Exception:  # noqa: BLE001
-                db.rollback()
+            db.rollback()
+            last_error = str(exc) or type(exc).__name__
+
+        status = "done"
+        if last_error:
+            status = "failed" if attempts >= max_attempts else "pending"
+        # Claim hết hạn có thể đã được thu hồi hoặc giao cho lần thử mới.
+        db.execute(
+            update(outbox)
+            .where(outbox.id == row_id, outbox.status == "processing", outbox.attempts == attempts)
+            .values(
+                status=status,
+                processed_at="" if status == "pending" else datetime.now().strftime(_OUTBOX_TIMESTAMP_FORMAT),
+                last_error=last_error[:1000],
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
     return runs
 
 
 def recover_outbox(db: Session) -> int:
-    """Trả các event bị kẹt 'processing' (vd tiến trình bị kill giữa chừng) về hàng đợi khi khởi động."""
+    """Khôi phục các claim đã hết lease, giữ nguyên claim còn hiệu lực."""
+    outbox = models.WorkflowEventOutbox
     max_attempts = max(1, int(settings.outbox_max_attempts or 5))
-    rows = db.scalars(
-        select(models.WorkflowEventOutbox).where(models.WorkflowEventOutbox.status == "processing")
+    rows = db.execute(
+        select(outbox.id, outbox.attempts, outbox.processed_at, outbox.created_at, outbox.last_error)
+        .where(outbox.status == "processing")
+        .order_by(outbox.id)
     ).all()
+    if not rows:
+        return 0
+
+    db.commit()
+    now = datetime.now()
+    cutoff = now - timedelta(seconds=OUTBOX_LEASE_SECONDS)
+    recovered = 0
     for row in rows:
-        row.status = "pending" if row.attempts < max_attempts else "failed"
-        if row.status == "failed":
-            row.processed_at = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            row.last_error = (row.last_error or "Outbox bị kẹt khi khởi động")[:1000]
-    if rows:
-        db.commit()
-    return len(rows)
+        # Các worker cũ chưa ghi processed_at lúc claim.
+        try:
+            claimed_at = datetime.strptime(row.processed_at or row.created_at, _OUTBOX_TIMESTAMP_FORMAT)
+        except ValueError:
+            continue
+        if claimed_at > cutoff:
+            continue
+
+        exhausted = row.attempts >= max_attempts
+        result = db.execute(
+            update(outbox)
+            .where(
+                outbox.id == row.id,
+                outbox.status == "processing",
+                outbox.attempts == row.attempts,
+                outbox.processed_at == row.processed_at,
+            )
+            .values(
+                status="failed" if exhausted else "pending",
+                processed_at=now.strftime(_OUTBOX_TIMESTAMP_FORMAT) if exhausted else "",
+                last_error=(row.last_error or "Outbox lease đã hết hạn")[:1000],
+            )
+            .execution_options(synchronize_session=False)
+        )
+        recovered += result.rowcount
+    db.commit()
+    return recovered
 
 
 def run_scheduled_workflows(db: Session, workflow_ids: list[str]) -> list[models.WorkflowRun]:

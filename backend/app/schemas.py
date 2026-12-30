@@ -269,6 +269,7 @@ class ShipmentPageOut(CamelModel):
 
 
 class ShipmentBase(CamelModel):
+    model_config = ConfigDict(extra="forbid")
     ops_id: str = Field(min_length=1)
     customer: str = Field(min_length=2)
     route: str = Field(min_length=3)
@@ -307,6 +308,7 @@ class ShipmentCreate(ShipmentBase):
 
 
 class ShipmentUpdate(CamelModel):
+    model_config = ConfigDict(extra="forbid")
     ops_id: str | None = None
     customer: str | None = Field(default=None, min_length=2)
     route: str | None = Field(default=None, min_length=3)
@@ -323,6 +325,17 @@ class ShipmentUpdate(CamelModel):
     cbm: float | None = Field(default=None, ge=0)
     note: str | None = None
     stage: str | None = None
+    # Nghiệp vụ ghi trực tiếp trên lô (trước đây chỉ có dữ liệu seed)
+    booking_no: str | None = Field(default=None, max_length=80)
+    carrier: str | None = Field(default=None, max_length=80)
+    vessel: str | None = Field(default=None, max_length=100)
+    voyage: str | None = Field(default=None, max_length=30)
+    quote_status: str | None = Field(default=None, max_length=30)
+    quote_items: list[QuoteItemOut] | None = None
+    customs_status: str | None = Field(default=None, max_length=30)
+    customs_decl: str | None = Field(default=None, max_length=60)
+    invoice_no: str | None = Field(default=None, max_length=60)
+    invoice_amount: float | None = Field(default=None, ge=0)
 
     @field_validator("etd", "eta")
     @classmethod
@@ -340,6 +353,21 @@ class ShipmentUpdate(CamelModel):
         if v is None or v not in STAGES:
             raise ValueError("Chặng không hợp lệ")
         return v
+
+    @field_validator("booking_no", "carrier", "vessel", "voyage", "quote_status", "customs_status", "customs_decl", "invoice_no")
+    @classmethod
+    def _trim_optional_text(cls, v: str | None) -> str | None:
+        return None if v is None else v.strip()
+
+
+class ShipmentReopenIn(CamelModel):
+    reason: str = Field(min_length=5, max_length=500)
+    stage: str = "billed"
+
+    @field_validator("reason", "stage")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
 
 
 # ---------------- Contacts ----------------

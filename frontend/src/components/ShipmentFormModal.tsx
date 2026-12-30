@@ -151,15 +151,27 @@ export function ShipmentFormModal({
             ))}
           </select>
         </Field>
-        <Field label={t("Chặng hiện tại", "Current stage")} htmlFor="sf-stage" error={errors.stage?.message}>
-          <select id="sf-stage" {...register("stage")}>
-            {STAGE_OPTIONS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {stageLabel(s.id)}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!shipment ? (
+          <>
+            <input type="hidden" {...register("stage")} value="new" />
+            <p className="cell-sub form-grid-full">{t("Lô mới luôn bắt đầu ở chặng “Mới tạo”. Chuyển chặng kế tiếp sau khi lưu.", "New shipments always start at “New”. Advance to the next stage after saving.")}</p>
+          </>
+        ) : shipment.stage === "closed" ? (
+          <>
+            <input type="hidden" {...register("stage")} value="closed" />
+            <p className="cell-sub form-grid-full">{t("Lô đã đóng — chỉ có thể mở lại bằng chức năng mở lại lô (Quản trị, kèm lý do).", "This shipment is closed — only an Admin can reopen it with a reason.")}</p>
+          </>
+        ) : (
+          <Field label={t("Chặng hiện tại", "Current stage")} htmlFor="sf-stage" error={errors.stage?.message}>
+            <select id="sf-stage" {...register("stage")}>
+              {STAGE_OPTIONS.filter((_, i) => i === STAGE_OPTIONS.findIndex((x) => x.id === shipment.stage) || i === STAGE_OPTIONS.findIndex((x) => x.id === shipment.stage) + 1).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {stageLabel(s.id)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label={t("Khách hàng", "Customer")} htmlFor="sf-customer" error={errors.customer?.message} className="form-grid-full">
           <input id="sf-customer" type="text" {...register("customer")} placeholder={t("Ví dụ: Điện tử VinaTech Bắc Ninh", "e.g. VinaTech Electronics Bac Ninh")} />
         </Field>

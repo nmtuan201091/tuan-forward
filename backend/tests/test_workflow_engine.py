@@ -1,6 +1,6 @@
 import io
 
-from app import realtime
+from app import gmail, realtime
 
 
 def _find_run(client, headers, **filters):
@@ -132,13 +132,17 @@ def test_document_upload_event_triggers_workflow_and_inactive_skips(client, staf
         assert client.delete(f"/shipments/SHP-261204/documents/{did}", headers=staff).status_code == 204
 
 
-def test_eta_changed_event_triggers_prealert(client, staff, admin):
+def test_eta_changed_event_triggers_prealert(client, staff, admin, monkeypatch):
+    monkeypatch.setattr(gmail, "_ensure_allowed_for_live", lambda: None)
+    monkeypatch.setattr(gmail, "ops_email", lambda: "ops@example.com")
+    monkeypatch.setattr(gmail, "send_email", lambda to, subject, body: {"message_id": "prealert-test", "refused": {}})
     before = client.get("/shipments/SHP-261201", headers=staff).json()["eta"]
     r = client.patch("/shipments/SHP-261201", json={"eta": "31/12/2026"}, headers=staff)
     assert r.status_code == 200
     runs = client.get("/workflows/lwf-prealert/runs", headers=staff).json()
     assert runs and runs[0]["triggerEvent"] == "shipment.eta_changed" and runs[0]["entityId"] == "SHP-261201"
     assert runs[0]["status"] == "success"
+    assert any(step["action"] == "send_email" and step["status"] == "success" for step in runs[0]["steps"])
     notifs = client.get("/notifications", headers=staff).json()
     assert any(n["title"] == "Cập nhật ETA lô SHP-261201" and "31/12/2026" in n["detail"] for n in notifs)
     detail = client.get("/shipments/SHP-261201", headers=staff).json()
@@ -330,12 +334,12 @@ def test_stage_changed_event_triggers_workflow(client, staff):
     ship = client.get("/shipments/SHP-261204", headers=staff).json()
     old_stage = ship["stage"]
     new_stage = "customs" if old_stage != "customs" else "docs"
-    before = client.get("/workflows/lwf-stage-change/runs", headers=staff).json()
+    before = client.get("/workflows/lwf-stage-change/runs?limit=50", headers=staff).json()
     try:
         r = client.patch("/shipments/SHP-261204", json={"stage": new_stage}, headers=staff)
         assert r.status_code == 200, r.text
         assert r.json()["stage"] == new_stage
-        runs = client.get("/workflows/lwf-stage-change/runs", headers=staff).json()
+        runs = client.get("/workflows/lwf-stage-change/runs?limit=50", headers=staff).json()
         assert len(runs) == len(before) + 1
         run = runs[0]
         assert run["triggerEvent"] == "shipment.stage_changed" and run["status"] == "success"

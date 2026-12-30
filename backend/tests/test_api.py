@@ -61,7 +61,7 @@ def test_shipments_list_and_crud_with_rbac(client, admin, staff):
         "grossKg": 100.5,
         "cbm": 2.5,
         "note": "Tạo từ pytest",
-        "stage": "booking",
+        "stage": "new",
     }
     created = client.post("/shipments", json=payload, headers=staff)
     assert created.status_code == 201, created.text
@@ -77,11 +77,11 @@ def test_shipments_list_and_crud_with_rbac(client, admin, staff):
 
     updated = client.patch(
         f"/shipments/{new_ship['id']}",
-        json={"stage": "transit", "customer": "Khách hàng đã sửa"},
+        json={"stage": "booking", "customer": "Khách hàng đã sửa"},
         headers=staff,
     )
     assert updated.status_code == 200
-    assert updated.json()["stage"] == "transit"
+    assert updated.json()["stage"] == "booking"
     assert updated.json()["customer"] == "Khách hàng đã sửa"
 
     # Validate dữ liệu
@@ -281,7 +281,7 @@ def test_soft_delete_trash_restore(client, admin, staff):
         "grossKg": 100.5,
         "cbm": 2.5,
         "note": "test trash",
-        "stage": "booking",
+        "stage": "new",
     }
     created = client.post("/shipments", json=payload, headers=staff).json()
     sid = created["id"]
