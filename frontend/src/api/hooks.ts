@@ -6,6 +6,7 @@ import type {
   Approval,
   ApprovalInput,
   Carrier,
+  CarrierInput,
   Claim,
   ContainerTracking,
   Contact,
@@ -430,6 +431,16 @@ export function useCarriers() {
     queryKey: queryKeys.carriers,
     queryFn: ({ signal }) => apiGet<Carrier[]>("/carriers", signal),
     staleTime: 60_000,
+  });
+}
+
+export function useCreateCarrier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CarrierInput) => apiPost<Carrier>("/carriers", input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.carriers });
+    },
   });
 }
 

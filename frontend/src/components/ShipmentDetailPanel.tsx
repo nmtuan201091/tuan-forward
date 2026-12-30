@@ -7,6 +7,7 @@ import {
   useDecideApproval,
   useDeleteDocument,
   useDeleteTask,
+  useCarriers,
   useRunDocumentOcr,
   useShipmentDetail,
   useUpdateShipment,
@@ -116,6 +117,8 @@ export function ShipmentDetailPanel({
   const deleteDoc = useDeleteDocument(shipmentId);
   const runOcr = useRunDocumentOcr(shipmentId);
   const updateShipment = useUpdateShipment();
+  const carriersQuery = useCarriers();
+  const carriers = carriersQuery.data ?? [];
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>("overview");
@@ -461,7 +464,7 @@ export function ShipmentDetailPanel({
             <h3 className="sub-title">{t("Cập nhật booking", "Update booking")}</h3>
             <div className="inline-form" role="group" aria-label={t("Cập nhật booking", "Update booking")}>
               <label className="field"><span>{t("Số booking", "Booking no")}</span><input id="booking-no" className="input" value={bookingNo} onChange={(e) => setBookingNo(e.target.value)} disabled={d.stage === "closed"} /></label>
-              <label className="field"><span>{t("Hãng tàu", "Carrier")}</span><input id="booking-carrier" className="input" value={carrier} onChange={(e) => setCarrier(e.target.value)} disabled={d.stage === "closed"} /></label>
+              <label className="field"><span>{t("Hãng tàu (mã)", "Carrier code")}</span><input id="booking-carrier" className="input" list="booking-carrier-codes" value={carrier} onChange={(e) => setCarrier(e.target.value)} disabled={d.stage === "closed"} placeholder="MAEU" /><datalist id="booking-carrier-codes">{carriers.map((c) => <option key={c.id} value={c.code}>{c.name}</option>)}</datalist></label>
               <label className="field"><span>{t("Tàu", "Vessel")}</span><input id="booking-vessel" className="input" value={vessel} onChange={(e) => setVessel(e.target.value)} disabled={d.stage === "closed"} /></label>
               <label className="field"><span>{t("Chuyến", "Voyage")}</span><input id="booking-voyage" className="input" value={voyage} onChange={(e) => setVoyage(e.target.value)} disabled={d.stage === "closed"} /></label>
               <button type="button" className="btn btn-primary inline-form-btn" disabled={busy || d.stage === "closed"} onClick={() => void saveShipmentPatch({ bookingNo, carrier, vessel, voyage }, t("Đã cập nhật booking.", "Booking updated."))}>{t("Lưu booking", "Save booking")}</button>

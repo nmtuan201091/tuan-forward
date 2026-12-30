@@ -700,7 +700,6 @@ def create_shipment(
         created_at=now,
         updated_at=now,
         booking_no="",
-        carrier="",
         vessel="",
         voyage="",
         quote_status="draft",
@@ -1476,6 +1475,36 @@ def get_trash(db: Session = Depends(get_db), user=Depends(auth.get_current_user)
 @app.get("/carriers", response_model=list[schemas.CarrierOut])
 def list_carriers(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
     return db.scalars(select(models.Carrier).order_by(models.Carrier.id)).all()
+
+
+@app.post("/carriers", response_model=schemas.CarrierOut, status_code=201)
+def create_carrier(
+    payload: schemas.CarrierCreate,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
+    """Thêm mã hãng tàu thủ công vào danh mục (mã chuẩn hóa uppercase, chống trùng không phân biệt hoa thường)."""
+    code = payload.code.strip().upper()
+    exists = db.scalars(
+        select(models.Carrier).where(func.lower(models.Carrier.code) == code.lower())
+    ).first()
+    if exists is not None:
+        raise HTTPException(409, f"Mã hãng tàu {code} đã tồn tại.")
+    new_id = next_id(db, models.Carrier, "car-", 8)
+    carrier = models.Carrier(
+        id=new_id,
+        name=payload.name.strip(),
+        code=code,
+        category=payload.category.strip(),
+        routes=payload.routes.strip(),
+        status="ok",
+        status_text="Thủ công",
+    )
+    db.add(carrier)
+    log_audit(db, user, "Thêm hãng tàu", "carrier", new_id, {"code": code, "name": carrier.name})
+    db.commit()
+    db.refresh(carrier)
+    return carrier
 
 
 @app.get("/claims", response_model=list[schemas.ClaimOut])

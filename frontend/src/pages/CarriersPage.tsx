@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useCarriers } from "../api/hooks";
+import { useCarriers, useCreateCarrier } from "../api/hooks";
 import type { Carrier } from "../api/types";
-import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
+import { Banner, Field, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { formatMoneyM } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 
@@ -32,7 +32,32 @@ function ScoreBar({ label, score }: { label: string; score: number }) {
 export function CarriersPage() {
   const { t } = useI18n();
   const carriersQuery = useCarriers();
+  const createCarrier = useCreateCarrier();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [newCode, setNewCode] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("Hãng tàu Quốc tế (Sea FCL/LCL)");
+  const [carrierMsg, setCarrierMsg] = useState<string | null>(null);
+  const [carrierErr, setCarrierErr] = useState<string | null>(null);
+
+  const addCarrier = async () => {
+    setCarrierMsg(null);
+    setCarrierErr(null);
+    const code = newCode.trim().toUpperCase();
+    const name = newName.trim();
+    if (code.length < 2 || name.length < 2) {
+      setCarrierErr(t("Nhập mã hãng tàu (≥ 2 ký tự) và tên hãng.", "Enter a carrier code (≥ 2 chars) and name."));
+      return;
+    }
+    try {
+      const created = await createCarrier.mutateAsync({ code, name, category: newCategory.trim() });
+      setCarrierMsg(t("Đã thêm hãng tàu {code}.", "Added carrier {code}.", { code: created.code }));
+      setNewCode("");
+      setNewName("");
+    } catch (err) {
+      setCarrierErr(errorText(err));
+    }
+  };
 
   if (carriersQuery.isLoading) return <LoadingCard text={t("Đang tải đánh giá nhà vận chuyển…", "Loading carrier scorecards…")} />;
   if (carriersQuery.error) {
@@ -55,6 +80,33 @@ export function CarriersPage() {
         title={t("Đánh giá Nhà vận chuyển", "Carrier Scorecards")}
         subtitle={t("Điểm chất lượng dịch vụ theo OTIF, khiếu nại, giá và chứng từ; chẩn đoán rủi ro theo hãng tàu/đại lý.", "Service quality scores across OTIF, claims, price, and documents; risk diagnosis by carrier/agent.")}
       />
+
+      {(carrierMsg || carrierErr) && (
+        <div style={{ marginBottom: 12 }}>
+          {carrierMsg && <Banner kind="success">{carrierMsg}</Banner>}
+          {carrierErr && <Banner kind="error">{carrierErr}</Banner>}
+        </div>
+      )}
+      <section className="card" aria-labelledby="addCarrierTitle" style={{ marginBottom: 16 }}>
+        <header className="card-header">
+          <h2 className="card-title" id="addCarrierTitle">{t("Thêm mã hãng tàu thủ công", "Add carrier code manually")}</h2>
+          <span className="cell-sub">{t("Mã lưu dạng chữ hoa; trùng mã sẽ bị chặn.", "Codes are stored uppercase; duplicates are rejected.")}</span>
+        </header>
+        <div className="card-body inline-form" role="group" aria-label={t("Thêm mã hãng tàu thủ công", "Add carrier code manually")}>
+          <Field label={t("Mã hãng tàu", "Carrier code")} htmlFor="carrier-code">
+            <input id="carrier-code" className="input" value={newCode} onChange={(e) => setNewCode(e.target.value.toUpperCase())} placeholder="MAEU" maxLength={20} />
+          </Field>
+          <Field label={t("Tên hãng tàu", "Carrier name")} htmlFor="carrier-name">
+            <input id="carrier-name" className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Maersk Line Vietnam" maxLength={160} />
+          </Field>
+          <Field label={t("Nhóm dịch vụ", "Service group")} htmlFor="carrier-category">
+            <input id="carrier-category" className="input" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Sea FCL/LCL" maxLength={120} />
+          </Field>
+          <button type="button" className="btn btn-primary inline-form-btn" disabled={createCarrier.isPending} onClick={() => void addCarrier()}>
+            {createCarrier.isPending ? t("Đang lưu…", "Saving…") : t("Thêm hãng tàu", "Add carrier")}
+          </button>
+        </div>
+      </section>
 
       <section className="card" aria-labelledby="carriersTitle">
         <header className="card-header">

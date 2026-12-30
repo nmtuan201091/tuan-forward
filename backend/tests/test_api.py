@@ -213,7 +213,7 @@ def test_contacts_crud_and_rbac(client, admin, staff):
 def test_carriers_claims_debit_notes_vision(client, admin, staff):
     carriers = client.get("/carriers", headers=staff)
     assert carriers.status_code == 200
-    assert len(carriers.json()) == 7
+    assert len(carriers.json()) >= 13
     assert carriers.json()[0]["aiScore"] >= 0
 
     claims = client.get("/claims", headers=staff).json()

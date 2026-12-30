@@ -313,6 +313,7 @@ class ShipmentBase(CamelModel):
     gross_kg: float = Field(default=0, ge=0)
     cbm: float = Field(default=0, ge=0)
     note: str = ""
+    carrier: str = Field(default="", max_length=80)
     stage: str = "new"
 
     @field_validator("etd", "eta")
@@ -512,6 +513,26 @@ class CarrierOut(CamelModel):
     phone: str
     email: str
     ai_diagnosis: str
+
+
+class CarrierCreate(CamelModel):
+    code: str = Field(min_length=2, max_length=20)
+    name: str = Field(min_length=2, max_length=160)
+    category: str = Field(default="", max_length=120)
+    routes: str = Field(default="", max_length=240)
+
+    @field_validator("code")
+    @classmethod
+    def _check_code(cls, v: str) -> str:
+        v = (v or "").strip().upper()
+        if not re.match(r"^[A-Z0-9._-]{2,20}$", v):
+            raise ValueError("Mã hãng tàu chỉ gồm chữ, số, dấu chấm/gạch, 2–20 ký tự")
+        return v
+
+    @field_validator("name", "category", "routes")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
 
 
 class ClaimOut(CamelModel):

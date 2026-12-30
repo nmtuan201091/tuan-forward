@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { useCarriers } from "../api/hooks";
 import type { Operation, Shipment, ShipmentInput } from "../api/types";
 import { useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageLabel } from "../lib/shipment";
@@ -14,7 +15,8 @@ function makeShipmentFormSchema(translate: (vi: string, en: string) => string) {
     opsId: z.string().min(1, translate("Chọn mảng vận hành", "Select an operating area")),
     customer: z.string().trim().min(2, translate("Nhập tên khách hàng (≥ 2 ký tự)", "Enter customer name (≥ 2 characters)")),
     route: z.string().trim().min(3, translate("Nhập tuyến (ví dụ: Hải Phòng → Los Angeles)", "Enter route (e.g. Hai Phong → Los Angeles)")),
-    mode: z.string().trim().min(2, translate("Nhập phương thức (ví dụ: FCL 2×40'HC)", "Enter mode (e.g. FCL 2×40'HC)")),
+    mode: z.string().trim().min(2, translate("Nhập phương thức (ví dụ: FCL 2×40'HC)", "Enter mode (e.g. FCL 2'40HC)")),
+    carrier: z.string(),
     service: z.string(),
     incoterm: z.string(),
     etd: z.string().regex(datePattern, translate("Định dạng dd/mm/yyyy", "Format dd/mm/yyyy")),
@@ -41,6 +43,7 @@ function defaultsFor(opsId: string, shipment?: Shipment | null): ShipmentFormVal
       customer: shipment.customer,
       route: shipment.route,
       mode: shipment.mode,
+      carrier: shipment.carrier || "",
       service: shipment.service,
       incoterm: shipment.incoterm,
       etd: shipment.etd,
@@ -60,6 +63,7 @@ function defaultsFor(opsId: string, shipment?: Shipment | null): ShipmentFormVal
     customer: "",
     route: "",
     mode: "",
+    carrier: "",
     service: "FCL export",
     incoterm: "FOB",
     etd: "",
@@ -95,6 +99,8 @@ export function ShipmentFormModal({
   onSubmit: (values: ShipmentInput) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const carriersQuery = useCarriers();
+  const carriers = carriersQuery.data ?? [];
   const schema = useMemo(() => makeShipmentFormSchema(t), [t]);
   const {
     register,
@@ -174,6 +180,15 @@ export function ShipmentFormModal({
         )}
         <Field label={t("Khách hàng", "Customer")} htmlFor="sf-customer" error={errors.customer?.message} className="form-grid-full">
           <input id="sf-customer" type="text" {...register("customer")} placeholder={t("Ví dụ: Điện tử VinaTech Bắc Ninh", "e.g. VinaTech Electronics Bac Ninh")} />
+        </Field>
+        <Field label={t("Hãng tàu (mã)", "Carrier code")} htmlFor="sf-carrier" error={errors.carrier?.message}>
+          <input id="sf-carrier" type="text" list="sf-carrier-codes" {...register("carrier")} placeholder="MAEU" />
+          <datalist id="sf-carrier-codes">
+            {carriers.map((c) => (
+              <option key={c.id} value={c.code}>{c.name}</option>
+            ))}
+          </datalist>
+          <span className="cell-sub">{t("Chọn trong danh sách hoặc nhập mã thủ công", "Pick from the list or type a code manually")}</span>
         </Field>
         <Field label={t("Tuyến", "Route")} htmlFor="sf-route" error={errors.route?.message}>
           <input id="sf-route" type="text" {...register("route")} placeholder={t("Hải Phòng → Los Angeles", "Hai Phong → Los Angeles")} />

@@ -623,10 +623,10 @@ const check = (name, ok, detail = "") => {
 
   /* ---------------- Carriers ---------------- */
   await go("carriers");
-  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 7`, "carriers");
+  await waitFor(`document.querySelectorAll('.data-table tbody tr').length === 13`, "carriers");
   await clickText(".data-table tbody tr:first-child button", "Xem chẩn đoán");
   await waitFor(`!!document.querySelector('.carrier-diagnosis')`, "carrier diagnosis");
-  check("carriers: 7 carriers + diagnosis panel", (await evaluate(cdp, `document.querySelectorAll('.score-row').length`)) === 4);
+  check("carriers: 13 carriers + diagnosis panel", (await evaluate(cdp, `document.querySelectorAll('.score-row').length`)) === 4);
   await shot("carriers-light");
 
   /* ---------------- Contacts ---------------- */

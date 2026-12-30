@@ -804,6 +804,60 @@
       "phone": "0909 331 742",
       "email": "lan.ht@tancang3pl.vn",
       "aiDiagnosis": "Độ chính xác tồn kho đạt 99.8%. Hệ thống quét mã vạch & camera cửa xuất đồng bộ mượt mà với TunForwarder Vision."
+    },
+    {
+      "id": "car-08",
+      "name": "MSC Mediterranean Shipping Company",
+      "code": "MSCU",
+      "category": "Hãng tàu Quốc tế (Sea FCL/LCL)",
+      "routes": "Cái Mép / Hải Phòng → EU / US / Địa Trung Hải",
+      "status": "ok",
+      "statusText": "Đối tác mới"
+    },
+    {
+      "id": "car-09",
+      "name": "Ocean Network Express (ONE)",
+      "code": "ONEY",
+      "category": "Hãng tàu Quốc tế (Sea FCL/LCL)",
+      "routes": "Hải Phòng / Cái Mép → Mỹ / Nhật / Châu Âu",
+      "status": "ok",
+      "statusText": "Đối tác mới"
+    },
+    {
+      "id": "car-10",
+      "name": "Hapag-Lloyd Việt Nam",
+      "code": "HLCU",
+      "category": "Hãng tàu Quốc tế (Sea FCL)",
+      "routes": "Hải Phòng / Cái Mép → EU / US / Singapore",
+      "status": "ok",
+      "statusText": "Đối tác mới"
+    },
+    {
+      "id": "car-11",
+      "name": "Evergreen Marine Corp",
+      "code": "EGLV",
+      "category": "Hãng tàu Quốc tế (Sea FCL/LCL)",
+      "routes": "Hải Phòng / Cái Mép → Châu Á / Mỹ / EU",
+      "status": "ok",
+      "statusText": "Đối tác mới"
+    },
+    {
+      "id": "car-12",
+      "name": "Yang Ming Marine Transport",
+      "code": "YMLU",
+      "category": "Hãng tàu Quốc tế (Sea FCL)",
+      "routes": "Cái Mép / Hải Phòng → US / Châu Á",
+      "status": "ok",
+      "statusText": "Đối tác mới"
+    },
+    {
+      "id": "car-13",
+      "name": "HMM (Hyundai Merchant Marine)",
+      "code": "HMMU",
+      "category": "Hãng tàu Quốc tế (Sea FCL)",
+      "routes": "Hải Phòng / Cái Mép → EU / US / Hàn Quốc",
+      "status": "ok",
+      "statusText": "Đối tác mới"
     }
   ],
   "claims": [

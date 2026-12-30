@@ -303,6 +303,13 @@ export interface ContactInput {
   relatedShipments: string[];
 }
 
+export interface CarrierInput {
+  code: string;
+  name: string;
+  category?: string;
+  routes?: string;
+}
+
 export interface Carrier {
   id: string;
   name: string;
