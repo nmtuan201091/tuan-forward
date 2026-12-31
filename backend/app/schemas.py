@@ -270,6 +270,7 @@ class ShipmentDocumentOut(CamelModel):
     shipment_id: str
     name: str
     kind: str
+    category: str = "other"
     size: int
     content_type: str
     uploaded_at: str
@@ -459,6 +460,7 @@ class ShipmentUpdate(CamelModel):
     customs_decl: str | None = Field(default=None, max_length=60)
     invoice_no: str | None = Field(default=None, max_length=60)
     invoice_amount: float | None = Field(default=None, ge=0)
+    pod_exception_reason: str | None = Field(default=None, max_length=500)
 
     @field_validator("etd", "eta")
     @classmethod
@@ -656,16 +658,43 @@ class ClaimOut(CamelModel):
     id: str
     date: str
     shipment: str
+    shipment_id: str | None = None
     vendor: str
     type: str
     severity: str
     desc: str
     value_m: str
     status: str
+    version: int = 1
+    updated_at: str = ""
+    updated_by: str = ""
+
+
+class ClaimCreate(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    shipment_id: str = Field(min_length=1, max_length=40)
+    vendor: str = Field(default="", max_length=200)
+    type: str = Field(min_length=2, max_length=160)
+    severity: Literal["low", "medium", "high"] = "medium"
+    desc: str = Field(min_length=5, max_length=2000)
+    value_m: str = Field(default="", max_length=40)
+
+    @field_validator("shipment_id", "vendor", "type", "desc", "value_m")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
 
 
 class ClaimUpdate(CamelModel):
+    model_config = ConfigDict(extra="forbid")
     status: Literal["open", "in_progress", "closed"]
+    reason: str = Field(default="", max_length=500)
+    expected_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, v: str) -> str:
+        return (v or "").strip()
 
 
 class DebitNoteItemOut(CamelModel):
@@ -835,6 +864,7 @@ class NotificationOut(CamelModel):
     kind: str
     read: bool
     role: str
+    shipment_id: str | None = None
 
 
 class NotificationUpdate(CamelModel):

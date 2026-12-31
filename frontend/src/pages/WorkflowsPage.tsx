@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { useRunWorkflow, useUpdateWorkflow, useWorkflowRunsFor, useWorkflows } from "../api/hooks";
+import { useRunWorkflow, useShipmentsInfinite, useUpdateWorkflow, useWorkflowRunsFor, useWorkflows } from "../api/hooks";
 import type { Workflow } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { GmailCard } from "../components/GmailCard";
@@ -60,9 +60,18 @@ export function WorkflowsPage() {
   const workflowsQuery = useWorkflows();
   const updateWorkflow = useUpdateWorkflow();
   const runWorkflow = useRunWorkflow();
+  const shipmentsQuery = useShipmentsInfinite({ pageSize: 200 });
+  const shipments = (shipmentsQuery.data?.pages ?? []).flatMap((p) => p.items);
+  const [runShipmentId, setRunShipmentId] = useState("");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [openLogs, setOpenLogs] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (shipments.length > 0 && !shipments.some((s) => s.id === runShipmentId)) {
+      setRunShipmentId(shipments[0].id);
+    }
+  }, [shipments, runShipmentId]);
 
   if (workflowsQuery.isLoading) return <LoadingCard text={t("Đang tải quy trình tự động hóa…", "Loading automation workflows…")} />;
   if (workflowsQuery.error) {
@@ -96,8 +105,12 @@ export function WorkflowsPage() {
   const run = async (wf: Workflow) => {
     setErrors((e) => ({ ...e, [wf.id]: "" }));
     setMessages((m) => ({ ...m, [wf.id]: "" }));
+    if (!runShipmentId) {
+      setErrors((e) => ({ ...e, [wf.id]: t("Phải chọn lô hàng để chạy thử quy trình.", "Select a shipment before test-running the workflow.") }));
+      return;
+    }
     try {
-      const res = await runWorkflow.mutateAsync(wf.id);
+      const res = await runWorkflow.mutateAsync({ id: wf.id, shipmentId: runShipmentId });
       if (res.run && res.run.status === "failed") {
         setErrors((e) => ({ ...e, [wf.id]: res.message }));
       } else {
@@ -115,6 +128,19 @@ export function WorkflowsPage() {
         subtitle={t("Bật/tắt quy trình và chạy thử thật (audit/task/thông báo; chạy thử không gửi email thật). Sự kiện thật: upload tài liệu, đổi ETA, đối soát Debit Note — có thể gửi email tới GMAIL_OPS_EMAIL nếu đã cấu hình Gmail. Tắt/bật yêu cầu Quản trị.", "Enable/disable workflows and run real tests (audit/task/notification; test runs never send real email). Real events: document upload, ETA change, Debit Note reconciliation — email may be sent to GMAIL_OPS_EMAIL if Gmail is configured. Toggling requires Admin.")}
         badge={<span className="badge badge-info">{activeCount}/{workflows.length} {t("đang bật", "enabled")}</span>}
       />
+
+      <section className="card" aria-labelledby="wfRunShipmentTitle" style={{ marginBottom: 12 }}>
+        <div className="card-body inline-form" role="group" aria-label={t("Chọn lô chạy thử", "Select test-run shipment")}>
+          <label className="field" htmlFor="wf-run-shipment">
+            <span id="wfRunShipmentTitle">{t("Lô hàng chạy thử (bắt buộc)", "Test-run shipment (required)")}</span>
+            <select id="wf-run-shipment" className="input" value={runShipmentId} onChange={(e) => setRunShipmentId(e.target.value)}>
+              {shipments.length === 0 && <option value="">{t("Không có lô trong phạm vi", "No shipments in scope")}</option>}
+              {shipments.map((s) => <option key={s.id} value={s.id}>{s.id} — {s.customer}</option>)}
+            </select>
+          </label>
+          <span className="cell-sub">{t("Chỉ chọn được lô trong phạm vi tài khoản; workflow tắt chỉ admin chạy được.", "Only in-scope shipments are selectable; inactive workflows can only be test-run by admins.")}</span>
+        </div>
+      </section>
 
       {!isAdmin && (
         <Banner kind="info">{t("Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.", "You are in the Staff role — you can view and test-run workflows, but cannot enable/disable them.")}</Banner>
@@ -158,7 +184,7 @@ export function WorkflowsPage() {
                   disabled={runWorkflow.isPending}
                   onClick={() => void run(wf)}
                 >
-                  {runWorkflow.isPending && runWorkflow.variables === wf.id ? t("Đang chạy…", "Running…") : t("Chạy thử", "Test run")}
+                  {runWorkflow.isPending && runWorkflow.variables?.id === wf.id ? t("Đang chạy…", "Running…") : t("Chạy thử", "Test run")}
                 </button>
               </div>
             </header>

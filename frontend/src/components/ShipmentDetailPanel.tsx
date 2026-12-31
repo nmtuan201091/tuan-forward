@@ -224,6 +224,7 @@ export function ShipmentDetailPanel({
   const [apNote, setApNote] = useState("");
   // Form tài liệu
   const [file, setFile] = useState<File | null>(null);
+  const [docCategory, setDocCategory] = useState("other");
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Form nghiệp vụ lô: booking / báo giá / hải quan / hoá đơn
   const [bookingNo, setBookingNo] = useState("");
@@ -456,7 +457,7 @@ export function ShipmentDetailPanel({
       setError(t("Chọn tệp trước khi tải lên.", "Choose a file before uploading."));
       return;
     }
-    const ok = await run(() => uploadDoc.mutateAsync(file), t("Đã tải lên tài liệu \"{name}\".", "Document \"{name}\" uploaded.", { name: file.name }));
+    const ok = await run(() => uploadDoc.mutateAsync({ file, category: docCategory }), t("Đã tải lên tài liệu \"{name}\".", "Document \"{name}\" uploaded.", { name: file.name }));
     if (ok) {
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -920,6 +921,17 @@ export function ShipmentDetailPanel({
                 aria-label={t("Chọn tệp tài liệu để tải lên", "Choose document file to upload")}
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
+              <select className="input" aria-label={t("Loại chứng từ", "Document category")} value={docCategory} onChange={(e) => setDocCategory(e.target.value)}>
+                <option value="other">{t("Khác", "Other")}</option>
+                <option value="invoice">{t("Hoá đơn", "Invoice")}</option>
+                <option value="packing_list">{t("Packing list", "Packing list")}</option>
+                <option value="bl">B/L</option>
+                <option value="booking">Booking</option>
+                <option value="co">C/O</option>
+                <option value="pod">POD</option>
+                <option value="pod_discrepancy">{t("POD sai lệch", "POD discrepancy")}</option>
+                <option value="customs">{t("Hải quan", "Customs")}</option>
+              </select>
               <button type="button" className="btn btn-primary btn-sm" disabled={busy || !file} onClick={() => void handleUpload()}>
                 {busy ? t("Đang tải lên…", "Uploading…") : t("Tải lên tài liệu", "Upload document")}
               </button>

@@ -61,6 +61,13 @@ def test_full_lifecycle_new_to_closed_reopen_and_restore(client, admin, staff):
     up = client.post(f"/shipments/{sid}/documents", files={"file": ("lifecycle.txt", b"lifecycle doc", "text/plain")}, headers=staff)
     assert up.status_code == 201
     doc_id = up.json()["id"]
+    pod = client.post(
+        f"/shipments/{sid}/documents",
+        files={"file": ("lifecycle-pod.txt", b"POD: receiver signed, seal OK, cartons 10", "text/plain")},
+        data={"category": "pod"},
+        headers=staff,
+    )
+    assert pod.status_code == 201 and pod.json()["category"] == "pod", pod.text
     rem = client.post(f"/shipments/{sid}/deadlines/remind", json={"key": f"task:{task_id}"}, headers=admin)
     assert rem.status_code == 200 and rem.json()["recipient"]["username"] == "user"
 

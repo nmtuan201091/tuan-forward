@@ -187,12 +187,16 @@ class Claim(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     date: Mapped[str] = mapped_column(String(30), default="")
     shipment: Mapped[str] = mapped_column(String(160), default="")
+    shipment_id: Mapped[str | None] = mapped_column(ForeignKey("shipments.id", ondelete="SET NULL"), nullable=True, index=True)
     vendor: Mapped[str] = mapped_column(String(200), default="")
     type: Mapped[str] = mapped_column(String(160), default="")
     severity: Mapped[str] = mapped_column(String(20), default="medium")
     desc: Mapped[str] = mapped_column("description", Text, default="")
     value_m: Mapped[str] = mapped_column(String(40), default="")
     status: Mapped[str] = mapped_column(String(30), default="open")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    updated_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class DebitNote(Base):
@@ -314,6 +318,7 @@ class ShipmentDocument(Base):
     shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(260))
     kind: Mapped[str] = mapped_column(String(20), default="file")
+    category: Mapped[str] = mapped_column(String(30), default="other", server_default="other")
     size: Mapped[int] = mapped_column(Integer, default=0)
     content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
     storage_key: Mapped[str] = mapped_column(String(400), default="")
@@ -364,6 +369,7 @@ class Notification(Base):
     kind: Mapped[str] = mapped_column(String(30), default="info")
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     role: Mapped[str] = mapped_column(String(20), default="all")
+    shipment_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
 
 
 class User(Base):

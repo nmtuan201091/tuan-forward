@@ -31,7 +31,17 @@ def _create(client, staff, **over):
 
 
 def _advance_to_closed(client, staff, sid):
-    for stage in ["booking", "docs", "customs", "transit", "delivered", "billed", "closed"]:
+    for stage in ["booking", "docs", "customs", "transit"]:
+        r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
+        assert r.status_code == 200, (stage, r.text)
+    pod = client.post(
+        f"/shipments/{sid}/documents",
+        files={"file": ("p1-pod.txt", b"POD signed OK", "text/plain")},
+        data={"category": "pod"},
+        headers=staff,
+    )
+    assert pod.status_code == 201, pod.text
+    for stage in ["delivered", "billed", "closed"]:
         r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
         assert r.status_code == 200, (stage, r.text)
 
@@ -48,8 +58,18 @@ def test_stage_state_machine_new_only_adjacent_and_reopen(client, admin, staff):
     assert ok.status_code == 200 and ok.json()["stage"] == "booking"
     backward = client.patch(f"/shipments/{sid}", json={"stage": "new"}, headers=staff)
     assert backward.status_code == 422
-    # đi tiếp booking→docs→...→closed
-    for stage in ["docs", "customs", "transit", "delivered", "billed", "closed"]:
+    # đi tiếp booking→docs→customs→transit, cần POD hợp lệ trước delivered
+    for stage in ["docs", "customs", "transit"]:
+        r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
+        assert r.status_code == 200, (stage, r.text)
+    pod = client.post(
+        f"/shipments/{sid}/documents",
+        files={"file": ("state-pod.txt", b"POD signed OK", "text/plain")},
+        data={"category": "pod"},
+        headers=staff,
+    )
+    assert pod.status_code == 201, pod.text
+    for stage in ["delivered", "billed", "closed"]:
         r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
         assert r.status_code == 200, (stage, r.text)
     # lô closed: mọi PATCH bị chặn, kể cả đổi stage

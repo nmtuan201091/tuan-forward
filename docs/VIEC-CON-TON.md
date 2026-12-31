@@ -1,6 +1,6 @@
 # Việc còn tồn — TunForwarder
 
-Cập nhật: **28/12/2026** (bổ sung **RAG hybrid BM25 + embedding/vector in-memory + ingest ECUS CSV/TSV/JSON/XLSX**, **i18n toàn giao diện VI/EN**, **production hardening: outbox bền, Idempotency-Key, Redis pub/sub tùy chọn, backup scheduler, `/ready`/`/metrics`**, migration 10; trước đó: OCR Tesseract local, tra cứu mã HS, POC RAG, workflow engine + SSE, Gmail POC, CI, backup, feature parity, `/login`, `/users`; còn cross-browser/screen reader, nghiệm thu Docker/Keycloak/S3/Redis thật, vector DB chuyên dụng).
+Cập nhật: **31/12/2026** (bổ sung mục "Còn tồn sau đối chiếu goskyvn + vnhscode" cuối file — backlog nâng cấp theo nền **React**; trước đó: RAG hybrid BM25 + embedding/vector in-memory + ingest ECUS CSV/TSV/JSON/XLSX, i18n toàn giao diện VI/EN, production hardening: outbox bền, Idempotency-Key, Redis pub/sub tùy chọn, backup scheduler, `/ready`/`/metrics`, migration 10; OCR Tesseract local, tra cứu mã HS, POC RAG, workflow engine + SSE, Gmail POC, CI, backup, feature parity, `/login`, `/users`; còn cross-browser/screen reader, nghiệm thu Docker/Keycloak/S3/Redis thật, vector DB chuyên dụng).
 
 > Tiếp tục trên Windows + danh sách việc còn tồn dạng bàn giao (baseline test, Gmail thật, CI/CD, RAG, Docker…): **[TIEP-TUC-WINDOWS.md](TIEP-TUC-WINDOWS.md)**. Hướng dẫn Gmail: **[GMAIL.md](GMAIL.md)**.
 Đây là danh sách việc còn lại đã thống nhất với người dùng; đánh dấu `[x]` khi xong và ghi rõ đã kiểm chứng thế nào.
@@ -169,3 +169,63 @@ Cập nhật: **28/12/2026** (bổ sung **RAG hybrid BM25 + embedding/vector in-
 - Outbox worker: docker-compose bật `OUTBOX_DISPATCH_SECONDS=30`; lease 300s; retry/failed; recovery.
 - Nghiệm thu: `tests/test_p1_storage_lifecycle.py` (full new→closed, reopen, xoá/khôi phục, CFS/SI, deadline, payment/approval/document, storage failure), test idempotency/overpay/approval policy; E2E 107 cập nhật 2 cấp khác người + staff requester thu hồi.
 - Kết quả: backend **160 passed** SQLite & PostgreSQL (17 migration, `alembic check` sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
+
+## Còn tồn sau đối chiếu goskyvn.com + vnhscode.com (31/12/2026) — triển khai trên React
+
+Nguồn phân tích: [reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md](../reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md). Nguyên tắc: **toàn bộ UI mới làm trong `frontend/` bằng React** (React 19 + Vite 6 + TypeScript strict + TanStack Query v5 + TanStack Table v8 + React Hook Form + Zod v4 + React Router v7). Không dựng trang tĩnh/vanilla JS mới; không thêm UI library ngoài các thư viện đang có nếu không thật cần.
+
+### Nguyên tắc hiện thực React (áp dụng cho mọi việc dưới đây)
+
+- **Route:** thêm vào `frontend/src/router.tsx`, dùng `lazy()` + `Suspense` như 10 trang hiện có; màn nội bộ bọc trong nhánh `RequireAuth` + `AppLayout`; màn công khai đặt ngoài `RequireAuth`.
+- **Dữ liệu:** thêm type vào `src/api/types.ts`, hàm gọi trong `src/api/client.ts`, hook TanStack Query (`useQuery`/`useMutation`) trong `src/api/hooks.ts`, query key theo module; **mock phải song song** trong `src/api/mockApi.ts` để `VITE_USE_MOCK=true` vẫn chạy.
+- **Form:** React Hook Form + Zod v4; schema và thông báo lỗi dùng `useI18n()` (VI/EN), không viết chuỗi cứng một ngôn ngữ.
+- **UI:** dùng component/class hiện có (`components/ui.tsx`, `styles/app.css`) để giữ light/dark, responsive 390→1440, contrast AA, focus trap modal, keyboard.
+- **Không lưu dữ liệu nghiệp vụ dùng chung trong `localStorage`**: lịch sử báo giá, thư viện giá, khách hàng phải server-side + RBAC + audit. `localStorage` chỉ cho tuỳ chọn cá nhân (ngôn ngữ, theme, tên/viết tắt sales nếu muốn).
+- **Trạng thái server là nguồn sự thật:** mutation invalidate query key liên quan (`shipments`, `quotes`, `notifications`, `workflow-runs`…), không tự tính lại tổng tiền ở nhiều nơi; server trả totals.
+- **Xuất file/in:** component `QuotePreviewSheet` render A4; dùng `window.print()` + CSS `@page`/`@media print` (ưu tiên, không thêm dependency); nếu cần PDF tải về mới cân nhắc `react-to-print`/render server.
+
+### P0 — Quote engine (ưu tiên trước, tận dụng hạ tầng sẵn có)
+
+- [ ] **Backend + type:** migration `quotes` (header: số báo giá, khách, sales, rep initials, Incoterms, method/cont/weight/CBM, POL/POD, carrier, ETD, transit, schedule, free time, payment terms, hiệu lực, tiền tệ, tỷ giá, discount, VAT, remarks, trạng thái, version) + `quote_lines` (segment origin/freight/destination, desc, qty, unit, currency, unitPrice, responsibility, optional, incoterm, sort) + `quote_versions` + `fx_rates`; `src/api/types.ts` thêm `Quote`, `QuoteLine`, `QuoteVersion`, `FxRate`.
+- [ ] **Hook React:** `quotes` query keys (`useQuotes`, `useQuote`, `useCreateQuote`, `useUpdateQuote`, `useDuplicateQuote`, `useSendQuote`, `useDeleteQuote`, `useQuoteVersions`, `usePriceLibrary`); mock parity; invalidation đúng sau mutation.
+- [ ] **Màn `/quotes` (danh sách + follow-up)** và `/quotes/:id` (workbench) — lazy route, menu sidebar, ẩn với staff nếu chưa có quyền; nút mở từ tab **Báo giá** của `ShipmentDetailPanel` thay vì nhập liệu hai nơi.
+- [ ] **Component workbench:** `QuoteHeaderCard`, `QuoteCargoCard` (FCL/LCL/AIR/ROAD/LTL, cont, truck, CBM, gross weight, pricing unit, volumetric ratio, min charge, weight bands), `QuoteRouteCard` (POL/POD + swap, carrier, ETD, transit, schedule, free time, payment, validity + nút nhanh 3/7/15 ngày).
+- [ ] **`QuoteIncotermMatrix`:** chọn vai trò người mua/người bán, tự map Seller/Buyer theo Incoterms 2020, badge Included/Excluded/Missing, cho sửa tay; cảnh báo nội tuyến (thiếu tên khách, thiếu initials, CIF thiếu bảo hiểm) hiển thị cạnh nút xuất, không chặn lưu.
+- [ ] **`QuoteChargeTable`:** nhóm chặng ① ② ③, chọn segment, thêm/xoá/sắp xếp dòng, tìm phí từ thư viện (datalist/chip), dòng tự định nghĩa, undo trong phiên; hiển thị subtotal từng nhóm + tỷ trọng % chi phí.
+- [ ] **`QuoteDiscountTaxCard`:** chiết khấu %/số tiền → VAT, scope all/VND, nút nhanh 0/2/5/10% và VAT 0/8/10%; hiển thị rõ thứ tự chiết khấu trước thuế sau; server tính tổng.
+- [ ] **`QuoteFxCard`:** đồng tiền hiển thị USD/CNY/VND/THB, tỷ giá sửa được, tổng theo nguyên tệ + tổng quy đổi; mỗi dòng giữ tiền tệ gốc.
+- [ ] **`QuoteRemarksCard`:** remarks tự sinh theo Incoterms; tự cập nhật khi đổi phí/điều kiện, **ngưng tự cập nhật khi người dùng sửa tay** (state `manualRemarks` + nút "Tạo lại").
+- [ ] **`QuotePreviewSheet` + in/PDF:** header công ty, Ref, ngày lập/hiệu lực, tuyến, hãng/transit/lịch tàu, bảng phí, subtotal, tổng quy đổi, tỷ giá, terms, chữ ký, MST; CSS `@media print`/`@page A4` ẩn nav/button. Thêm nút **In/PDF** và **Gửi email** (dùng lại Gmail connector).
+- [ ] **Số báo giá & trạng thái:** format `QT-YYYYMMDD-{initials}-{seq}`; trạng thái draft/sent/accepted/rejected/expired; lịch sử phiên bản xem được trong tab riêng; nhắc hết hạn dùng lại deadline + notification/SSE + workflow `quote.expiring` (không viết cơ chế nhắc mới).
+- [ ] **Validation + test:** Zod schema cho form; thêm kịch bản E2E CDP (tạo báo giá → thêm dòng → đổi Incoterms → chiết khấu/VAT → xuất hiện preview → reload còn dữ liệu → nhân viên không có quyền bị chặn) và giữ mock parity; `npm run typecheck` + `npm run build` PASS.
+- [ ] **i18n:** mọi nhãn VI/EN qua `useI18n`; nếu làm khách Trung thì bổ sung `zh` vào `src/lib/lang.ts`/`i18n.ts` sau khi chốt phạm vi (hiện chỉ VI/EN).
+
+### P1 — Front-office, AI hải quan & sales
+
+- [ ] **Thư viện giá server-side:** mở rộng `RateCard`/bảng giá theo tuyến, cont, truck theo cảng, bậc thông quan, bậc trọng lượng, phí tối thiểu; trang `/price-library` React (bảng + modal sửa), chỉ admin sửa, staff xem; **không** dùng localStorage.
+- [ ] **Dữ liệu biểu thuế HS:** nâng `backend` từ 12 mã mẫu lên nguồn 8 số (MFN, VAT, ACFTA/RCEP, kiểm dịch/CITES, mô tả zh/en/vi, ngày rà soát); cập nhật `HsCodeCard` hiển thị thuế suất/FTA/cảnh báo + link tra cứu; thêm trang tra cứu công khai bằng React nếu cần SEO.
+- [ ] **Rule engine thông quan (backend trước, UI sau):** input HS + tên hàng + công dụng + điều kiện → giấy phép/kiểm tra, checklist chứng từ, ghi chú rủi ro, mô tả VNACCS; component `ComplianceCheckResult` + form RHF; không giao kết luận pháp lý cuối cùng, luôn ghi nguồn/ngày rà soát/miễn trừ.
+- [ ] **Máy tính thuế landed:** component `LandedTaxCalculator` (CIF/FOB/EXW, ngày tính thuế, trị giá USD, tiền tệ, tỷ giá Vietcombank sửa được, MFN/AD-safeguard/TTĐB/VAT, so sánh có/không C/O, công thức minh bạch); kết quả từ API, không tính trùng ở client.
+- [ ] **OCR có cấu trúc:** mở rộng schema trích xuất Invoice/Packing List (số HĐ, ngày, bán/mua, mô tả, qty, đơn giá, trị giá, GW, CBM, HS gợi ý) + confidence; UI trong tab Tài liệu dùng form RHF xem/sửa/duyệt từng trường trước khi map vào lô.
+- [ ] **AI tools công khai (nếu làm):** `ToolsPage`, `HsCodeAiTool`, `DutyCalculatorTool`, `CustomsRiskTool`, `FileAnalyzerTool`, `CustomsAdvisor` — React components, dùng chung API/rule với back-office, KHÔNG gửi dữ liệu khách ra LLM ngoài nếu chưa có đồng ý/che dữ liệu.
+- [ ] **Workflow contract UI:** mở rộng `WorkflowsPage`/type workflow thêm `inputSchema`, `outputSchema`, `riskLevel`, `skill`, `subagent`; modal chạy + report; `/workflows/history` React lọc theo `workflowId` + `riskLevel`, xem report, xoá (admin), **xuất JSON bằng Blob**; role viewer chỉ xem/export. Tận dụng engine/outbox/audit hiện có.
+- [ ] **Paste inquiry → tự điền:** textarea + parser local (không gọi LLM mặc định) → preview các trường nhận diện → xác nhận rồi prefill form RHF; nếu bật AI thì phải có bước đồng ý và ghi log.
+- [ ] **Tiện ích sales:** modal `LoadCalculator` (kích thước thùng → thể tích/trọng lượng/loại cont), `QuoteCompareDialog` (LTL/FTL/biển/bay), `QuoteFollowupBoard` (khách cần nhắc, đã chốt, hết hạn) — tất cả dùng dữ liệu quote server.
+- [ ] **Công khai & SEO:** thêm nhánh route public trong `router.tsx` (ví dụ `/site`, `/quote-request`) **ngoài** `RequireAuth`, layout `PublicLayout`; form `PublicQuoteForm` RHF + Zod, honeypot/rate-limit, lưu lead + thông báo sales. Vì hiện là SPA một `index.html` (title/meta tĩnh), muốn SEO tốt phải **pre-render/SSR các route công khai** (vite-plugin-ssr/react-snap hoặc tách entry) + `hreflang`/OG; trang nội bộ giữ `noindex`. Không đổi `/` hiện tại trước khi có kế hoạch redirect để không phá E2E/người dùng.
+- [ ] **Cổng khách hàng/tracking:** route public xem tracking + báo giá + tải chứng từ có link/token hết hạn; React page dùng API public riêng, không lộ endpoint nội bộ.
+
+### P2 — Thương mại hoá & chất lượng
+
+- [ ] **Pricing/register/upgrade** (nếu SaaS): trang React công khai, gói, giới hạn; backend phân quyền gói.
+- [ ] **Admin AI logs/prompts:** trang React `/admin/ai-logs`, `/admin/prompts`; bảng lọc, xem prompt/response, không lộ PII/secret.
+- [ ] **Blog/knowledge công khai:** route React + pre-render; đăng bài/SEO; dùng nguồn `backend/knowledge` hoặc DB riêng.
+- [ ] **Zalo OA/SMS** bên cạnh email cho thị trường Việt; thông báo hết hạn báo giá/tracking.
+- [ ] **zh (tiếng Trung)** cho UI/SEO nếu có khách Trung–Việt; mở rộng `useLang`/`useI18n` hiện chỉ VI/EN.
+- [ ] **Kiểm thử React:** giữ typecheck/build/E2E CDP; cân nhắc thêm Vitest + React Testing Library cho component quote (form, tính toán hiển thị, validation) nếu muốn chặn hồi quy nhanh hơn.
+
+### Không làm (tránh copy)
+
+- Không lưu lịch sử báo giá/thư viện giá/khách vào `localStorage`; không dùng bảng giá client-only thiếu phân quyền/phiên bản.
+- Không gửi dữ liệu khách cho LLM bên thứ ba khi chưa có đồng ý/che dữ liệu.
+- Không hiển thị số liệu "live" giả (86%, 12h) — dùng KPI thật từ backend.
+- Không dùng dấu "verified" trang trí khi chưa có luồng duyệt + audit thật.

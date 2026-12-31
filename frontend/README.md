@@ -129,7 +129,7 @@ frontend/
 - **Responsive QA** (`node scripts/qa-responsive.cjs`, cần frontend + backend đang chạy): (10 route gồm `/users` + trang `/login`) × 2 theme × 3 viewport (1440/1280/390) → **66/66 PASS**, không tràn ngang cấp trang.
 - **Contrast QA** (`node scripts/qa-contrast.cjs`): (10 route gồm `/users` + trang `/login`) × 2 theme (light/dark) → **0 phần tử dưới AA** (**22/22** lượt PASS, đã chạy lại sau merge Codex review & GmailCard/i18n trên Docker; sửa badge `.notif-count` dark theme) (ước lượng computed style: 4.5:1 chữ thường / 3:1 chữ lớn, bỏ qua aria-hidden/disabled). Chạy lại 2 script QA sau khi đổi CSS/theme.
 - **CI:** `deploy/ci/github-actions-ci.yml` (kích hoạt bằng `scripts/install-ci.sh` → `.github/workflows/ci.yml`; push workflow cần token có scope `workflow`) — backend pytest (SQLite + PostgreSQL service, Alembic upgrade/check), frontend typecheck + build, E2E full-stack (Chromium cài qua `browser-actions/setup-chrome`, backend SQLite + Alembic, Vite API thật), upload ảnh E2E.
-- Backend pytest: xem `../backend/README.md` (**163 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, quản lý người dùng `/users`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications + SSE realtime, OCR Tesseract local, duyệt nhiều cấp, Traqo container tracking, tra cứu mã HS, POC RAG, workflow engine thật, Gmail connector).
+- Backend pytest: xem `../backend/README.md` (**167 tests PASS** trên SQLite & PostgreSQL, gồm đăng nhập dev `/auth/login`, quản lý người dùng `/users`, OIDC, hardening, backup, CSV, rate card, Debit Note CRUD, notifications + SSE realtime, OCR Tesseract local, duyệt nhiều cấp, Traqo container tracking, tra cứu mã HS, POC RAG, workflow engine thật, Gmail connector).
 
 ### Chạy E2E
 
@@ -201,3 +201,7 @@ cd frontend && node scripts/e2e-check.cjs
 ## Hồ sơ lô dạng modal + nhãn mảng (30/12/2026)
 
 - Click dòng lô mở modal lớn `#shipDetailCard` thay vì card inline; 8 tab giữ nguyên, body khóa cuộn danh sách, tab panel tự cuộn, Esc/click nền/Đóng; top selector hiển thị Xuất khẩu/Nhập khẩu cho staff (Nội địa cho admin/user được giao); E2E 107/107.
+
+## Claims/POD/Workflow UI (31/12/2026)
+
+- VisionPage: tạo claim gắn lô, nhận xử lý/đóng claim kèm lý do + expectedVersion. Documents: chọn category (POD/Invoice/B/L...). Workflows: chọn lô bắt buộc để chạy thử. E2E 107/107.

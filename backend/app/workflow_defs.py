@@ -79,8 +79,9 @@ WORKFLOW_DEFS: dict[str, dict] = {
                 "action": "check_shipment_docs",
                 "params": {
                     "minDocs": 1,
+                    "category": "pod",
                     "createTaskOnMissing": True,
-                    "taskTitle": "Bổ sung ảnh POD / chứng từ cho lô {shipmentId}",
+                    "taskTitle": "Bổ sung ảnh POD hợp lệ (có OCR thật) cho lô {shipmentId}",
                     "owner": "{owner}",
                     "dueDays": 2,
                 },

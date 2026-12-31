@@ -16,6 +16,7 @@ from . import models
 from .config import settings
 
 MODELS_IN_ORDER = [
+    models.Port,
     models.Operation,
     models.Risk,
     models.QueueShipment,
@@ -89,6 +90,8 @@ def restore_database(db: Session, in_dir: str | Path) -> dict:
         cols = _column_keys(model)
         if rows:
             db.add_all([model(**{k: v for k, v in row.items() if k in cols}) for row in rows])
+            # Flush theo từng bảng để FK (vd claims.shipment_id → shipments, task → shipment) có bản ghi đích trên PostgreSQL
+            db.flush()
         counts[model.__tablename__] = len(rows)
     db.flush()
 

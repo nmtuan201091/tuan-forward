@@ -870,7 +870,11 @@
       "severity": "high",
       "desc": "Đọc ghi chú viết tay trên phiếu POD: Thiếu 2 thùng hàng, 1 thùng móp góc khi giao kho VSIP.",
       "valueM": "8,0 Triệu",
-      "status": "open"
+      "status": "open",
+      "shipmentId": "",
+      "version": 1,
+      "updatedAt": "10/12/2026 08:15",
+      "updatedBy": ""
     },
     {
       "id": "CLM-2026-082",
@@ -881,7 +885,11 @@
       "severity": "high",
       "desc": "Tàu mẹ tắc cảng trung chuyển Singapore làm trễ ETD 48 giờ, ảnh hưởng cam kết giao kho Amazon LAX.",
       "valueM": "45,0 Triệu (Dự kiến)",
-      "status": "in_progress"
+      "status": "in_progress",
+      "shipmentId": "SHP-261201",
+      "version": 1,
+      "updatedAt": "08/12/2026 16:40",
+      "updatedBy": ""
     },
     {
       "id": "CLM-2026-079",
@@ -892,7 +900,11 @@
       "severity": "medium",
       "desc": "Tính trùng phụ phí CIC và áp sai Free Time 7 ngày thay vì 14 ngày theo hợp đồng.",
       "valueM": "42,8 Triệu",
-      "status": "in_progress"
+      "status": "in_progress",
+      "shipmentId": "SHP-261211",
+      "version": 1,
+      "updatedAt": "06/12/2026 11:20",
+      "updatedBy": ""
     },
     {
       "id": "CLM-2026-075",
@@ -903,7 +915,11 @@
       "severity": "low",
       "desc": "Xe chờ nâng hạ bãi 3 giờ do hệ thống E-port bảo trì. Đã đối soát GPS và chốt hỗ trợ 500k.",
       "valueM": "0,5 Triệu",
-      "status": "closed"
+      "status": "closed",
+      "shipmentId": "",
+      "version": 1,
+      "updatedAt": "03/12/2026 09:10",
+      "updatedBy": ""
     }
   ],
   "debitNotes": [

@@ -551,12 +551,16 @@ def _resolve_shipment(db: Session, codes: list[str]) -> tuple[models.Shipment | 
         ship = db.get(models.Shipment, code)
         if ship is None or ship.deleted_at is not None:
             return None, code, f"Không tìm thấy lô {code} trong hệ thống."
+        if ship.stage == "closed":
+            return None, code, f"Lô {code} đã đóng — không tự nhập tài liệu."
         return ship, code, ""
     default_id = _cfg().default_shipment
     if default_id:
         ship = db.get(models.Shipment, default_id)
         if ship is None or ship.deleted_at is not None:
             return None, "", f"GMAIL_DEFAULT_SHIPMENT '{default_id}' không tồn tại hoặc đã bị xoá."
+        if ship.stage == "closed":
+            return None, "", f"GMAIL_DEFAULT_SHIPMENT '{default_id}' đã đóng — không tự nhập tài liệu."
         return ship, "", ""
     return None, "", "Không có mã lô (SHP/IMP) trong tiêu đề/nội dung/tên tệp và chưa đặt GMAIL_DEFAULT_SHIPMENT."
 

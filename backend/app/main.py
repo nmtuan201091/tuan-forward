@@ -61,13 +61,15 @@ def _ensure_sqlite_columns(target_engine=None) -> None:
                     conn.exec_driver_sql(f'ALTER TABLE "{table}" ADD COLUMN "{col}" {ddl}')
 
 
-def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, data: bytes, kind, user) -> str:
+def _ingest_upload_sync(ship_id: str, original_name: str, content_type: str, data: bytes, kind, user, category=None) -> str:
     """Lưu tài liệu + OCR + audit + ghi outbox workflow trong worker thread (session riêng)."""
     with SessionLocal() as db:
         ship = db.get(models.Shipment, ship_id)
         if ship is None or ship.deleted_at is not None or not rbac.can_access_shipment(db, user, ship):
             raise LookupError("Không tìm thấy lô hàng.")
-        doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind)
+        if ship.stage == "closed":
+            raise HTTPException(409, f"Lô {ship.id} đã đóng — không thể upload tài liệu.")
+        doc = document_ingest.create_shipment_document(db, ship, original_name, content_type, data, user, kind=kind, category=category)
         storage_key = doc.storage_key
         workflow_engine.queue_event(
             db,
@@ -422,8 +424,8 @@ def _doc_kind(filename: str, content_type: str) -> str:
     return "file"
 
 
-def _notify(db: Session, title: str, detail: str, kind: str = "info", role: str = "all") -> None:
-    realtime.queue_notification(db, title, detail, kind, role)
+def _notify(db: Session, title: str, detail: str, kind: str = "info", role: str = "all", shipment_id: str | None = None) -> None:
+    realtime.queue_notification(db, title, detail, kind, role, shipment_id)
 
 
 def _split_multi(value: str | None) -> list[str]:
@@ -465,6 +467,7 @@ def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
         shipment_id=doc.shipment_id,
         name=doc.name,
         kind=doc.kind,
+        category=doc.category or "other",
         size=doc.size,
         content_type=doc.content_type,
         uploaded_at=doc.uploaded_at,
@@ -828,6 +831,20 @@ def update_shipment(
                 f"Chỉ được chuyển chặng kế tiếp: {old_stage} → {nxt or '(không có)'}."
                 + (" Lô đã đóng dùng chức năng mở lại lô." if old_stage == "closed" else ""),
             )
+    pod_exception_reason = ""
+    if old_stage == "transit" and new_stage == "delivered":
+        pod_count = db.scalar(
+            select(func.count()).select_from(models.ShipmentDocument).where(
+                models.ShipmentDocument.shipment_id == ship.id,
+                func.lower(models.ShipmentDocument.category) == "pod",
+                models.ShipmentDocument.ocr_provider.notin_(["mock", "simulated"]),
+                models.ShipmentDocument.ocr_status.notin_(["", "none", "failed"]),
+            )
+        ) or 0
+        if pod_count == 0:
+            pod_exception_reason = (data.get("pod_exception_reason") or "").strip()
+            if user.role != "admin" or not pod_exception_reason:
+                raise HTTPException(422, "Cần ít nhất một POD hợp lệ (chứng từ loại POD, OCR thật) trước khi chuyển sang 'delivered'. Quản trị có thể nhập podExceptionReason để ghi đè có audit.")
     # Chuẩn hóa mode/container + tuyến/điểm đi-đến + danh bạ
     if "mode" in data or "containers" in data:
         eff_mode = data.get("mode") if data.get("mode") is not None else ship.mode
@@ -884,6 +901,7 @@ def update_shipment(
         {
             "fields": sorted(data.keys()),
             **({"fromStage": old_stage, "toStage": ship.stage} if old_stage != ship.stage else {}),
+            **({"podExceptionReason": pod_exception_reason} if pod_exception_reason else {}),
         },
     )
     if eta_updated and old_eta != ship.eta:
@@ -1222,7 +1240,7 @@ def decide_approval(
         approval.decision_note = note or "Thu hồi yêu cầu."
         decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "byId": _user_identity(user), "at": at, "status": "withdrawn", "note": approval.decision_note})
         action = "Thu hồi yêu cầu duyệt"
-        _notify(db, "Yêu cầu duyệt đã thu hồi", f"{customer} — {approval.title} (thu hồi bởi {user.name}).", "approval", "admin")
+        _notify(db, "Yêu cầu duyệt đã thu hồi", f"{customer} — {approval.title} (thu hồi bởi {user.name}).", "approval", "admin", ship_id)
     elif payload.status == "rejected":
         approval.status = "rejected"
         approval.decided_by = user.name
@@ -1230,7 +1248,7 @@ def decide_approval(
         approval.decision_note = note
         decisions.append({"level": (approval.approved_level or 0) + 1, "by": user.name, "byId": _user_identity(user), "at": at, "status": "rejected", "note": note})
         action = "Từ chối yêu cầu"
-        _notify(db, "Yêu cầu duyệt bị từ chối", f"{customer} — {approval.title} (từ chối ở cấp {(approval.approved_level or 0) + 1}/{approval.level}).", "approval", "all")
+        _notify(db, "Yêu cầu duyệt bị từ chối", f"{customer} — {approval.title} (từ chối ở cấp {(approval.approved_level or 0) + 1}/{approval.level}).", "approval", "all", ship_id)
     else:
         next_level = (approval.approved_level or 0) + 1
         approval.approved_level = min(approval.level, next_level)
@@ -1240,9 +1258,9 @@ def decide_approval(
         decisions.append({"level": approval.approved_level, "by": user.name, "byId": _user_identity(user), "at": at, "status": "approved", "note": note})
         if approval.approved_level >= approval.level:
             approval.status = "approved"
-            _notify(db, "Yêu cầu đã được duyệt", f"{customer} — {approval.title} (đã duyệt đủ {approval.level} cấp).", "approval", "all")
+            _notify(db, "Yêu cầu đã được duyệt", f"{customer} — {approval.title} (đã duyệt đủ {approval.level} cấp).", "approval", "all", ship_id)
         else:
-            _notify(db, f"Đã duyệt cấp {approval.approved_level}/{approval.level}", f"{customer} — {approval.title} (chờ duyệt cấp {approval.approved_level + 1}/{approval.level}).", "approval", "admin")
+            _notify(db, f"Đã duyệt cấp {approval.approved_level}/{approval.level}", f"{customer} — {approval.title} (chờ duyệt cấp {approval.approved_level + 1}/{approval.level}).", "approval", "admin", ship_id)
         action = "Duyệt yêu cầu"
     approval.decisions = decisions
     log_audit(
@@ -1283,6 +1301,7 @@ async def upload_document(
     ship_id: str,
     file: UploadFile = File(...),
     kind: str | None = Form(default=None),
+    category: str | None = Form(default=None),
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
@@ -1300,7 +1319,9 @@ async def upload_document(
 
     try:
         # OCR + storage + workflow là I/O/subprocess nặng → chạy trong worker thread, không chặn event loop/SSE
-        doc_id = await asyncio.to_thread(_ingest_upload_sync, ship_id, original_name, content_type, data, kind, user)
+        doc_id = await asyncio.to_thread(_ingest_upload_sync, ship_id, original_name, content_type, data, kind, user, category)
+    except HTTPException:
+        raise
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -1652,9 +1673,56 @@ def create_carrier(
     return carrier
 
 
+def _claim_accessible(db: Session, user, claim: models.Claim) -> bool:
+    if rbac.is_admin(user):
+        return True
+    if not claim.shipment_id:
+        return False
+    ship = db.get(models.Shipment, claim.shipment_id)
+    if ship is None or ship.deleted_at is not None:
+        return False
+    return rbac.can_access_shipment(db, user, ship)
+
+
 @app.get("/claims", response_model=list[schemas.ClaimOut])
-def list_claims(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return db.scalars(select(models.Claim).order_by(models.Claim.id)).all()
+def list_claims(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    stmt = select(models.Claim)
+    if not rbac.is_admin(user):
+        stmt = stmt.where(
+            models.Claim.shipment_id.isnot(None),
+            models.Claim.shipment_id.in_(rbac.shipment_ids_subquery(user)),
+        )
+    return db.scalars(stmt.order_by(models.Claim.id)).all()
+
+
+@app.post("/claims", response_model=schemas.ClaimOut, status_code=201)
+def create_claim(
+    payload: schemas.ClaimCreate,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
+    ship = get_ship(db, payload.shipment_id.strip(), user)
+    now = datetime.now().strftime("%d/%m/%Y %H:%M")
+    claim = models.Claim(
+        id=f"CLM-{datetime.now().year}-{uuid.uuid4().hex[:6].upper()}",
+        date=now,
+        shipment=ship.id,
+        shipment_id=ship.id,
+        vendor=payload.vendor,
+        type=payload.type,
+        severity=payload.severity,
+        desc=payload.desc,
+        value_m=payload.value_m,
+        status="open",
+        version=1,
+        updated_at=now,
+        updated_by=user.name,
+    )
+    db.add(claim)
+    log_audit(db, user, "Tạo claim", "claim", claim.id, {"shipmentId": ship.id, "status": "open", "severity": claim.severity, "type": claim.type})
+    db.commit()
+    db.refresh(claim)
+    return claim
 
 
 @app.patch("/claims/{claim_id}", response_model=schemas.ClaimOut)
@@ -1664,9 +1732,45 @@ def update_claim(
     db: Session = Depends(get_db),
     user=Depends(auth.get_current_user),
 ):
-    claim = get_or_404(db, models.Claim, claim_id, "claim")
+    claim = db.scalars(select(models.Claim).where(models.Claim.id == claim_id).with_for_update()).first()
+    if claim is None or not _claim_accessible(db, user, claim):
+        raise HTTPException(404, "Không tìm thấy claim.")
+    # Idempotent retry: đã ở đúng trạng thái đích thì trả về, không audit trùng
+    if payload.status == claim.status:
+        return claim
+    if payload.expected_version is not None and payload.expected_version != claim.version:
+        raise HTTPException(409, "Claim đã được cập nhật bởi người khác; hãy tải lại.")
+    if claim.status == "closed":
+        raise HTTPException(409, "Claim đã đóng — không thể thay đổi trạng thái.")
+    allowed = {"open": {"in_progress", "closed"}, "in_progress": {"closed"}}
+    if payload.status not in allowed.get(claim.status, set()):
+        raise HTTPException(409, f"Không thể chuyển claim từ {claim.status} sang {payload.status}.")
+    if payload.status == "closed" and not payload.reason:
+        raise HTTPException(422, "Cần nhập lý do khi đóng claim.")
+    if claim.shipment_id:
+        ship = db.get(models.Shipment, claim.shipment_id)
+        if ship is None or ship.deleted_at is not None:
+            raise HTTPException(409, "Lô của claim đã bị xoá mềm — không thể cập nhật claim.")
+    before = claim.status
     claim.status = payload.status
-    log_audit(db, user, "Cập nhật claim", "claim", claim.id, {"status": claim.status})
+    claim.version = int(claim.version or 1) + 1
+    claim.updated_at = datetime.now().strftime("%d/%m/%Y %H:%M")
+    claim.updated_by = user.name
+    action = "Đóng claim" if payload.status == "closed" else "Nhận xử lý claim"
+    log_audit(
+        db,
+        user,
+        action,
+        "claim",
+        claim.id,
+        {
+            "shipmentId": claim.shipment_id or "",
+            "beforeStatus": before,
+            "afterStatus": claim.status,
+            "reason": payload.reason,
+            "version": claim.version,
+        },
+    )
     db.commit()
     db.refresh(claim)
     return claim
@@ -1732,10 +1836,13 @@ def run_workflow(
     user=Depends(auth.get_current_user),
 ):
     wf = get_or_404(db, models.Workflow, workflow_id, "quy trình")
-    if payload is not None and payload.shipment_id:
-        get_ship(db, payload.shipment_id, user)
+    if not wf.active and user.role != "admin":
+        raise HTTPException(403, "Quy trình đang tắt — chỉ Quản trị được chạy thử.")
+    if payload is None or not payload.shipment_id:
+        raise HTTPException(422, "Phải chọn lô hàng cho quy trình này.")
+    get_ship(db, payload.shipment_id, user)
     try:
-        context = workflow_engine.build_manual_context(db, wf, payload.shipment_id if payload else None)
+        context = workflow_engine.build_manual_context(db, wf, payload.shipment_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     run = workflow_engine.run_workflow(db, wf, "manual", context, user)
@@ -2078,11 +2185,29 @@ def delete_debit_note(note_id: str, db: Session = Depends(get_db), admin=Depends
 
 @app.get("/notifications", response_model=list[schemas.NotificationOut])
 def list_notifications(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    return db.scalars(
-        select(models.Notification)
-        .where(or_(models.Notification.role == "all", models.Notification.role == user.role))
-        .order_by(models.Notification.time.desc(), models.Notification.id.desc())
-    ).all()
+    stmt = select(models.Notification).where(or_(models.Notification.role == "all", models.Notification.role == user.role))
+    if not rbac.is_admin(user):
+        stmt = stmt.where(
+            or_(
+                models.Notification.shipment_id.is_(None),
+                models.Notification.shipment_id.in_(rbac.shipment_ids_subquery(user)),
+            )
+        )
+    return db.scalars(stmt.order_by(models.Notification.time.desc(), models.Notification.id.desc())).all()
+
+
+def _stream_user_can_receive(user, payload: dict) -> bool:
+    shipment_id = payload.get("shipmentId")
+    if not shipment_id or rbac.is_admin(user):
+        return True
+    if user.mode == "dev" and user.user_id:
+        with SessionLocal() as db:
+            row = db.get(models.User, user.user_id)
+            if row is None or not row.active:
+                return False
+    with SessionLocal() as db:
+        ship = db.get(models.Shipment, shipment_id)
+        return ship is not None and ship.deleted_at is None and rbac.can_access_shipment(db, user, ship)
 
 
 @app.get("/notifications/stream")
@@ -2109,6 +2234,8 @@ async def notifications_stream(request: Request, user=Depends(auth.get_current_u
                     continue
                 if not _stream_user_still_valid(user):
                     break
+                if not _stream_user_can_receive(user, payload):
+                    continue
                 yield "event: notification\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
         finally:
             if queue is not None:

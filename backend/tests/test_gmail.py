@@ -535,7 +535,7 @@ def test_gmail_workflow_send_email_action(monkeypatch, client, staff):
     monkeypatch.setattr(gmail, "send_email", fake_send)
 
     # Chạy thử tay: KHÔNG gửi email thật
-    r = client.post("/workflows/lwf-prealert/run", json={}, headers=staff)
+    r = client.post("/workflows/lwf-prealert/run", json={"shipmentId": "SHP-261204"}, headers=staff)
     assert r.status_code == 200, r.text
     run0 = r.json()["run"]
     assert run0["status"] == "success"

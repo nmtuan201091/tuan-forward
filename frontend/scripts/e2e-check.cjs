@@ -551,7 +551,14 @@ const check = (name, ok, detail = "") => {
     const row = Array.from(document.querySelectorAll('.data-table tbody tr')).find(r => Array.from(r.querySelectorAll('button')).some(b => b.textContent.includes('Đóng claim')));
     if (!row) throw new Error('no open claim row');
     const id = row.querySelector('.mono')?.textContent.trim();
-    row.querySelector('button').click();
+    const reason = row.querySelector('input[aria-label="Lý do xử lý claim"]');
+    if (reason) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(reason, 'Đã đối soát E2E');
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+      reason.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    Array.from(row.querySelectorAll('button')).find(b => b.textContent.includes('Đóng claim')).click();
     return id;
   })()`);
   await waitFor(`(() => { const b = document.querySelector('.banner-success'); return b && b.textContent.includes('Đã đóng claim'); })()`, "claim close banner");

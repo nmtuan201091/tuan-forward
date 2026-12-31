@@ -216,13 +216,18 @@ def test_carriers_claims_debit_notes_vision(client, admin, staff):
     assert len(carriers.json()) >= 13
     assert carriers.json()[0]["aiScore"] >= 0
 
-    claims = client.get("/claims", headers=staff).json()
+    claims = client.get("/claims", headers=admin).json()
     assert len(claims) == 4
-    claim = claims[0]
-    r = client.patch(f"/claims/{claim['id']}", json={"status": "closed"}, headers=staff)
+    staff_claims = client.get("/claims", headers=staff).json()
+    assert len(staff_claims) == 2 and all(c.get("shipmentId") for c in staff_claims)
+    claim = next(c for c in claims if c["status"] == "in_progress")
+    no_reason = client.patch(f"/claims/{claim['id']}", json={"status": "closed"}, headers=admin)
+    assert no_reason.status_code == 422
+    r = client.patch(f"/claims/{claim['id']}", json={"status": "closed", "reason": "Đã đối soát xong"}, headers=admin)
     assert r.status_code == 200
-    assert r.json()["status"] == "closed"
-    assert client.patch(f"/claims/{claim['id']}", json={"status": "xyz"}, headers=staff).status_code == 422
+    assert r.json()["status"] == "closed" and r.json()["version"] == claim["version"] + 1
+    assert client.patch(f"/claims/{claim['id']}", json={"status": "in_progress"}, headers=admin).status_code == 409
+    assert client.patch(f"/claims/{claim['id']}", json={"status": "xyz"}, headers=admin).status_code == 422
 
     notes = client.get("/debit-notes", headers=staff).json()
     assert len(notes) == 3
@@ -253,8 +258,11 @@ def test_workflows_toggle_rbac_and_run(client, admin, staff):
     assert toggled.status_code == 200
     assert toggled.json()["active"] is False
 
-    ran = client.post(f"/workflows/{wf['id']}/run", headers=staff)
-    assert ran.status_code == 200
+    # Staff không được chạy workflow đang tắt; admin được chạy thử khi truyền lô
+    assert client.post(f"/workflows/{wf['id']}/run", json={"shipmentId": "SHP-261204"}, headers=staff).status_code == 403
+    assert client.post(f"/workflows/{wf['id']}/run", json={}, headers=admin).status_code == 422
+    ran = client.post(f"/workflows/{wf['id']}/run", json={"shipmentId": "SHP-261204"}, headers=admin)
+    assert ran.status_code == 200, ran.text
     assert ran.json()["workflow"]["runsToday"] == runs_before + 1
     assert "Đã chạy thử" in ran.json()["message"]
     assert ran.json()["run"]["status"] == "success"

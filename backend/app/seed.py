@@ -191,18 +191,25 @@ def seed_if_empty(db: Session) -> None:
             )
         )
 
+    # Flush shipments/contacts/carriers trước để FK claims.shipment_id có bản ghi đích (PostgreSQL)
+    db.flush()
+
     for c in data["claims"]:
         db.add(
             models.Claim(
                 id=c["id"],
                 date=c.get("date", ""),
                 shipment=c.get("shipment", ""),
+                shipment_id=c.get("shipmentId") or None,
                 vendor=c.get("vendor", ""),
                 type=c.get("type", ""),
                 severity=c.get("severity", "medium"),
                 desc=c.get("desc", ""),
                 value_m=c.get("valueM", ""),
                 status=c.get("status", "open"),
+                version=int(c.get("version", 1)),
+                updated_at=c.get("updatedAt", c.get("date", "")),
+                updated_by=c.get("updatedBy", ""),
             )
         )
 

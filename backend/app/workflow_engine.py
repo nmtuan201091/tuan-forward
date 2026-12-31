@@ -61,7 +61,16 @@ def approval_result_label(status: str | None) -> str:
     }.get(status or "", "Đã duyệt một cấp")
 
 
+def _ship_can_write(db: Session, ship_id: str | None) -> bool:
+    if not ship_id:
+        return False
+    ship = db.get(models.Shipment, ship_id)
+    return ship is not None and ship.deleted_at is None and ship.stage != "closed"
+
+
 def _create_task(db: Session, ship_id: str, title: str, assignee: str, due_days: int, actor, dedupe: bool = True):
+    if not _ship_can_write(db, ship_id):
+        raise ValueError("Lô đã đóng hoặc đã xoá — không thể tạo task.")
     title = (title or "").strip()[:300]
     if dedupe:
         existing = db.scalars(
@@ -193,7 +202,7 @@ def act_check_ocr_quality(db, ctx, state, params, actor):
     detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(meaningful), "lowQuality": low}
     if not low:
         return "success", f"OCR đạt ngưỡng ({pct} · {doc.ocr_provider or 'mock'})", detail
-    if params.get("createTaskOnLow", True) and ctx.get("shipmentId"):
+    if params.get("createTaskOnLow", True) and ctx.get("shipmentId") and _ship_can_write(db, ctx["shipmentId"]):
         title = _render(params.get("taskTitle", "Kiểm tra OCR tài liệu {documentName}"), ctx, state)
         assignee = _task_assignee(db, ctx, state, params, actor)
         task, created = _create_task(db, ctx["shipmentId"], title, assignee, int(params.get("dueDays", 1)), actor, dedupe=True)
@@ -205,6 +214,8 @@ def act_create_task(db, ctx, state, params, actor):
     ship_id = ctx.get("shipmentId")
     if not ship_id:
         return "skipped", "Không có lô hàng trong ngữ cảnh", {}
+    if not _ship_can_write(db, ship_id):
+        return "skipped", "Lô đã đóng hoặc đã xoá — bỏ qua tạo task", {}
     title = _render(params.get("title", ""), ctx, state).strip()
     if not title:
         return "skipped", "Thiếu tiêu đề task", {}
@@ -220,18 +231,30 @@ def act_check_shipment_docs(db, ctx, state, params, actor):
     ship_id = ctx.get("shipmentId")
     if not ship_id:
         return "skipped", "Không có lô hàng trong ngữ cảnh", {}
-    count = db.scalar(select(func.count()).select_from(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship_id)) or 0
+    docs = db.scalars(
+        select(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship_id)
+    ).all()
+    category = str(params.get("category") or "").strip().lower()
+    if category:
+        docs = [d for d in docs if (d.category or "other").strip().lower() == category]
+    if category == "pod":
+        # POD phải được OCR thật (không chấp nhận mock/placeholder) để tránh đếm file bất kỳ
+        docs = [d for d in docs if (d.ocr_provider or "mock") not in ("mock", "simulated") and d.ocr_status not in ("", "none", "failed")]
+    count = len(docs)
     min_docs = int(params.get("minDocs", 1))
     state["docCount"] = count
-    detail = {"shipmentId": ship_id, "docCount": count, "minDocs": min_docs}
+    detail = {"shipmentId": ship_id, "docCount": count, "minDocs": min_docs, "category": category or "all"}
     if count >= min_docs:
-        return "success", f"Hồ sơ có {count} tài liệu (đủ tối thiểu {min_docs})", detail
-    if params.get("createTaskOnMissing", True):
+        label = "POD hợp lệ" if category == "pod" else "tài liệu"
+        return "success", f"Hồ sơ có {count} {label} (đủ tối thiểu {min_docs})", detail
+    if params.get("createTaskOnMissing", True) and _ship_can_write(db, ship_id):
         title = _render(params.get("taskTitle", "Bổ sung ảnh POD / chứng từ cho lô {shipmentId}"), ctx, state)
         assignee = _task_assignee(db, ctx, state, params, actor)
         task, created = _create_task(db, ship_id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=True)
         detail.update({"taskId": task.id, "taskCreated": created})
-    return "success", f"Thiếu tài liệu ({count}/{min_docs}) → tạo task bổ sung POD/chứng từ", detail
+        return "success", f"Thiếu {'POD hợp lệ' if category == 'pod' else 'tài liệu'} ({count}/{min_docs}) → tạo task bổ sung", detail
+    detail["taskSkipped"] = "shipment_locked_or_deleted"
+    return "success" if count >= min_docs else "skipped", f"Thiếu {'POD hợp lệ' if category == 'pod' else 'tài liệu'} ({count}/{min_docs}) — không tạo task vì lô đã đóng/xoá", detail
 
 
 def act_scan_cutoffs(db, ctx, state, params, actor):
@@ -262,7 +285,7 @@ def act_audit_debit_note(db, ctx, state, params, actor):
     ship = db.get(models.Shipment, match.group(0)) if match else None
     if ship is not None and ship.deleted_at is not None:
         ship = None
-    if params.get("createTask", True) and ship is not None:
+    if params.get("createTask", True) and ship is not None and _ship_can_write(db, ship.id):
         title = _render(params.get("taskTitle", "Xử lý chênh lệch Debit Note {noteCode} ({discrepancyM} Tr)"), ctx, state)
         assignee = _task_assignee(db, ctx, state, params, actor, ship=ship)
         task, created = _create_task(db, ship.id, title, assignee, int(params.get("dueDays", 2)), actor, dedupe=True)
@@ -285,7 +308,7 @@ def act_notify(db, ctx, state, params, actor):
         ).first()
         if existing is not None:
             return "skipped", f"Thông báo trùng chưa đọc — bỏ qua: {title}", {"existingNotificationId": existing.id, "role": existing.role}
-    notif = realtime.queue_notification(db, title, detail_text, params.get("kind", "workflow"), params.get("role", "all"))
+    notif = realtime.queue_notification(db, title, detail_text, params.get("kind", "workflow"), params.get("role", "all"), ctx.get("shipmentId"))
     return "success", f"Đã gửi thông báo: {title}", {"notificationId": notif.id, "role": notif.role}
 
 
@@ -308,7 +331,7 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
     quote = f"{total:,.0f}".replace(",", ".") + " ₫"
     state.update({"rateCard": card.mode, "quoteTotal": quote, "shipmentMode": ship.mode})
     detail = {"rateCardId": card.id, "rateCardMode": card.mode, "quoteTotal": total, "shipmentMode": ship.mode}
-    if params.get("createTask", True):
+    if params.get("createTask", True) and _ship_can_write(db, ship.id):
         title = _render(params.get("taskTitle", "Gửi báo giá cho lô {shipmentId}"), ctx, state)
         assignee = _task_assignee(db, ctx, state, params, actor, ship=ship)
         task, created = _create_task(db, ship.id, title, assignee, int(params.get("dueDays", 1)), actor, dedupe=True)
@@ -436,14 +459,12 @@ def _base_context(db: Session, wf: models.Workflow, trigger_event: str, context:
 
 
 def build_manual_context(db: Session, wf: models.Workflow, shipment_id: str | None = None) -> dict:
+    if not shipment_id:
+        raise LookupError("Phải chọn lô hàng cho quy trình này.")
     ctx: dict = {}
-    ship = None
-    if shipment_id:
-        ship = db.get(models.Shipment, shipment_id)
-        if ship is None or ship.deleted_at is not None:
-            raise LookupError("Không tìm thấy lô hàng.")
-    else:
-        ship = db.scalars(select(models.Shipment).where(models.Shipment.deleted_at.is_(None)).order_by(models.Shipment.id)).first()
+    ship = db.get(models.Shipment, shipment_id)
+    if ship is None or ship.deleted_at is not None:
+        raise LookupError("Không tìm thấy lô hàng.")
     if ship is not None:
         ctx.update({"shipmentId": ship.id, "entityType": "shipment", "entityId": ship.id, "oldEta": "—", "newEta": ship.eta})
         if wf.event == "document.uploaded":

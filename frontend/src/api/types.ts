@@ -211,6 +211,7 @@ export interface ShipmentDocument {
   shipmentId: string;
   name: string;
   kind: string;
+  category?: string;
   size: number;
   contentType: string;
   uploadedAt: string;
@@ -367,12 +368,25 @@ export interface Claim {
   id: string;
   date: string;
   shipment: string;
+  shipmentId?: string | null;
   vendor: string;
   type: string;
   severity: RiskSeverity;
   desc: string;
   valueM: string;
   status: ClaimStatus;
+  version?: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface ClaimInput {
+  shipmentId: string;
+  vendor?: string;
+  type: string;
+  severity: "low" | "medium" | "high";
+  desc: string;
+  valueM?: string;
 }
 
 export interface DebitNoteItem {

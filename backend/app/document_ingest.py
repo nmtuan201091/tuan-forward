@@ -9,6 +9,25 @@ from . import models, ocr, storage
 from .audit import log_audit
 
 DOC_KINDS = {"pdf", "img", "xls", "doc", "file"}
+DOC_CATEGORIES = {"other", "invoice", "packing_list", "bl", "booking", "co", "pod", "pod_discrepancy", "customs"}
+
+def infer_doc_category(filename: str) -> str:
+    n = (filename or "").lower()
+    if "pod" in n:
+        return "pod"
+    if "invoice" in n or "hoa-don" in n or "hoá" in n:
+        return "invoice"
+    if "packing" in n:
+        return "packing_list"
+    if "booking" in n:
+        return "booking"
+    if "bill of lading" in n or n.endswith("bl.pdf") or "-bl" in n:
+        return "bl"
+    if "customs" in n or "to-khai" in n:
+        return "customs"
+    if n.startswith("co-") or "certificate" in n or "-co." in n:
+        return "co"
+    return "other"
 
 
 def doc_kind(filename: str, content_type: str) -> str:
@@ -33,6 +52,7 @@ def create_shipment_document(
     user,
     kind: str | None = None,
     source: str = "web",
+    category: str | None = None,
 ) -> models.ShipmentDocument:
     original_name = ((original_name or "tai-lieu").strip() or "tai-lieu")[:200]
     content_type = (content_type or "application/octet-stream").strip() or "application/octet-stream"
@@ -44,6 +64,8 @@ def create_shipment_document(
             safe = f"{safe}{ext}"
     storage_key = f"shipments/{ship.id}/{doc_id}-{safe}"
     doc_kind = kind if kind in DOC_KINDS else doc_kind_for(original_name, content_type)
+    raw_category = (category or "").strip().lower()
+    doc_category = raw_category if raw_category in DOC_CATEGORIES else infer_doc_category(original_name)
     storage.save_bytes(storage_key, data, content_type)
     try:
         ocr_result = ocr.run_ocr(original_name, content_type, data)
@@ -52,6 +74,7 @@ def create_shipment_document(
             shipment_id=ship.id,
             name=original_name,
             kind=doc_kind,
+            category=doc_category,
             size=len(data),
             content_type=content_type,
             storage_key=storage_key,

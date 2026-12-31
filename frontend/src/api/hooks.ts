@@ -9,6 +9,7 @@ import type {
   CarrierInput,
   Port,
   Claim,
+  ClaimInput,
   ContainerTracking,
   Contact,
   ContactImportResult,
@@ -299,9 +300,10 @@ export function useDecideApproval(shipId: string) {
 export function useUploadDocument(shipId: string) {
   const invalidate = useInvalidateShipment();
   return useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: ({ file, category }: { file: File; category?: string }) => {
       const form = new FormData();
       form.append("file", file);
+      if (category) form.append("category", category);
       return apiUpload<ShipmentDocument>(`/shipments/${shipId}/documents`, form);
     },
     onSuccess: () => invalidate(shipId),
@@ -462,10 +464,21 @@ export function useClaims() {
   });
 }
 
+export function useCreateClaim() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ClaimInput) => apiPost<Claim>("/claims", input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.claims });
+    },
+  });
+}
+
 export function useUpdateClaim() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) => apiPatch<Claim>(`/claims/${id}`, { status }),
+    mutationFn: ({ id, status, reason, expectedVersion }: { id: string; status: string; reason?: string; expectedVersion?: number }) =>
+      apiPatch<Claim>(`/claims/${id}`, { status, reason: reason ?? "", expectedVersion }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.claims });
     },
@@ -522,7 +535,8 @@ export function useUpdateWorkflow() {
 export function useRunWorkflow() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => apiPost<WorkflowRunResult>(`/workflows/${id}/run`, {}),
+    mutationFn: ({ id, shipmentId }: { id: string; shipmentId: string }) =>
+      apiPost<WorkflowRunResult>(`/workflows/${id}/run`, { shipmentId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.workflows });
       void qc.invalidateQueries({ queryKey: queryKeys.workflowRuns });

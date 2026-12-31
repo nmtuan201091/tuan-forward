@@ -12,6 +12,21 @@ def _find_run(client, headers, **filters):
 
 
 def test_manual_run_executes_real_steps_and_records_run(client, staff, admin):
+    from sqlalchemy import select
+    from app import models
+    from app.database import SessionLocal
+
+    # Các test trước có thể đã tạo task cùng tiêu đề trên SHP-261204 (Gmail/P1) → dọn để test độc lập
+    with SessionLocal() as db:
+        stale = db.scalars(
+            select(models.ShipmentTask).where(
+                models.ShipmentTask.shipment_id == "SHP-261204",
+                models.ShipmentTask.title == "Đối chiếu Invoice / Packing List / B/L cho lô SHP-261204",
+            )
+        ).all()
+        for t in stale:
+            db.delete(t)
+        db.commit()
     wfs = client.get("/workflows", headers=staff).json()
     wf = next(w for w in wfs if w["id"] == "lwf-doc-check")
     assert wf["event"] == "document.uploaded" and len(wf["steps"]) == 4
@@ -35,7 +50,7 @@ def test_manual_run_executes_real_steps_and_records_run(client, staff, admin):
 
     # run được lưu & truy vấn lại được
     assert _find_run(client, staff, id=run["id"]) is not None
-    per_wf = client.get("/workflows/lwf-doc-check/runs", headers=staff).json()
+    per_wf = client.get("/workflows/lwf-doc-check/runs?limit=50", headers=staff).json()
     assert any(x["id"] == run["id"] for x in per_wf)
 
     # task thật được tạo trong lô
@@ -67,7 +82,7 @@ def staff_user_name(client, admin):
     return u["name"]
 
 
-def test_all_seeded_workflows_manual_run_success(client, staff):
+def test_all_seeded_workflows_manual_run_success(client, staff, admin):
     wfs = client.get("/workflows", headers=staff).json()
     assert len(wfs) >= 9
     for wf in wfs:
@@ -80,7 +95,11 @@ def test_all_seeded_workflows_manual_run_success(client, staff):
             "payment.recorded",
             "shipment.stage_changed",
         )
-        r = client.post(f"/workflows/{wf['id']}/run", json={}, headers=staff)
+        # Workflow đang tắt: staff bị chặn 403, admin được chạy thử
+        headers = staff if wf["active"] else admin
+        if not wf["active"]:
+            assert client.post(f"/workflows/{wf['id']}/run", json={"shipmentId": "SHP-261204"}, headers=staff).status_code == 403
+        r = client.post(f"/workflows/{wf['id']}/run", json={"shipmentId": "SHP-261204"}, headers=headers)
         assert r.status_code == 200, (wf["id"], r.text)
         run = r.json()["run"]
         assert run["status"] == "success", (wf["id"], run["steps"])

@@ -154,7 +154,7 @@ def stop_redis_listener(handle) -> None:
     thread.join(timeout=2.0)
 
 
-def queue_notification(db: Session, title: str, detail: str = "", kind: str = "info", role: str = "all"):
+def queue_notification(db: Session, title: str, detail: str = "", kind: str = "info", role: str = "all", shipment_id: str | None = None):
     """Tạo Notification (chưa commit) + xếp payload publish sau khi commit."""
     ts = datetime.now().strftime("%d/%m/%Y %H:%M")
     notif = models.Notification(
@@ -165,6 +165,7 @@ def queue_notification(db: Session, title: str, detail: str = "", kind: str = "i
         kind=kind or "info",
         read=False,
         role=role or "all",
+        shipment_id=shipment_id or None,
     )
     db.add(notif)
     payload = {
@@ -175,6 +176,7 @@ def queue_notification(db: Session, title: str, detail: str = "", kind: str = "i
         "kind": notif.kind,
         "read": False,
         "role": notif.role,
+        "shipmentId": notif.shipment_id,
     }
     db.info.setdefault("pending_notifications", []).append(payload)
     return notif
