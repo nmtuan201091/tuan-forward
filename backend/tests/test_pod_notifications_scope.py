@@ -33,6 +33,10 @@ def test_delivered_requires_pod_or_admin_exception(client, admin, staff):
     assert client.patch(f"/shipments/{sid2}", json={"stage": "delivered"}, headers=staff).status_code == 422
     pod = client.post(f"/shipments/{sid2}/documents", files={"file": ("pod-signed.txt", b"POD: receiver Nguyen Van A, container MRSU6859427, Delivery Date: 30/12/2026, signed OK", "text/plain")}, data={"category": "pod"}, headers=staff)
     assert pod.status_code == 201 and pod.json()["category"] == "pod", pod.text
+    # chưa xác minh e-POD → vẫn bị chặn
+    assert client.patch(f"/shipments/{sid2}", json={"stage": "delivered"}, headers=staff).status_code == 422
+    ver = client.post(f"/shipments/{sid2}/documents/{pod.json()['id']}/verify-pod", json={"signerName": "Nguyễn Văn Nhận", "signedAt": "30/12/2026"}, headers=staff)
+    assert ver.status_code == 200 and ver.json()["podVerified"] is True, ver.text
     assert client.patch(f"/shipments/{sid2}", json={"stage": "delivered"}, headers=staff).status_code == 200
     assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204
     assert client.delete(f"/shipments/{sid2}", headers=admin).status_code == 204

@@ -5,6 +5,7 @@
 - Sandbox lỗi mạng / 5xx → fallback dữ liệu mô phỏng cục bộ (mode=offline, source=local-demo) để dev/demo không bị chặn.
 - Cache trong bộ nhớ theo (container, sealine, mode) để tiết kiệm quota (gói free Traqo: 4 slot/30 ngày, 30 req/phút).
 """
+import json
 import re
 import time
 from datetime import datetime, timedelta
@@ -20,6 +21,7 @@ _SEALINE_RE = re.compile(r"^[A-Z]{4}$")
 
 _cache: dict[str, tuple[float, dict]] = {}
 _rate: dict[str, list[float]] = {}
+_global_rate: list[float] = []
 _LETTER_VALUES = {c: v for c, v in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38])}
 
 _SEALINE_NAMES = {
@@ -39,6 +41,19 @@ _SEALINE_NAMES = {
 def reset_cache() -> None:
     _cache.clear()
     _rate.clear()
+    _global_rate.clear()
+
+
+def _redis_client():
+    """Redis tùy chọn cho cache/quota phân tán (REDIS_URL); lỗi kết nối thì fallback bộ nhớ."""
+    if not (settings.redis_url or "").strip():
+        return None
+    try:
+        import redis
+
+        return redis.Redis.from_url(settings.redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def is_valid_container(value: str) -> bool:
@@ -55,14 +70,39 @@ def is_valid_container(value: str) -> bool:
 
 def check_rate_limit(user_key: str, limit_per_minute: int | None = None) -> None:
     limit = settings.traqo_user_rate_per_minute if limit_per_minute is None else int(limit_per_minute)
-    if limit <= 0:
-        return
+    global_limit = int(settings.traqo_global_rate_per_minute)
     now = time.monotonic()
+    client = _redis_client()
+    if client is not None:
+        minute = int(time.time() // 60)
+        try:
+            gkey = f"traqo:rate:global:{minute}"
+            gcount = int(client.incr(gkey))
+            if gcount == 1:
+                client.expire(gkey, 70)
+            ukey = f"traqo:rate:user:{minute}:{user_key}"
+            ucount = int(client.incr(ukey))
+            if ucount == 1:
+                client.expire(ukey, 70)
+            if (limit > 0 and ucount > limit) or (global_limit > 0 and gcount > global_limit):
+                raise HTTPException(429, "Tra cứu container quá nhanh hoặc đã hết hạn mức chung — thử lại sau ít phút.")
+            return
+        except HTTPException:
+            raise
+        except Exception:  # noqa: BLE001
+            # Redis lỗi → fallback in-memory
+            pass
     recent = [t for t in _rate.get(user_key, []) if now - t < 60]
-    if len(recent) >= limit:
-        raise HTTPException(429, "Bạn tra cứu container quá nhanh — thử lại sau ít phút.")
-    recent.append(now)
-    _rate[user_key] = recent
+    recent_global = [t for t in _global_rate if now - t < 60]
+    if (limit > 0 and len(recent) >= limit) or (global_limit > 0 and len(recent_global) >= global_limit):
+        raise HTTPException(429, "Tra cứu container quá nhanh hoặc đã hết hạn mức chung — thử lại sau ít phút.")
+    if limit > 0:
+        recent.append(now)
+        _rate[user_key] = recent
+    if global_limit > 0:
+        recent_global.append(now)
+        _global_rate.clear()
+        _global_rate.extend(recent_global)
 
 
 def is_valid_sealine(value: str) -> bool:
@@ -243,6 +283,17 @@ def fetch_container_tracking(container: str, sealine: str = "") -> dict:
     mode = "sandbox" if (settings.traqo_use_sandbox or not settings.traqo_api_key) else "live"
     cache_key = f"{container}|{sealine}|{mode}"
     now = time.monotonic()
+    # Redis cache phân tán (nếu cấu hình) trước, rồi cache bộ nhớ
+    redis_cache = _redis_client()
+    if redis_cache is not None:
+        try:
+            raw_cached = redis_cache.get(f"{settings.traqo_cache_prefix}{cache_key}")
+            if raw_cached:
+                cached_payload = json.loads(raw_cached)
+                if isinstance(cached_payload, dict):
+                    return {**cached_payload, "cached": True}
+        except Exception:  # noqa: BLE001
+            pass
     hit = _cache.get(cache_key)
     if hit and now < hit[0]:
         return {**hit[1], "cached": True}
@@ -287,6 +338,11 @@ def fetch_container_tracking(container: str, sealine: str = "") -> dict:
     result = _normalize(container, sealine, payload, mode, False, source="traqo")
     if settings.traqo_cache_ttl_seconds > 0:
         _cache[cache_key] = (now + settings.traqo_cache_ttl_seconds, result)
+        if redis_cache is not None:
+            try:
+                redis_cache.setex(f"{settings.traqo_cache_prefix}{cache_key}", int(settings.traqo_cache_ttl_seconds), json.dumps(result, ensure_ascii=False, default=str))
+            except Exception:  # noqa: BLE001
+                pass
         # Giới hạn cache: xoá hết hạn trước, nếu vẫn quá lớn thì bỏ entry cũ nhất
         if len(_cache) > max(1, int(settings.traqo_cache_max_entries)):
             expired = [k for k, (expires, _v) in _cache.items() if expires <= now]

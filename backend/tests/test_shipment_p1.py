@@ -41,6 +41,12 @@ def _advance_to_closed(client, staff, sid):
         headers=staff,
     )
     assert pod.status_code == 201, pod.text
+    ver = client.post(
+        f"/shipments/{sid}/documents/{pod.json()['id']}/verify-pod",
+        json={"signerName": "Nguyễn Văn Nhận", "signedAt": "30/12/2026"},
+        headers=staff,
+    )
+    assert ver.status_code == 200 and ver.json()["podVerified"] is True, ver.text
     for stage in ["delivered", "billed", "closed"]:
         r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
         assert r.status_code == 200, (stage, r.text)
@@ -69,6 +75,12 @@ def test_stage_state_machine_new_only_adjacent_and_reopen(client, admin, staff):
         headers=staff,
     )
     assert pod.status_code == 201, pod.text
+    ver = client.post(
+        f"/shipments/{sid}/documents/{pod.json()['id']}/verify-pod",
+        json={"signerName": "Nguyễn Văn Nhận", "signedAt": "30/12/2026"},
+        headers=staff,
+    )
+    assert ver.status_code == 200 and ver.json()["podVerified"] is True, ver.text
     for stage in ["delivered", "billed", "closed"]:
         r = client.patch(f"/shipments/{sid}", json={"stage": stage}, headers=staff)
         assert r.status_code == 200, (stage, r.text)

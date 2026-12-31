@@ -68,6 +68,12 @@ def test_full_lifecycle_new_to_closed_reopen_and_restore(client, admin, staff):
         headers=staff,
     )
     assert pod.status_code == 201 and pod.json()["category"] == "pod", pod.text
+    ver = client.post(
+        f"/shipments/{sid}/documents/{pod.json()['id']}/verify-pod",
+        json={"signerName": "Nguyễn Văn Nhận", "signedAt": "30/12/2026"},
+        headers=staff,
+    )
+    assert ver.status_code == 200 and ver.json()["podVerified"] is True, ver.text
     rem = client.post(f"/shipments/{sid}/deadlines/remind", json={"key": f"task:{task_id}"}, headers=admin)
     assert rem.status_code == 200 and rem.json()["recipient"]["username"] == "user"
 

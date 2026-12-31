@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useClaims, useCreateClaim, useUpdateClaim, useVisionFeeds } from "../api/hooks";
+import { useClaims, useCreateClaim, useCreateVisionFeed, useUpdateClaim, useVisionFeeds } from "../api/hooks";
 import type { Claim } from "../api/types";
 import { Banner, LoadingCard, PageHeader, errorText } from "../components/ui";
 import { useI18n } from "../lib/i18n";
@@ -11,11 +11,13 @@ export function VisionPage() {
   const claimsQuery = useClaims();
   const updateClaim = useUpdateClaim();
   const createClaim = useCreateClaim();
+  const createVisionFeed = useCreateVisionFeed();
   const [banner, setBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [claimReasons, setClaimReasons] = useState<Record<string, string>>({});
   const [claimBusyId, setClaimBusyId] = useState<string | null>(null);
   const [newClaim, setNewClaim] = useState({ shipmentId: "", vendor: "", type: "", severity: "medium" as "low" | "medium" | "high", desc: "", valueM: "" });
+  const [newVision, setNewVision] = useState({ shipmentId: "", name: "", status: "normal" as "normal" | "alert", metricLeft: "", metricRight: "", lastAlert: "" });
 
   const transitionClaim = async (c: Claim, status: "in_progress" | "closed") => {
     setError(null);
@@ -38,6 +40,29 @@ export function VisionPage() {
       setError(errorText(err));
     } finally {
       setClaimBusyId(null);
+    }
+  };
+
+  const submitVision = async () => {
+    setError(null);
+    setBanner(null);
+    if (!newVision.shipmentId.trim() || newVision.name.trim().length < 2) {
+      setError(t("Nhập mã lô và tên kiểm tra Vision.", "Enter shipment ID and Vision check name."));
+      return;
+    }
+    try {
+      const created = await createVisionFeed.mutateAsync({
+        shipmentId: newVision.shipmentId.trim(),
+        name: newVision.name.trim(),
+        status: newVision.status,
+        metricLeft: newVision.metricLeft.trim(),
+        metricRight: newVision.metricRight.trim(),
+        lastAlert: newVision.lastAlert.trim(),
+      });
+      setBanner(t("Đã tạo kiểm tra Vision {id}.", "Vision check {id} created.", { id: created.id }));
+      setNewVision({ shipmentId: "", name: "", status: "normal", metricLeft: "", metricRight: "", lastAlert: "" });
+    } catch (err) {
+      setError(errorText(err));
     }
   };
 
@@ -87,6 +112,22 @@ export function VisionPage() {
       {banner && <Banner kind="success">{banner}</Banner>}
       {error && <Banner kind="error">{error}</Banner>}
 
+      <section className="card" aria-labelledby="createVisionTitle" style={{ marginBottom: 16 }}>
+        <header className="card-header">
+          <h2 className="card-title" id="createVisionTitle">{t("Tạo kiểm tra POD / Vision gắn lô", "Create shipment-linked POD / Vision check")}</h2>
+          <span className="cell-sub">{t("Chỉ lô trong phạm vi tài khoản; feed demo không gắn lô chỉ admin thấy.", "Only in-scope shipments; unlinked demo feeds are admin-only.")}</span>
+        </header>
+        <div className="card-body inline-form" role="group" aria-label={t("Tạo kiểm tra Vision", "Create Vision check")}>
+          <label className="field"><span>{t("Mã lô", "Shipment ID")}</span><input id="vision-shipment" className="input" value={newVision.shipmentId} onChange={(e) => setNewVision({ ...newVision, shipmentId: e.target.value.toUpperCase() })} placeholder="SHP-261204" /></label>
+          <label className="field"><span>{t("Tên kiểm tra", "Check name")}</span><input id="vision-name" className="input" value={newVision.name} onChange={(e) => setNewVision({ ...newVision, name: e.target.value })} placeholder="Kiểm tra POD & seal" /></label>
+          <label className="field"><span>{t("Kết quả", "Result")}</span><select id="vision-status" className="input" value={newVision.status} onChange={(e) => setNewVision({ ...newVision, status: e.target.value as "normal" | "alert" })}><option value="normal">{t("Đạt", "Normal")}</option><option value="alert">{t("Cảnh báo", "Alert")}</option></select></label>
+          <label className="field"><span>{t("Chỉ số trái", "Left metric")}</span><input id="vision-left" className="input" value={newVision.metricLeft} onChange={(e) => setNewVision({ ...newVision, metricLeft: e.target.value })} placeholder="Đủ 225/225 kiện" /></label>
+          <label className="field"><span>{t("Chỉ số phải", "Right metric")}</span><input id="vision-right" className="input" value={newVision.metricRight} onChange={(e) => setNewVision({ ...newVision, metricRight: e.target.value })} placeholder="Chữ ký hợp lệ" /></label>
+          <label className="field form-grid-full"><span>{t("Cảnh báo / ghi chú", "Alert / note")}</span><input id="vision-alert" className="input" value={newVision.lastAlert} onChange={(e) => setNewVision({ ...newVision, lastAlert: e.target.value })} /></label>
+          <button type="button" className="btn btn-primary inline-form-btn" disabled={createVisionFeed.isPending} onClick={() => void submitVision()}>{createVisionFeed.isPending ? t("Đang lưu…", "Saving…") : t("Tạo kiểm tra", "Create check")}</button>
+        </div>
+      </section>
+
       <div className="feed-grid">
         {feeds.map((f) => {
           const badge =
@@ -96,7 +137,7 @@ export function VisionPage() {
           return (
             <section key={f.id} className="card vision-card" aria-label={f.name}>
               <header className="card-header">
-                <h2 className="card-title">{f.name}</h2>
+                <h2 className="card-title">{f.name}{f.shipmentId ? <span className="cell-sub"> · {f.shipmentId}</span> : null}</h2>
                 <span className={`badge ${badge.cls}`}>{badge.label}</span>
               </header>
               <div className="card-body">

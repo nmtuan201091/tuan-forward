@@ -281,6 +281,12 @@ class ShipmentDocumentOut(CamelModel):
     ocr_confidence: float | None = None
     ocr_fields: list[dict[str, Any]] = []
     ocr_provider: str = "mock"
+    pod_verified: bool = False
+    pod_verified_by: str = ""
+    pod_verified_at: str = ""
+    pod_signed_by: str = ""
+    pod_signed_at: str = ""
+    pod_signature_hash: str = ""
 
 
 class AuditLogOut(CamelModel):
@@ -788,12 +794,48 @@ class VisionZoneOut(CamelModel):
 
 class VisionFeedOut(CamelModel):
     id: str
+    shipment_id: str | None = None
     name: str
     status: str
     metric_left: str
     metric_right: str
     last_alert: str
     zones: list[VisionZoneOut] = []
+
+
+class VisionFeedCreate(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    shipment_id: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=2, max_length=260)
+    status: Literal["normal", "alert"] = "normal"
+    metric_left: str = Field(default="", max_length=200)
+    metric_right: str = Field(default="", max_length=200)
+    last_alert: str = Field(default="", max_length=1000)
+
+    @field_validator("shipment_id", "name", "metric_left", "metric_right", "last_alert")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
+
+
+class PodVerifyIn(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    signer_name: str = Field(min_length=2, max_length=160)
+    signed_at: str = ""
+    note: str = Field(default="", max_length=500)
+
+    @field_validator("signer_name", "note")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return (v or "").strip()
+
+    @field_validator("signed_at")
+    @classmethod
+    def _check_date(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v and not DATE_RE.match(v):
+            raise ValueError("Ngày ký phải theo định dạng dd/mm/yyyy")
+        return v
 
 
 class MeOut(CamelModel):

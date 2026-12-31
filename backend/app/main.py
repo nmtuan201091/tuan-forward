@@ -1,5 +1,6 @@
 import asyncio
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -478,6 +479,12 @@ def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
         ocr_confidence=doc.ocr_confidence,
         ocr_fields=doc.ocr_fields or [],
         ocr_provider=doc.ocr_provider or "mock",
+        pod_verified=bool(getattr(doc, "pod_verified", False)),
+        pod_verified_by=getattr(doc, "pod_verified_by", "") or "",
+        pod_verified_at=getattr(doc, "pod_verified_at", "") or "",
+        pod_signed_by=getattr(doc, "pod_signed_by", "") or "",
+        pod_signed_at=getattr(doc, "pod_signed_at", "") or "",
+        pod_signature_hash=getattr(doc, "pod_signature_hash", "") or "",
     )
 
 
@@ -841,7 +848,7 @@ def update_shipment(
                 models.ShipmentDocument.ocr_status.notin_(["", "none", "failed"]),
             )
         ).all()
-        pod_count = sum(1 for d in pod_docs if ocr.pod_fields_valid(d.ocr_fields)[0])
+        pod_count = sum(1 for d in pod_docs if d.pod_verified and ocr.pod_fields_valid(d.ocr_fields)[0])
         if pod_count == 0:
             pod_exception_reason = (data.get("pod_exception_reason") or "").strip()
             if user.role != "admin" or not pod_exception_reason:
@@ -1331,6 +1338,59 @@ async def upload_document(
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None:
         raise HTTPException(500, "Không tìm thấy tài liệu vừa tạo.")
+    return _doc_out(doc)
+
+
+@app.post("/shipments/{ship_id}/documents/{doc_id}/verify-pod", response_model=schemas.ShipmentDocumentOut)
+def verify_pod_document(
+    ship_id: str,
+    doc_id: str,
+    payload: schemas.PodVerifyIn,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
+    """Xác minh POD thủ công: lưu người ký, ngày ký, người xác minh và mã băm chứng cứ (SHA-256)."""
+    _ensure_ship_mutable(get_ship(db, ship_id, user), "xác minh POD")
+    doc = db.get(models.ShipmentDocument, doc_id)
+    if doc is None or doc.shipment_id != ship_id:
+        raise HTTPException(404, "Không tìm thấy tài liệu.")
+    if (doc.category or "other") != "pod":
+        raise HTTPException(422, "Chỉ tài liệu loại POD mới được xác minh.")
+    if doc.pod_verified:
+        raise HTTPException(409, "POD đã được xác minh.")
+    valid, missing = ocr.pod_fields_valid(doc.ocr_fields)
+    if not valid:
+        raise HTTPException(422, f"POD thiếu trường OCR bắt buộc: {', '.join(missing) or 'không đủ 2/3 trường'}.")
+    try:
+        data = storage.load_bytes(doc.storage_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Không tìm thấy tệp lưu trữ.") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Không đọc được tệp: {exc}") from exc
+    signed_at = payload.signed_at or today()
+    evidence = f"{payload.signer_name}|{signed_at}|".encode("utf-8") + data
+    doc.pod_verified = True
+    doc.pod_verified_by = user.name
+    doc.pod_verified_at = now_stamp()
+    doc.pod_signed_by = payload.signer_name
+    doc.pod_signed_at = signed_at
+    doc.pod_signature_hash = hashlib.sha256(evidence).hexdigest()
+    log_audit(
+        db,
+        user,
+        "Xác minh POD",
+        "shipment",
+        ship_id,
+        {
+            "documentId": doc.id,
+            "podSignedBy": doc.pod_signed_by,
+            "podSignedAt": doc.pod_signed_at,
+            "podSignatureHash": doc.pod_signature_hash,
+            "note": payload.note,
+        },
+    )
+    db.commit()
+    db.refresh(doc)
     return _doc_out(doc)
 
 
@@ -2000,8 +2060,38 @@ _email_routes("/outlook", "outlook")
 
 
 @app.get("/vision-feeds", response_model=list[schemas.VisionFeedOut])
-def list_vision_feeds(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
-    return db.scalars(select(models.VisionFeed).order_by(models.VisionFeed.id)).all()
+def list_vision_feeds(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    stmt = select(models.VisionFeed).order_by(models.VisionFeed.id)
+    if not rbac.is_admin(user):
+        stmt = stmt.where(
+            models.VisionFeed.shipment_id.isnot(None),
+            models.VisionFeed.shipment_id.in_(rbac.shipment_ids_subquery(user)),
+        )
+    return db.scalars(stmt).all()
+
+
+@app.post("/vision-feeds", response_model=schemas.VisionFeedOut, status_code=201)
+def create_vision_feed(
+    payload: schemas.VisionFeedCreate,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_current_user),
+):
+    ship = get_ship(db, payload.shipment_id, user)
+    feed = models.VisionFeed(
+        id=f"VIS-{uuid.uuid4().hex[:6].upper()}",
+        shipment_id=ship.id,
+        name=payload.name,
+        status=payload.status,
+        metric_left=payload.metric_left,
+        metric_right=payload.metric_right,
+        last_alert=payload.last_alert,
+        zones=[],
+    )
+    db.add(feed)
+    log_audit(db, user, "Thêm kiểm tra Vision", "shipment", ship.id, {"feedId": feed.id, "name": feed.name, "status": feed.status})
+    db.commit()
+    db.refresh(feed)
+    return feed
 
 
 # ---------------- Feature parity: CSV danh bạ, rate card, Debit Note CRUD, thông báo ----------------

@@ -241,9 +241,11 @@ def test_carriers_claims_debit_notes_vision(client, admin, staff):
     rec2 = client.post(f"/debit-notes/{first['id']}/reconcile", headers=staff)
     assert "trước đó" in rec2.json()["message"]
 
-    feeds = client.get("/vision-feeds", headers=staff).json()
+    feeds = client.get("/vision-feeds", headers=admin).json()
     assert len(feeds) == 3
     assert len(feeds[0]["zones"]) >= 2
+    staff_feeds = client.get("/vision-feeds", headers=staff).json()
+    assert len(staff_feeds) == 1 and staff_feeds[0]["shipmentId"] == "SHP-261204"
 
 
 def test_workflows_toggle_rbac_and_run(client, admin, staff):

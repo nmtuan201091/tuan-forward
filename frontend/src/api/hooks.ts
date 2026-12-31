@@ -318,6 +318,15 @@ export function useDeleteDocument(shipId: string) {
   });
 }
 
+export function useVerifyPod(shipId: string) {
+  const invalidate = useInvalidateShipment();
+  return useMutation({
+    mutationFn: ({ docId, signerName, signedAt, note }: { docId: string; signerName: string; signedAt?: string; note?: string }) =>
+      apiPost<ShipmentDocument>(`/shipments/${shipId}/documents/${docId}/verify-pod`, { signerName, signedAt: signedAt ?? "", note: note ?? "" }),
+    onSuccess: () => invalidate(shipId),
+  });
+}
+
 export function useDeleteShipment() {
   const qc = useQueryClient();
   return useMutation({
@@ -481,6 +490,17 @@ export function useUpdateClaim() {
       apiPatch<Claim>(`/claims/${id}`, { status, reason: reason ?? "", expectedVersion }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.claims });
+    },
+  });
+}
+
+export function useCreateVisionFeed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { shipmentId: string; name: string; status: "normal" | "alert"; metricLeft?: string; metricRight?: string; lastAlert?: string }) =>
+      apiPost<VisionFeed>("/vision-feeds", input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.visionFeeds });
     },
   });
 }

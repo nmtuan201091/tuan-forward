@@ -13,6 +13,7 @@ import {
   useUpdateShipment,
   useUpdateTask,
   useUploadDocument,
+  useVerifyPod,
 } from "../api/hooks";
 import type { Approval, ApprovalStatus, QuoteItem, Shipment, ShipmentDocument, ShipmentInput } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -197,6 +198,7 @@ export function ShipmentDetailPanel({
   const createApproval = useCreateApproval(shipmentId);
   const decideApproval = useDecideApproval(shipmentId);
   const uploadDoc = useUploadDocument(shipmentId);
+  const verifyPod = useVerifyPod(shipmentId);
   const deleteDoc = useDeleteDocument(shipmentId);
   const runOcr = useRunDocumentOcr(shipmentId);
   const updateShipment = useUpdateShipment();
@@ -462,6 +464,13 @@ export function ShipmentDetailPanel({
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const handleVerifyPod = async (doc: ShipmentDocument) => {
+    await run(
+      () => verifyPod.mutateAsync({ docId: doc.id, signerName: user?.name || "Người xác minh", signedAt: todayVi() }),
+      t("Đã xác minh POD \"{name}\".", "POD \"{name}\" verified.", { name: doc.name }),
+    );
   };
 
   const handleDownload = async (doc: ShipmentDocument) => {
@@ -967,6 +976,22 @@ export function ShipmentDetailPanel({
                       )}
                     </div>
                     <div className="row-actions">
+                      {(doc.category || "other") === "pod" && (
+                        doc.podVerified ? (
+                          <span className="badge badge-success" title={doc.podSignatureHash || ""}>
+                            {t("POD đã xác minh", "POD verified")}{doc.podSignedBy ? ` · ${doc.podSignedBy}` : ""}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={busy}
+                            onClick={() => void handleVerifyPod(doc)}
+                          >
+                            {t("Xác minh POD", "Verify POD")}
+                          </button>
+                        )
+                      )}
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"

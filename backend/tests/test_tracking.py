@@ -275,3 +275,20 @@ def test_tracking_atd_not_fabricated_from_date(fake_http, monkeypatch, staff, cl
     assert r.status_code == 200
     leg = r.json()["voyagePlan"][0]
     assert leg["atd"] == "" and leg["date"] == "2027-01-10 00:00:00"
+
+
+def test_tracking_global_rate_limit(fake_http, monkeypatch, staff, client):
+    monkeypatch.setattr(settings, "traqo_api_key", "")
+    monkeypatch.setattr(settings, "traqo_cache_ttl_seconds", 600)
+    monkeypatch.setattr(settings, "traqo_user_rate_per_minute", 100)
+    monkeypatch.setattr(settings, "traqo_global_rate_per_minute", 2)
+    fake_http.response = FakeResponse(200, SANDBOX_PAYLOAD)
+    tracking.reset_cache()
+    try:
+        assert client.get("/tracking/containers/MRSU6859427?sealine=MAEU", headers=staff).status_code == 200
+        assert client.get("/tracking/containers/MRSU6859427?sealine=MAEU", headers=staff).status_code == 200
+        third = client.get("/tracking/containers/MRSU6859427?sealine=MAEU", headers=staff)
+        assert third.status_code == 429
+    finally:
+        monkeypatch.setattr(settings, "traqo_global_rate_per_minute", 120)
+        tracking.reset_cache()

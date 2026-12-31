@@ -1389,7 +1389,8 @@
           "label": "CẢNH BÁO: Ghi chú 'Thiếu 2 thùng + Móp'!",
           "ok": false
         }
-      ]
+      ],
+      "shipmentId": ""
     },
     {
       "id": "VIS-02",
@@ -1415,7 +1416,8 @@
           "label": "Seal nguyên vẹn: HQ-889201",
           "ok": true
         }
-      ]
+      ],
+      "shipmentId": ""
     },
     {
       "id": "VIS-03",
@@ -1441,7 +1443,8 @@
           "label": "Tem Barcode: Quét khớp 225/225",
           "ok": true
         }
-      ]
+      ],
+      "shipmentId": "SHP-261204"
     }
   ],
   "shipments": [

@@ -271,6 +271,7 @@ class VisionFeed(Base):
     __tablename__ = "vision_feeds"
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    shipment_id: Mapped[str | None] = mapped_column(ForeignKey("shipments.id", ondelete="SET NULL"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(260))
     status: Mapped[str] = mapped_column(String(30), default="ok")
     metric_left: Mapped[str] = mapped_column(String(200), default="")
@@ -328,6 +329,12 @@ class ShipmentDocument(Base):
     ocr_confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     ocr_fields: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
     ocr_provider: Mapped[str] = mapped_column(String(30), default="mock", server_default="mock")
+    pod_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_text("false"))
+    pod_verified_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    pod_verified_at: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    pod_signed_by: Mapped[str] = mapped_column(String(160), default="", server_default="")
+    pod_signed_at: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    pod_signature_hash: Mapped[str] = mapped_column(String(128), default="", server_default="")
 
 
 class AuditLog(Base):

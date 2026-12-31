@@ -250,6 +250,7 @@ def seed_if_empty(db: Session) -> None:
         db.add(
             models.VisionFeed(
                 id=f["id"],
+                shipment_id=(f.get("shipmentId") or None),
                 name=f["name"],
                 status=f.get("status", "ok"),
                 metric_left=f.get("metricLeft", ""),

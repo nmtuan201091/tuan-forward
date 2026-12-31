@@ -222,6 +222,12 @@ export interface ShipmentDocument {
   ocrConfidence: number | null;
   ocrFields: OcrField[];
   ocrProvider: string;
+  podVerified?: boolean;
+  podVerifiedBy?: string;
+  podVerifiedAt?: string;
+  podSignedBy?: string;
+  podSignedAt?: string;
+  podSignatureHash?: string;
 }
 
 export interface OcrField {
@@ -560,6 +566,7 @@ export interface VisionZone {
 
 export interface VisionFeed {
   id: string;
+  shipmentId?: string | null;
   name: string;
   status: string;
   metricLeft: string;

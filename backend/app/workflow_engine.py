@@ -261,6 +261,7 @@ def act_check_shipment_docs(db, ctx, state, params, actor):
             d for d in docs
             if (d.ocr_provider or "mock") not in ("mock", "simulated")
             and d.ocr_status not in ("", "none", "failed")
+            and bool(d.pod_verified)
             and ocr_mod.pod_fields_valid(d.ocr_fields)[0]
         ]
     count = len(docs)
