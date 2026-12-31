@@ -212,6 +212,7 @@ class DebitNote(Base):
     discrepancy_m: Mapped[float] = mapped_column(Float, default=0)
     status: Mapped[str] = mapped_column(String(30), default="pending_audit")
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    audit_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
 class Workflow(Base):

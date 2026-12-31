@@ -6,6 +6,22 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 from pydantic.alias_generators import to_camel
 
 DATE_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
+
+
+def parse_real_date(value: str) -> datetime:
+    """Validate ngày thật dd/mm/yyyy (loại 31/02, 30/02...)."""
+    return datetime.strptime((value or "").strip(), "%d/%m/%Y")
+
+
+def check_real_date(value: str) -> str:
+    v = (value or "").strip()
+    if not DATE_RE.match(v):
+        raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+    try:
+        parse_real_date(v)
+    except ValueError as exc:
+        raise ValueError("Ngày không có thật (dd/mm/yyyy)") from exc
+    return v
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 STAGES = {"new", "booking", "docs", "customs", "transit", "delivered", "billed", "closed"}
 CONTACT_GROUPS = {"customer", "carrier", "trucking", "logistics", "internal"}
@@ -188,10 +204,7 @@ class PaymentCreate(CamelModel):
     def _check_date(cls, v: str | None) -> str | None:
         if v is None or v == "":
             return v
-        v = v.strip()
-        if not DATE_RE.match(v):
-            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
-        return v
+        return check_real_date(v)
 
 
 class ShipmentTaskOut(CamelModel):
@@ -213,9 +226,8 @@ class ShipmentTaskCreate(CamelModel):
     @field_validator("due")
     @classmethod
     def _check_due(cls, v: str) -> str:
-        v = v.strip()
-        if v and not DATE_RE.match(v):
-            raise ValueError("Hạn phải theo định dạng dd/mm/yyyy")
+        if v:
+            return check_real_date(v)
         return v
 
 
@@ -230,9 +242,8 @@ class ShipmentTaskUpdate(CamelModel):
     def _check_due(cls, v: str | None) -> str | None:
         if v is None:
             return v
-        v = v.strip()
-        if v and not DATE_RE.match(v):
-            raise ValueError("Hạn phải theo định dạng dd/mm/yyyy")
+        if v:
+            return check_real_date(v)
         return v
 
 
@@ -395,10 +406,13 @@ class ShipmentBase(CamelModel):
     @field_validator("etd", "eta")
     @classmethod
     def _check_date(cls, v: str) -> str:
-        v = v.strip()
-        if not DATE_RE.match(v):
-            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
-        return v
+        return check_real_date(v)
+
+    @model_validator(mode="after")
+    def _check_eta_after_etd(self):
+        if parse_real_date(self.eta) < parse_real_date(self.etd):
+            raise ValueError("ETA phải lớn hơn hoặc bằng ETD")
+        return self
 
     @field_validator("stage")
     @classmethod
@@ -473,10 +487,7 @@ class ShipmentUpdate(CamelModel):
     def _check_date(cls, v: str | None) -> str | None:
         if v is None:
             return v
-        v = v.strip()
-        if not DATE_RE.match(v):
-            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
-        return v
+        return check_real_date(v)
 
     @field_validator("stage")
     @classmethod
@@ -726,6 +737,7 @@ class DebitNoteOut(CamelModel):
     discrepancy_m: float
     status: str
     items: list[DebitNoteItemOut] = []
+    audit_history: list[dict[str, Any]] = []
 
 
 class DebitNoteReconcileOut(CamelModel):
@@ -934,9 +946,8 @@ class DebitNoteCreate(CamelModel):
     @field_validator("submitted_date")
     @classmethod
     def _check_submitted(cls, v: str) -> str:
-        v = v.strip()
-        if v and not DATE_RE.match(v):
-            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        if v:
+            return check_real_date(v)
         return v
 
 
@@ -952,9 +963,8 @@ class DebitNoteUpdate(CamelModel):
     def _check_submitted(cls, v: str | None) -> str | None:
         if v is None:
             return v
-        v = v.strip()
-        if v and not DATE_RE.match(v):
-            raise ValueError("Ngày phải theo định dạng dd/mm/yyyy")
+        if v:
+            return check_real_date(v)
         return v
 
 

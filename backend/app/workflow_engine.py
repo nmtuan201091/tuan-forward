@@ -282,14 +282,38 @@ def act_check_shipment_docs(db, ctx, state, params, actor):
 
 
 def act_scan_cutoffs(db, ctx, state, params, actor):
-    total = db.scalar(select(func.count()).select_from(models.CutOffDeadline).where(models.CutOffDeadline.docs_updated.is_(False))) or 0
+    now = datetime.now()
+    within_days = max(0, int(params.get("withinDays", 3)))
     limit = max(1, int(params.get("limit", 3)))
-    rows = db.scalars(
-        select(models.CutOffDeadline).where(models.CutOffDeadline.docs_updated.is_(False)).order_by(models.CutOffDeadline.id).limit(limit)
-    ).all()
-    samples = ", ".join(f"{r.shipment_id} ({r.customer})" for r in rows) or "—"
+    rows_all = db.scalars(select(models.CutOffDeadline).order_by(models.CutOffDeadline.id)).all()
+
+    def due_time(c) -> datetime | None:
+        best = None
+        for value, done in ((c.cfs_cutoff, bool(c.cfs_done)), (c.si_cutoff, bool(c.si_done))):
+            if done or not value:
+                continue
+            for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+                try:
+                    dt = datetime.strptime(value.strip(), fmt)
+                    if best is None or dt < best:
+                        best = dt
+                    break
+                except ValueError:
+                    continue
+        return best
+
+    pending = []
+    for c in rows_all:
+        if bool(c.cfs_done) and bool(c.si_done):
+            continue
+        dt = due_time(c)
+        if dt is None or dt <= now + timedelta(days=within_days):
+            pending.append((c, dt))
+    total = len(pending)
+    rows = pending[:limit]
+    samples = ", ".join(f"{r.shipment_id} ({r.customer})" for r, _dt in rows) or "—"
     state.update({"cutoffCount": total, "cutoffSamples": samples})
-    return "success", f"{total} lô chưa cập nhật chứng từ cut-off", {"count": total, "samples": [r.shipment_id for r in rows]}
+    return "success", f"{total} lô có cut-off CFS/SI chưa xong trong {within_days} ngày tới", {"count": total, "samples": [r.shipment_id for r, _dt in rows], "withinDays": within_days}
 
 
 def act_audit_debit_note(db, ctx, state, params, actor):

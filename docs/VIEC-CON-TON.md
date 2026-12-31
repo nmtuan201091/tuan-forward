@@ -129,9 +129,9 @@ Cập nhật: **31/12/2026** (bổ sung mục "Còn tồn sau đối chiếu gos
 
 ### P2 — Chất lượng dữ liệu & nghiệp vụ phụ
 - [x] **Rà assignee workflow (29/12/2026):** bỏ hard-code `Nguyễn Thu Hà` trong `workflow_defs.py`/`workflow_engine.py`; task workflow lấy assignee động theo `shipment.owner` (fallback actor nếu lô chưa có owner), nên upload tài liệu vào lô người khác không còn mở scope staff; thêm `scripts/review_workflow_assignees.py [--apply]` rà task `task-wf-*` cũ lệch owner (dry-run mặc định, apply gán lại owner + audit). Test `test_workflow_task_assignee_follows_shipment_owner` + `test_review_workflow_task_assignees_reassigns_legacy_owner`; full backend **140 passed, 4 skipped** SQLite.
-- [ ] **Validation dữ liệu:** ngày không có thật (`31/02`), PATCH `null` vào cột non-null, trim trước kiểm tra length, ETA/ETD logic, `next_id()` dùng sequence/atomic allocation.
-- [ ] **Debit Note reconcile:** lưu phiên bản giá/đầu vào, re-audit khi đổi vendor/shipment, khóa chuyển trạng thái + chống emit trùng.
-- [ ] **Workflow nâng cao còn lại:** scheduler khóa phân tán; dedupe task bằng khóa nghiệp vụ/unique index; quét cut-off lọc hạn + trạng thái. (Phần bắt buộc chọn lô, scope, lô closed/xoá, staff workflow tắt đã hoàn thành 31/12/2026.)
+- [ ] **Validation nâng cao còn lại:** trim trước kiểm tra length, `next_id()` dùng sequence/atomic allocation. (Đã xong 31/12/2026: ngày thật `31/02` bị chặn, PATCH null bị chặn, ETA ≥ ETD cho tạo/sửa lô.)
+- [x] **Debit Note reconcile (31/12/2026):** lưu `audit_history` snapshot từng lần đối soát, khóa row khi reconcile/update, đổi items/vendor/shipment/code/submittedDate sau audit → reset `pending_audit`, reconcile lại; chống emit trùng khi đã audited.
+- [ ] **Workflow nâng cao còn lại:** scheduler khóa phân tán; dedupe task bằng khóa nghiệp vụ/unique index. (Đã xong 31/12/2026: bắt buộc lô/scope, chặn lô closed/xoá, staff workflow tắt, quét cut-off theo cfs_done/si_done + hạn `withinDays`.)
 - [x] **OCR/POD/rate quote (31/12/2026):** OCR gate mock/low, required fields theo loại chứng từ, OCR lại queue lại gate; POD category + ≥2/3 trường + e-POD verified; rate quote theo container/CBM + hiệu lực + lưu draft không ghi đè accepted/sent.
 - [x] **Vision/claims (31/12/2026):** Vision feed gắn lô + scope + API/UI tạo; claim FK lô + scope + tạo/gắn lô + state machine + lý do + version + audit; e-POD SHA-256 + delivered gate. (Tự động tạo claim từ Vision alert vẫn thủ công.)
 - [ ] **Nhắc deadline:** lưu owner/assignee theo user ID thay vì tên tự do; fallback theo mảng/ca trực + xác nhận; chống gửi trùng/rate limit; cấu hình ngưỡng/giờ nhắc; xử lý múi giờ nghiệp vụ.
@@ -250,3 +250,11 @@ Nguồn phân tích: [reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md](../reports/PHAN-TI
 9. **QA/vận hành:** Redis pub/sub thật multi-worker, S3/MinIO + Keycloak thật, pg_dump/PITR/backup offsite, alerting/log tập trung, Firefox/Safari/Edge, screen reader, QA mở tab Tổng quan/deadline.
 10. **P2/P3 lớn chưa làm:** Quote workbench (quotes/quote_lines/versions/fx, `/quotes`, workbench, Incoterm matrix, PDF/print), thư viện giá server-side, HS code đầy đủ + rule engine thông quan + landed tax, OCR có cấu trúc, AI tools công khai, workflow contract UI.
 11. **Giới hạn còn lại:** `outbox` lease phân tán multi-worker, idempotency TTL, `/metrics` public, backup JSON chưa PITR; Vision chưa có model AI/camera thật; e-POD là hash chứng cứ chưa phải chữ ký số PKI.
+
+## P2/P3 backlog — batch 1 (31/12/2026)
+
+- Validation: ngày thật cho lô (ETD/ETA), task due, payment date, Debit Note submitted date; ETA ≥ ETD khi tạo/sửa lô; từ chối PATCH `null` vào trường lô.
+- Debit Note: `audit_history` JSON snapshot (version, input, số tiền, người/thời điểm audit); row lock; sửa bất kỳ items/vendor/shipment/code/submittedDate sau audit → reset `pending_audit`; reconcile lại sinh version tiếp theo; không emit trùng nếu đã audited.
+- Cut-off scan: dùng `cfs_done`/`si_done` riêng, lọc mốc đến hạn/overdue trong `withinDays` (mặc định 3).
+- Test mới `test_p2_backlog.py`; full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch).
+- Còn lại: trim/length + `next_id()` atomic; scheduler distributed lock + dedupe unique; các nhóm Deadline/Chat/Migration/QA và Quote workbench/HS/rule engine/landed tax/OCR structured/AI tools/workflow contract như danh sách phía trên.

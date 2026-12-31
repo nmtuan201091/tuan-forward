@@ -147,37 +147,37 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 ## 12. P1 phase 1–2 (30/12/2026, remote P0 đã merge)
 
 - Merge remote `b2b6d10` (P0 production lock/RBAC + ops scope) với P1: `c49d37b` + cutoff/backfill. State machine chặng, khóa lô closed, reopen admin+lý do, ghi booking/quote/customs/invoice, guards con, tách CFS/SI, outbox claim/lease/retry (Codex). Fix migration P0: `b1f7c2e9a4d0` backfill `usr-002.ops_ids=ops-export` (PostgreSQL fresh từ migration 34 tạo user demo với ops_ids rỗng nên RBAC staff bị 403).
-- Test: **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
+- Test: **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**; P0 tests điều chỉnh stage new→booking cho state machine.
 - P1 còn: approval 2 cấp, idempotency UI/claim/tiền, outbox worker định kỳ, storage metadata transaction/reconcile, test nghiệm thu new→closed, POD, dọn cutoff mồ côi.
 
 ## 13. P1 hoàn tất (30/12/2026)
 
 - Hoàn tất approval 2 cấp (self/dual approver/withdraw requester-admin/expectedLevel), idempotency claim nguyên tử + UI key + Decimal/overpay, storage transaction (upload/delete/Gmail link), outbox worker compose 30s, full lifecycle test SQLite+PG. Migration 17 `bf98ebfd4adf_approval_requested_by_id`; seed dev thêm admin `manager/123456` (không seed ở production).
-- Test: backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
+- Test: backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch); frontend typecheck/build PASS; E2E **107/107 ALL PASS**.
 - Còn P2: chuyển cột tiền Float→Numeric, POD API/UI, job đối soát storage mồ côi, dọn cut-off orphan khi xoá cứng.
 
 ## 14. Danh mục hãng tàu + thêm mã thủ công (30/12/2026)
 
 - Seed thêm 6 mã: MSCU, ONEY, HLCU, EGLV, YMLU, HMMU → tổng 13 carrier; `POST /carriers` (staff/admin) chuẩn hóa uppercase, chặn trùng, validate mã/tên, audit; form lô hàng + Booking dùng datalist mã hãng tàu, vẫn nhập tay được; trang Carriers có form thêm mã/tên/nhóm.
-- Test mới `tests/test_carriers_manual.py`; full backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch), frontend build PASS, E2E **107/107 ALL PASS**.
+- Test mới `tests/test_carriers_manual.py`; full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch), frontend build PASS, E2E **107/107 ALL PASS**.
 
 ## 15. Danh mục cảng + FCL/LCL + dịch vụ/incoterm + danh bạ + owner (30/12/2026)
 
 - Migration 18 `e9d521855a18_ports_origin_destination_containers_`: bảng `ports` (23 cảng/địa điểm), shipment thêm `origin/destination/origin_port_code/destination_port_code/containers/contact_id`; backfill tách route cũ, chuẩn hóa mode/service cũ.
 - Backend: `GET/POST /ports`, validate port/contact, normalize FCL containers & legacy mode, service/incoterm allowlist; `ShipmentOut.modeSummary`. Seed_data chuẩn hóa mode/containers/service/origin-destination.
 - Frontend: form lô chọn danh bạ → customer, chọn cảng hoặc nhập tay, mode FCL/LCL + dòng container, dropdown dịch vụ/incoterm, staff owner readonly/admin chọn user, datalist mã hãng tàu; bảng/chi tiết hiển thị `modeSummary`.
-- Kiểm thử: `tests/test_ports_containers_origin.py`; full backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
+- Kiểm thử: `tests/test_ports_containers_origin.py`; full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
 
 ## 16. Mảng vận hành generic + staff export/import + modal hồ sơ lô (30/12/2026)
 
 - Seed/migration 19 `c4a7e2b9d1f0`: đổi tên/hiển thị mảng thành Xuất khẩu / Nhập khẩu / Nội địa (bỏ US/EU/CN/KR...); staff demo `usr-002` có `ops_ids=ops-export,ops-import`; test P0/API cập nhật scope mặc định 60 lô (staff tạm trong test email chỉ có ops-export).
 - UI: hồ sơ lô chuyển từ card inline dưới bảng (gây cuộn danh sách) sang modal lớn `.ship-detail-modal` trong overlay, 8 tab giữ nguyên; body khóa cuộn, panel tab tự cuộn, Esc/click nền/Đóng.
-- Kiểm thử: full backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
+- Kiểm thử: full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
 
 ## 17. Sửa Must theo review POD/Container/Claims (31/12/2026)
 
 - Claims FK/version/state machine/reason/scoped create+update+UI; POD document category + workflow POD thật + delivered gate/admin exception; workflow manual bắt buộc lô + scope + inactive admin-only + task guard closed/deleted; upload worker/email chặn lô đóng; notifications/SSE scope theo lô; backup thêm ports + flush FK.
-- Migration 20 `466fbc61be3e` claims, 21 `d3ee434e5364` doc category, 22 `9126c86ffcda` notifications scope. Full backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
+- Migration 20 `466fbc61be3e` claims, 21 `d3ee434e5364` doc category, 22 `9126c86ffcda` notifications scope. Full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
 - Còn Should/Nice: POD required fields/Vision thật scoped, OCR re-run gate, rate quote container/effective, claim audit scope, tracking production fallback/quota/UI stale/ATD/check digit.
 
 ## 18. Should/Nice fixes (31/12/2026)
@@ -185,8 +185,8 @@ Tài liệu bàn giao ngắn: trạng thái mới nhất đã push, cách chạy
 - Tracking production 503 khi thiếu key/sandbox, ISO 6346 check digit, rate limit user 60/phút, cache max 500, ATD tách date, UI clear stale/không prefill demo, E2E điền số container.
 - OCR gate mock luôn low + required fields invoice/packing/POD (POD ≥2/3 trường), OCR lại queue workflow gate, delivered cần POD đủ trường.
 - Rate quote theo container line/CBM + hiệu lực quý/ngày + lưu draft có kiểm soát; claim audit scope.
-- Test mới `test_rate_quote_audit_scope.py` + tracking tests; full **175 passed** SQLite & PostgreSQL (23 migration); E2E **107/107 ALL PASS**.
+- Test mới `test_rate_quote_audit_scope.py` + tracking tests; full **178 passed** SQLite & PostgreSQL (24 migration); E2E **107/107 ALL PASS**.
 
 ## 19. Hoàn tất P2: Vision scoped + e-POD + tracking phân tán (31/12/2026)
 
-- Migration 23 `210c691f0444`: `vision_feeds.shipment_id`, `shipment_documents` POD verification fields. Vision GET scope + POST tạo feed gắn lô + UI. e-POD verify API SHA-256 + UI + delivered yêu cầu POD đã xác minh. Tracking global quota + Redis cache/rate limit optional. Full **175 passed** SQLite & PostgreSQL (23 migration); E2E 107/107.
+- Migration 23 `210c691f0444`: `vision_feeds.shipment_id`, `shipment_documents` POD verification fields. Vision GET scope + POST tạo feed gắn lô + UI. e-POD verify API SHA-256 + UI + delivered yêu cầu POD đã xác minh. Tracking global quota + Redis cache/rate limit optional. Full **178 passed** SQLite & PostgreSQL (24 migration); E2E 107/107.

@@ -834,9 +834,21 @@ def update_shipment(
     old_eta = ship.eta
     old_stage = ship.stage
     data = payload.model_dump(exclude_unset=True)
+    null_fields = sorted(k for k, v in data.items() if v is None)
+    if null_fields:
+        raise HTTPException(422, f"Không được gửi null cho trường: {', '.join(null_fields)}.")
     rbac.check_shipment_update(user, data)
     if "ops_id" in data and data["ops_id"] is not None:
         get_op(db, data["ops_id"])
+    if "etd" in data or "eta" in data:
+        check_etd = data.get("etd", ship.etd)
+        check_eta = data.get("eta", ship.eta)
+        if check_etd and check_eta:
+            try:
+                if datetime.strptime(check_eta, "%d/%m/%Y") < datetime.strptime(check_etd, "%d/%m/%Y"):
+                    raise HTTPException(422, "ETA phải lớn hơn hoặc bằng ETD.")
+            except ValueError as exc:
+                raise HTTPException(422, "Ngày phải theo định dạng dd/mm/yyyy hợp lệ.") from exc
     new_stage = data.get("stage")
     if new_stage is not None and new_stage != old_stage:
         nxt = _next_stage(old_stage)
@@ -1864,10 +1876,29 @@ def list_debit_notes(db: Session = Depends(get_db), _user=Depends(auth.get_curre
 def reconcile_debit_note(
     note_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)
 ):
-    note = get_or_404(db, models.DebitNote, note_id, "Debit Note")
+    note = db.scalars(select(models.DebitNote).where(models.DebitNote.id == note_id).with_for_update()).first()
+    if note is None:
+        raise HTTPException(404, "Không tìm thấy Debit Note.")
     already = note.status == "audited"
+    if not already:
+        history = list(note.audit_history or [])
+        snapshot = {
+            "version": len(history) + 1,
+            "code": note.code,
+            "vendor": note.vendor,
+            "shipment": note.shipment,
+            "submittedDate": note.submitted_date,
+            "items": note.items or [],
+            "billedAmountM": note.billed_amount_m,
+            "aiVerifiedAmountM": note.ai_verified_amount_m,
+            "discrepancyM": note.discrepancy_m,
+            "auditedAt": now_stamp(),
+            "auditedBy": user.name,
+        }
+        history.append(snapshot)
+        note.audit_history = history
     note.status = "audited"
-    log_audit(db, user, "Đối soát Debit Note", "debit_note", note.id, {"status": "audited", "discrepancyM": note.discrepancy_m})
+    log_audit(db, user, "Đối soát Debit Note", "debit_note", note.id, {"status": "audited", "discrepancyM": note.discrepancy_m, "auditVersion": len(note.audit_history or [])})
     if not already:
         workflow_engine.queue_event(
             db,
@@ -2264,20 +2295,29 @@ def create_debit_note(payload: schemas.DebitNoteCreate, db: Session = Depends(ge
 
 @app.patch("/debit-notes/{note_id}", response_model=schemas.DebitNoteOut)
 def update_debit_note(note_id: str, payload: schemas.DebitNoteUpdate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    note = get_or_404(db, models.DebitNote, note_id, "Debit Note")
+    note = db.scalars(select(models.DebitNote).where(models.DebitNote.id == note_id).with_for_update()).first()
+    if note is None:
+        raise HTTPException(404, "Không tìm thấy Debit Note.")
     data = payload.model_dump(exclude_unset=True)
+    changed: list[str] = []
     if "items" in data and payload.items is not None:
         items, billed, verified, discrepancy = _compute_debit_items(payload.items)
+        if note.items != items or note.discrepancy_m != discrepancy:
+            changed.append("items")
         note.items = items
         note.billed_amount_m = billed
         note.ai_verified_amount_m = verified
         note.discrepancy_m = discrepancy
-        note.status = "pending_audit"  # sửa dòng tiền → cần đối soát lại
     for key in ("code", "vendor", "shipment", "submitted_date"):
         if key in data and data[key] is not None:
             value = data[key].strip() if isinstance(data[key], str) else data[key]
+            if getattr(note, key) != value:
+                changed.append(key)
             setattr(note, key, value)
-    log_audit(db, user, "Cập nhật Debit Note", "debit_note", note.id, {"code": note.code, "reconciledReset": "items" in data})
+    reconciled_reset = bool(note.status == "audited" and changed)
+    if reconciled_reset:
+        note.status = "pending_audit"  # đổi bất kỳ đầu vào/đối tác/giao dịch → cần đối soát lại
+    log_audit(db, user, "Cập nhật Debit Note", "debit_note", note.id, {"code": note.code, "changed": changed, "reconciledReset": reconciled_reset})
     db.commit()
     db.refresh(note)
     return note
