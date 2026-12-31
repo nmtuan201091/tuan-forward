@@ -256,5 +256,20 @@ Nguồn phân tích: [reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md](../reports/PHAN-TI
 - Validation: ngày thật cho lô (ETD/ETA), task due, payment date, Debit Note submitted date; ETA ≥ ETD khi tạo/sửa lô; từ chối PATCH `null` vào trường lô.
 - Debit Note: `audit_history` JSON snapshot (version, input, số tiền, người/thời điểm audit); row lock; sửa bất kỳ items/vendor/shipment/code/submittedDate sau audit → reset `pending_audit`; reconcile lại sinh version tiếp theo; không emit trùng nếu đã audited.
 - Cut-off scan: dùng `cfs_done`/`si_done` riêng, lọc mốc đến hạn/overdue trong `withinDays` (mặc định 3).
-- Test mới `test_p2_backlog.py`; full backend **178 passed** SQLite & PostgreSQL (24 migration, alembic check sạch).
+- Test mới `test_p2_backlog.py`; full backend **179 passed** SQLite & PostgreSQL (24 migration, alembic check sạch).
 - Còn lại: trim/length + `next_id()` atomic; scheduler distributed lock + dedupe unique; các nhóm Deadline/Chat/Migration/QA và Quote workbench/HS/rule engine/landed tax/OCR structured/AI tools/workflow contract như danh sách phía trên.
+
+## Route document suggestions — CO Form D/E (31/12/2026)
+
+Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ theo tuyến:
+
+- [x] API `GET /route-document-suggestions` và `GET /shipments/{id}/document-suggestions`.
+- [x] UI tab **Tài liệu** của lô hiển thị chứng từ gợi ý theo tuyến, badge C/O, cảnh báo thiếu quốc gia.
+- Quy tắc C/O:
+  - Trung Quốc ↔ Việt Nam/ASEAN: **C/O Form E (ACFTA)**.
+  - ASEAN ↔ ASEAN: **C/O Form D (ATIGA)**.
+  - Tuyến khác: C/O theo FTA phù hợp (RCEP/EVFTA/CPTPP...).
+  - Nội địa: không gợi ý C/O quốc tế.
+- Base docs quốc tế: Commercial Invoice, Packing List, B/L/AWB, Cargo Manifest/Shipping Instruction, Tờ khai hải quan, chứng từ bảo hiểm, giấy phép/kiểm dịch theo HS.
+- Test: `tests/test_route_docs.py`; full backend **179 passed** SQLite & PostgreSQL; E2E **107/107 ALL PASS**; frontend typecheck/build PASS.
+- Phần còn lại của P0 Quote engine (quotes/quote_lines/quote_versions/fx_rates, `/quotes`, workbench, preview/print) vẫn theo danh sách P0 phía trên, chưa làm.

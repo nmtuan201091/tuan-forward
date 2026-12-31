@@ -10,6 +10,7 @@ import {
   useCarriers,
   useRunDocumentOcr,
   useShipmentDetail,
+  useShipmentDocumentSuggestions,
   useUpdateShipment,
   useUpdateTask,
   useUploadDocument,
@@ -191,6 +192,7 @@ export function ShipmentDetailPanel({
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const detailQuery = useShipmentDetail(shipmentId);
+  const documentSuggestionsQuery = useShipmentDocumentSuggestions(shipmentId);
   const addPayment = useAddPayment(shipmentId);
   const createTask = useCreateTask(shipmentId);
   const updateTask = useUpdateTask(shipmentId);
@@ -923,6 +925,29 @@ export function ShipmentDetailPanel({
 
         {tab === "documents" && (
           <>
+            {documentSuggestionsQuery.data && (
+              <div className="doc-suggestions" aria-label={t("Chứng từ gợi ý theo tuyến", "Route document suggestions")}>
+                <div className="doc-suggestions-head">
+                  <strong>{t("Chứng từ gợi ý theo tuyến", "Suggested documents by route")}</strong>
+                  <span className="cell-sub">
+                    {t("Đi: {o} · Đến: {d}", "From: {o} · To: {d}", { o: documentSuggestionsQuery.data.originCountry || "—", d: documentSuggestionsQuery.data.destinationCountry || "—" })}
+                  </span>
+                </div>
+                <ul className="doc-suggestion-list">
+                  {documentSuggestionsQuery.data.suggested.map((item) => (
+                    <li key={item.code}>
+                      <span className={item.code.startsWith("CO_") ? "badge badge-warn" : "badge badge-info"}>{item.name}</span>
+                      <span className="cell-sub">{item.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+                {documentSuggestionsQuery.data.warnings.length > 0 && (
+                  <div className="banner banner-warn" role="status">
+                    {documentSuggestionsQuery.data.warnings.join(" ")}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="doc-upload">
               <input
                 ref={fileInputRef}

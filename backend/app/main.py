@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, rbac, realtime, schemas, storage, tracking, workflow_engine
+from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, rbac, realtime, route_docs, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -1724,6 +1724,24 @@ def create_port(
     db.commit()
     db.refresh(port)
     return port
+
+
+@app.get("/shipments/{ship_id}/document-suggestions", response_model=schemas.DocumentSuggestionsOut)
+def shipment_document_suggestions(ship_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    ship = get_ship(db, ship_id, user)
+    return route_docs.suggest_documents(db, ship.origin, ship.destination, ship.origin_port_code, ship.destination_port_code)
+
+
+@app.get("/route-document-suggestions", response_model=schemas.DocumentSuggestionsOut)
+def route_document_suggestions(
+    origin: str = "",
+    destination: str = "",
+    originPortCode: str = "",
+    destinationPortCode: str = "",
+    db: Session = Depends(get_db),
+    _user=Depends(auth.get_current_user),
+):
+    return route_docs.suggest_documents(db, origin, destination, originPortCode, destinationPortCode)
 
 
 # ---------------- Carriers, claims, debit notes, workflows, vision ----------------

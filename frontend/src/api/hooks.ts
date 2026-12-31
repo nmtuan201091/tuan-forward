@@ -28,6 +28,7 @@ import type {
   RagAnswer,
   GmailStatus,
   EmailIntake,
+  DocumentSuggestions,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1114,5 +1115,14 @@ export function useRemindDeadline(shipmentId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["chat"] });
     },
+  });
+}
+
+export function useShipmentDocumentSuggestions(shipmentId: string) {
+  return useQuery({
+    queryKey: ["shipmentDocumentSuggestions", shipmentId],
+    queryFn: ({ signal }) => apiGet<DocumentSuggestions>(`/shipments/${encodeURIComponent(shipmentId)}/document-suggestions`, signal),
+    enabled: Boolean(shipmentId),
+    staleTime: 60_000,
   });
 }

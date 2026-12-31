@@ -624,6 +624,20 @@ class ContactUpdate(CamelModel):
         return v
 
 
+class DocumentSuggestionOut(CamelModel):
+    code: str
+    name: str
+    reason: str
+    priority: int = 5
+
+
+class DocumentSuggestionsOut(CamelModel):
+    origin_country: str = ""
+    destination_country: str = ""
+    suggested: list[DocumentSuggestionOut] = []
+    warnings: list[str] = []
+
+
 # ---------------- Carriers, claims, debit notes, workflows, vision ----------------
 
 

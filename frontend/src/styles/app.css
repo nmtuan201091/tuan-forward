@@ -1277,3 +1277,31 @@ html[data-theme="dark"] .notif-count {
   .quote-editor-row .quote-field:first-child { grid-column: 1 / -1; }
   .quote-remove-btn { grid-column: 1 / -1; justify-self: start; }
 }
+
+.doc-suggestions {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--panel);
+}
+.doc-suggestions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+}
+.doc-suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.doc-suggestion-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}

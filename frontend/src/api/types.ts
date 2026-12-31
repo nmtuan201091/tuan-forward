@@ -893,3 +893,17 @@ export interface DeadlineReminderResult {
   message: string;
   chatMessageId: string;
 }
+
+export interface DocumentSuggestion {
+  code: string;
+  name: string;
+  reason: string;
+  priority: number;
+}
+
+export interface DocumentSuggestions {
+  originCountry: string;
+  destinationCountry: string;
+  suggested: DocumentSuggestion[];
+  warnings: string[];
+}
