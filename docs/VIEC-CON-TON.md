@@ -131,9 +131,9 @@ Cập nhật: **31/12/2026** (bổ sung mục "Còn tồn sau đối chiếu gos
 - [x] **Rà assignee workflow (29/12/2026):** bỏ hard-code `Nguyễn Thu Hà` trong `workflow_defs.py`/`workflow_engine.py`; task workflow lấy assignee động theo `shipment.owner` (fallback actor nếu lô chưa có owner), nên upload tài liệu vào lô người khác không còn mở scope staff; thêm `scripts/review_workflow_assignees.py [--apply]` rà task `task-wf-*` cũ lệch owner (dry-run mặc định, apply gán lại owner + audit). Test `test_workflow_task_assignee_follows_shipment_owner` + `test_review_workflow_task_assignees_reassigns_legacy_owner`; full backend **140 passed, 4 skipped** SQLite.
 - [ ] **Validation dữ liệu:** ngày không có thật (`31/02`), PATCH `null` vào cột non-null, trim trước kiểm tra length, ETA/ETD logic, `next_id()` dùng sequence/atomic allocation.
 - [ ] **Debit Note reconcile:** lưu phiên bản giá/đầu vào, re-audit khi đổi vendor/shipment, khóa chuyển trạng thái + chống emit trùng.
-- [ ] **Chạy thử workflow:** bắt buộc chọn lô cho workflow cần ngữ cảnh; xét trạng thái lô (không tác động lô closed/xoá); staff chạy workflow tắt phải bị chặn/đúng quyền; scheduler khóa phân tán; dedupe task bằng khóa nghiệp vụ/unique index; quét cut-off lọc hạn + trạng thái.
-- [ ] **OCR/POD/rate quote:** OCR quality gate bắt buộc provider trường thật/loại chứng từ; OCR lại phải chạy lại gate; POD kiểm tra loại/đủ field; rate quote chọn theo hiệu lực + quy đổi số lượng, lưu kết quả vào lô.
-- [ ] **Vision/claims:** nối POD–vision–claim vào vòng đời lô; claim cần tạo/gắn lô, quyền đổi trạng thái, lý do + audit.
+- [ ] **Workflow nâng cao còn lại:** scheduler khóa phân tán; dedupe task bằng khóa nghiệp vụ/unique index; quét cut-off lọc hạn + trạng thái. (Phần bắt buộc chọn lô, scope, lô closed/xoá, staff workflow tắt đã hoàn thành 31/12/2026.)
+- [x] **OCR/POD/rate quote (31/12/2026):** OCR gate mock/low, required fields theo loại chứng từ, OCR lại queue lại gate; POD category + ≥2/3 trường + e-POD verified; rate quote theo container/CBM + hiệu lực + lưu draft không ghi đè accepted/sent.
+- [x] **Vision/claims (31/12/2026):** Vision feed gắn lô + scope + API/UI tạo; claim FK lô + scope + tạo/gắn lô + state machine + lý do + version + audit; e-POD SHA-256 + delivered gate. (Tự động tạo claim từ Vision alert vẫn thủ công.)
 - [ ] **Nhắc deadline:** lưu owner/assignee theo user ID thay vì tên tự do; fallback theo mảng/ca trực + xác nhận; chống gửi trùng/rate limit; cấu hình ngưỡng/giờ nhắc; xử lý múi giờ nghiệp vụ.
 - [ ] **Chat an toàn dữ liệu:** query key theo user/session (đã xoá cache chat khi đổi user, cần thêm key theo phiên); đọc chat >100 tin phải theo cursor/số thực sự hiển thị; read nhóm chỉ khi tải xong; chuyển quyền creator khi xoá user; chính sách lịch sử thành viên mới; OIDC user chưa có trong bảng `users` bị 403.
 - [ ] **Migration/nâng cấp DB cũ:** SQLite helper bổ sung cột hữu hạn → chạy Alembic head bắt buộc; backfill approval `approved_level` theo dữ liệu thật; biểu diễn phần lịch sử không khôi phục được.
@@ -229,3 +229,24 @@ Nguồn phân tích: [reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md](../reports/PHAN-TI
 - Không gửi dữ liệu khách cho LLM bên thứ ba khi chưa có đồng ý/che dữ liệu.
 - Không hiển thị số liệu "live" giả (86%, 12h) — dùng KPI thật từ backend.
 - Không dùng dấu "verified" trang trí khi chưa có luồng duyệt + audit thật.
+
+## Kiểm tra việc còn tồn — 31/12/2026
+
+### Đã xong gần đây
+- Review POD/Container/Claims nhóm Must + Should/Nice: claims scoped/state/version/reason/audit; POD category/required fields/e-POD verify; workflow bắt buộc lô + scope + closed guard; notifications scope; storage/backup; OCR rerun gate; rate quote container/effective; tracking production guard/check digit/rate limit/cache/ATD.
+- Vision feed gắn lô + scope + tạo feed; tracking quota toàn hệ thống + Redis cache tùy chọn.
+- Security public repo: CORS production HTTPS, tắt docs production, secret scanner + history scan (không phát hiện secret thật), `.gitignore`, SECURITY.md, Dependabot.
+- Dependency PRs đã merge: #1,#2,#3,#4,#5,#6,#7,#9,#10,#12,#13,#14,#15 (main CI xanh); còn #8, #11 là major fail CI.
+
+### Còn tồn (ưu tiên cao → thấp)
+1. **PR #8 `@vitejs/plugin-react` 4→6, #11 `@tanstack/react-table` 8→9:** frontend typecheck/build fail do major chưa tương thích; cần nâng Vite/refactor API hoặc close/ignore major.
+2. **Workflow CI security:** `.github/workflows/security.yml` chưa có trên repo (token push thiếu `workflow`); thêm thủ công theo mẫu SECURITY.md hoặc cấp token workflow scope. Ruleset/GitHub settings do bạn bật trên UI.
+3. **Workflow nâng cao:** scheduler khóa phân tán; dedupe task unique index; cut-off scan lọc hạn/trạng thái; OCR structured fields theo loại chứng từ chưa validate chuyên sâu.
+4. **Validation & dữ liệu:** ngày không có thật (`31/02`), PATCH null, trim/length, ETA/ETD logic, `next_id()` atomic allocation.
+5. **Debit Note:** lưu version giá/đầu vào, re-audit khi đổi vendor/shipment, khóa state + chống emit trùng.
+6. **Deadline:** owner/assignee theo user ID, fallback theo mảng/ca, chống trùng/rate limit, cấu hình ngưỡng/giờ/múi giờ.
+7. **Chat:** query key theo phiên; cursor lịch sử >100; read nhóm sau khi tải xong; chuyển quyền creator; policy lịch sử; OIDC user chưa có bảng users.
+8. **Migration/DB cũ:** backfill approval `approved_level`, lịch sử không khôi phục được; email parser `DOM-`, dọn rejected/ignored cũ, test Gmail OAuth2/Outlook thật.
+9. **QA/vận hành:** Redis pub/sub thật multi-worker, S3/MinIO + Keycloak thật, pg_dump/PITR/backup offsite, alerting/log tập trung, Firefox/Safari/Edge, screen reader, QA mở tab Tổng quan/deadline.
+10. **P2/P3 lớn chưa làm:** Quote workbench (quotes/quote_lines/versions/fx, `/quotes`, workbench, Incoterm matrix, PDF/print), thư viện giá server-side, HS code đầy đủ + rule engine thông quan + landed tax, OCR có cấu trúc, AI tools công khai, workflow contract UI.
+11. **Giới hạn còn lại:** `outbox` lease phân tán multi-worker, idempotency TTL, `/metrics` public, backup JSON chưa PITR; Vision chưa có model AI/camera thật; e-POD là hash chứng cứ chưa phải chữ ký số PKI.
