@@ -66,7 +66,7 @@ git status --ignored --short                # xem file local bị bỏ qua
 git ls-files | grep -E '(^|/)\.env($|\.)'   # chỉ nên ra .env.example
 ```
 
-Có thể thêm GitHub Actions workflow sau (cần token/actions có `workflow` scope):
+Có thể thêm GitHub Actions workflow sau (cần token/actions có `workflow` scope; repo hiện chưa có security workflow vì token push thiếu scope):
 
 ```yaml
 name: Security
