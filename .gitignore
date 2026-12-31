@@ -78,3 +78,19 @@ backend/tessdata/
 
 # Docker client config/cache local (DOCKER_CONFIG trong môi trường sandbox)
 .docker-config/
+# Dữ liệu local/cá nhân không được đưa lên GitHub public
+/out/
+/scripts/outlook_signup.py
+*.bak
+*.orig
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+*service-account*.json
+.env.*
+!/.env.example
+!backend/.env.example
+!frontend/.env.example
+

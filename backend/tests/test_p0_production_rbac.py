@@ -53,6 +53,7 @@ def test_production_config_guard_unit():
         oidc_audience="tunforwarder-web",
         oidc_jwks_url="https://id.example/realms/tunforwarder/protocol/openid-connect/certs",
         seed_sample_data=False,
+        cors_origins="https://app.tunforwarder.example",
     )
     ok = Settings(**base)
     ok.validate_runtime_config()
@@ -68,6 +69,12 @@ def test_production_config_guard_unit():
         Settings(**{**base, "seed_sample_data": True}).validate_runtime_config()
     with pytest.raises(RuntimeError, match="APP_ENV không hợp lệ"):
         Settings(**{**base, "app_env": "prod-ish"}).validate_runtime_config()
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        Settings(**{**base, "cors_origins": "*"}).validate_runtime_config()
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        Settings(**{**base, "cors_origins": "http://localhost:5173"}).validate_runtime_config()
+    with pytest.raises(RuntimeError, match="https"):
+        Settings(**{**base, "cors_origins": "http://app.example.com"}).validate_runtime_config()
 
     dev = Settings(app_env="development")
     dev.validate_runtime_config()
@@ -99,6 +106,7 @@ def test_production_startup_blocks_dev_auth(tmp_path):
         tmp_path,
         {
             "APP_ENV": "production",
+            "CORS_ORIGINS": "https://app.tunforwarder.example",
             "AUTH_MODE": "dev",
             "SEED_SAMPLE_DATA": "false",
         },
@@ -116,6 +124,7 @@ def test_production_startup_requires_oidc_config(tmp_path):
         tmp_path,
         {
             "APP_ENV": "production",
+            "CORS_ORIGINS": "https://app.tunforwarder.example",
             "AUTH_MODE": "oidc",
             "SEED_SAMPLE_DATA": "false",
             "OIDC_ISSUER": "",
@@ -140,6 +149,8 @@ def test_production_oidc_startup_does_not_seed_demo_data(tmp_path):
         "from app import models\n"
         "with TestClient(app) as c:\n"
         "    assert c.get('/health').status_code == 200\n"
+        "    assert c.get('/openapi.json').status_code == 404\n"
+        "    assert c.get('/docs').status_code == 404\n"
         "    with SessionLocal() as db:\n"
         "        users = db.scalar(select(func.count()).select_from(models.User))\n"
         "        ops = db.scalar(select(func.count()).select_from(models.Operation))\n"
@@ -153,6 +164,7 @@ def test_production_oidc_startup_does_not_seed_demo_data(tmp_path):
         tmp_path,
         {
             "APP_ENV": "production",
+            "CORS_ORIGINS": "https://app.tunforwarder.example",
             "AUTH_MODE": "oidc",
             "SEED_SAMPLE_DATA": "false",
             "OIDC_ISSUER": "http://issuer.test/realms/tunforwarder",

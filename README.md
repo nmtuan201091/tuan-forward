@@ -367,3 +367,11 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 - **e-POD đầy đủ:** `shipment_documents` thêm `pod_verified`, `pod_verified_by/at`, `pod_signed_by/at`, `pod_signature_hash`; API `POST /shipments/{id}/documents/{docId}/verify-pod` kiểm tra category POD + ≥2/3 trường OCR, lưu người ký/ngày ký + mã băm SHA-256 chứng cứ, audit, chặn verify lại; chuyển `transit → delivered` bắt buộc POD đã xác minh (hoặc admin exception); UI nút **Xác minh POD** + badge.
 - **Tracking toàn hệ thống + cache phân tán:** thêm `TRAQO_GLOBAL_RATE_PER_MINUTE` (global quota) + `TRAQO_CACHE_PREFIX`; rate limit user + global dùng Redis nếu có `REDIS_URL` (fallback in-memory); cache tra cứu dùng Redis phân tán khi cấu hình (fallback memory, giới hạn 500 entry).
 - **Kiểm thử:** thêm `test_epod_vision_scope.py`, test global rate limit tracking; full backend **175 passed** SQLite & PostgreSQL (23 migration, alembic check sạch); frontend typecheck/build; E2E **107/107 ALL PASS**.
+
+## Bảo mật repo public (31/12/2026)
+
+- Thêm [SECURITY.md](SECURITY.md): chính sách secret, cấu hình production bắt buộc, checklist GitHub public (secret scanning/push protection, Dependabot, CodeQL, branch protection, 2FA, private vulnerability reporting).
+- Thêm `scripts/check_secrets.py` quét tracked files & lịch sử Git (giá trị được ẩn); `.github/dependabot.yml`; `.gitignore` bổ sung `out/`, `scripts/outlook_signup.py`, `*.pem/key/p12`, service account, `.env.*` (vẫn giữ các `.env.example`). Workflow security.yml chưa push được do token GitHub thiếu `workflow` scope — xem mẫu trong `SECURITY.md`.
+- Production: `APP_ENV=production` bắt buộc OIDC + `SEED_SAMPLE_DATA=false` + `CORS_ORIGINS` HTTPS thật (không `*`/localhost/http); **tắt `/docs`, `/redoc`, `/openapi.json`** trừ khi `ENABLE_API_DOCS=true`; dev/docs vẫn bật ở development.
+- Kết quả quét: không phát hiện secret thật trong tracked files & lịch sử Git (chỉ còn placeholder/demo trong test/docs).
+- **Cần bạn làm trên GitHub:** bật Secret scanning + Push protection, Dependabot alerts/security updates, CodeQL/Code scanning, branch protection cho `main`, bật 2FA, kiểm tra collaborators/deploy keys/PAT, và rotate bất kỳ secret thật nào từng bị dán ra ngoài (nếu có).

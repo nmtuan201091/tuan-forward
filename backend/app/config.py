@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     oidc_role_claim: str = "roles"
     oidc_admin_roles: str = "admin,administrator,tunforwarder-admin,logistics-admin"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Tài liệu API (/docs, /redoc, /openapi.json): tự bật ở dev/test, TẮT ở production trừ khi bật rõ ràng
+    enable_api_docs: bool = False
     # None = tự quyết định: SQLite → True (dev/test tiện), PostgreSQL → False (bắt buộc chạy alembic).
     auto_create_tables: bool | None = None
     # Lưu tệp tài liệu lô hàng: local (mặc định) hoặc s3 (S3/MinIO qua boto3)
@@ -174,6 +176,13 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 "APP_ENV=production không được bật SEED_SAMPLE_DATA=true (tài khoản demo/dữ liệu mẫu)."
             )
+        origins = self.cors_origin_list
+        if not origins:
+            raise RuntimeError("APP_ENV=production yêu cầu CORS_ORIGINS là domain HTTPS thật.")
+        if any(o == "*" or "localhost" in o.lower() or "127.0.0.1" in o for o in origins):
+            raise RuntimeError("APP_ENV=production không cho phép CORS_ORIGINS='*' hoặc localhost/127.0.0.1.")
+        if any(not o.lower().startswith("https://") for o in origins):
+            raise RuntimeError("APP_ENV=production yêu cầu CORS_ORIGINS dùng https://.")
 
     @property
     def cors_origin_list(self) -> list[str]:

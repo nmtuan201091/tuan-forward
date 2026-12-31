@@ -31,7 +31,7 @@ services:
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
       OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}
       OIDC_ADMIN_ROLES: ${OIDC_ADMIN_ROLES:-admin,administrator,tunforwarder-admin,logistics-admin}
-      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
       # Schema do alembic quản lý (entrypoint chạy `alembic upgrade head` trước khi start uvicorn)
       AUTO_CREATE_TABLES: "false"
       # Lưu tệp tài liệu: local (mặc định, volume apidata) hoặc s3 (MinIO: --profile s3 + STORAGE_BACKEND=s3)

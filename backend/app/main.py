@@ -264,7 +264,15 @@ async def lifespan(_app: FastAPI):
                     await task
 
 
-app = FastAPI(title="TunForwarder API", version="0.3.0", lifespan=lifespan)
+_docs_enabled = (not settings.is_production) or bool(settings.enable_api_docs)
+app = FastAPI(
+    title="TunForwarder API",
+    version="0.3.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
 # Middleware vận hành (log JSON + request id + security headers + rate limit) — đăng ký trước
 # để CORS (đăng ký sau, nằm ngoài cùng) vẫn gắn header cho cả response 429.
 install_middlewares(app)
