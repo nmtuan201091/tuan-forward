@@ -833,14 +833,15 @@ def update_shipment(
             )
     pod_exception_reason = ""
     if old_stage == "transit" and new_stage == "delivered":
-        pod_count = db.scalar(
-            select(func.count()).select_from(models.ShipmentDocument).where(
+        pod_docs = db.scalars(
+            select(models.ShipmentDocument).where(
                 models.ShipmentDocument.shipment_id == ship.id,
                 func.lower(models.ShipmentDocument.category) == "pod",
                 models.ShipmentDocument.ocr_provider.notin_(["mock", "simulated"]),
                 models.ShipmentDocument.ocr_status.notin_(["", "none", "failed"]),
             )
-        ) or 0
+        ).all()
+        pod_count = sum(1 for d in pod_docs if ocr.pod_fields_valid(d.ocr_fields)[0])
         if pod_count == 0:
             pod_exception_reason = (data.get("pod_exception_reason") or "").strip()
             if user.role != "admin" or not pod_exception_reason:
@@ -1358,8 +1359,18 @@ def rerun_document_ocr(ship_id: str, doc_id: str, db: Session = Depends(get_db),
         ship_id,
         {"documentId": doc.id, "confidence": doc.ocr_confidence, "provider": doc.ocr_provider},
     )
+    # OCR lại phải chạy lại quality gate của workflow (tạo task nếu chất lượng/trường yếu)
+    workflow_engine.queue_event(
+        db,
+        "document.uploaded",
+        "shipment",
+        ship_id,
+        {"shipmentId": ship_id, "customer": doc.name, "documentId": doc.id, "ocrRerun": True},
+        actor=user,
+    )
     db.commit()
     db.refresh(doc)
+    _dispatch_outbox(db)
     return _doc_out(doc)
 
 
@@ -2280,7 +2291,8 @@ def read_all_notifications(db: Session = Depends(get_db), user=Depends(auth.get_
 def track_container(container_number: str, sealine: str = "", _user=Depends(auth.get_current_user)):
     number = container_number.strip().upper()
     if not tracking.is_valid_container(number):
-        raise HTTPException(422, "Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số (vd MRSU6859427).")
+        raise HTTPException(422, "Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số kèm check digit hợp lệ (vd MRSU6859427).")
+    tracking.check_rate_limit(_user.user_id or _user.email or _user.name)
     code = sealine.strip().upper()
     if code and not tracking.is_valid_sealine(code):
         raise HTTPException(422, "Mã hãng tàu (sealine/SCAC) phải gồm 4 chữ cái, vd MAEU.")

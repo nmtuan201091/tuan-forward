@@ -5,6 +5,18 @@ import { t, useI18n } from "../lib/i18n";
 import { errorText } from "./ui";
 
 const CONTAINER_RE = /^[A-Z]{4}\d{7}$/;
+const LETTER_VALUES: Record<string, number> = Object.fromEntries(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((ch, i) => [ch, [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38][i]]),
+);
+function isValidContainerNumber(value: string): boolean {
+  if (!CONTAINER_RE.test(value)) return false;
+  let total = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const ch = value[i];
+    total += (Number.isNaN(Number(ch)) ? LETTER_VALUES[ch] : Number(ch)) * 2 ** i;
+  }
+  return total % 11 % 10 === Number(value[10]);
+}
 const SEALINE_RE = /^[A-Z]{4}$/;
 const SEALINE_OPTIONS = [
   { code: "MAEU", name: "Maersk" },
@@ -44,7 +56,7 @@ function modeBadge(mode: string): string {
 export function ContainerTrackingCard() {
   const { t: tr } = useI18n();
   const track = useTrackContainer();
-  const [container, setContainer] = useState("MRSU6859427");
+  const [container, setContainer] = useState("");
   const [sealine, setSealine] = useState("MAEU");
   const [localError, setLocalError] = useState<string | null>(null);
   const [result, setResult] = useState<ContainerTracking | null>(null);
@@ -54,10 +66,11 @@ export function ContainerTrackingCard() {
     e.preventDefault();
     setLocalError(null);
     setError(null);
+    setResult(null);
     const number = container.trim().toUpperCase();
     const code = sealine.trim().toUpperCase();
-    if (!CONTAINER_RE.test(number)) {
-      setLocalError(tr("Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số (vd MRSU6859427).", "Container number must follow ISO 6346: 4 letters + 7 digits (e.g. MRSU6859427)."));
+    if (!isValidContainerNumber(number)) {
+      setLocalError(tr("Số container phải theo chuẩn ISO 6346: 4 chữ cái + 7 chữ số kèm check digit hợp lệ (vd MRSU6859427).", "Container number must follow ISO 6346: 4 letters + 7 digits with a valid check digit (e.g. MRSU6859427)."));
       return;
     }
     if (code && !SEALINE_RE.test(code)) {
@@ -215,6 +228,7 @@ export function ContainerTrackingCard() {
                         <th>{tr("Cảng", "Port")}</th>
                         <th>{tr("Tàu / Chuyến", "Vessel / Voyage")}</th>
                         <th>ATD</th>
+                        <th>{tr("Ngày dự kiến", "Scheduled date")}</th>
                         <th>{tr("Chặng", "Leg")}</th>
                       </tr>
                     </thead>
@@ -228,6 +242,7 @@ export function ContainerTrackingCard() {
                             {v.vessel || "—"} <span className="cell-sub mono">{v.voyage}</span>
                           </td>
                           <td className="tabular">{v.atd || "—"}</td>
+                          <td className="tabular">{v.date || "—"}</td>
                           <td>{v.leg || "—"}</td>
                         </tr>
                       ))}

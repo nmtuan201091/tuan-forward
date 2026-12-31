@@ -63,7 +63,20 @@ def _extract_fields(text: str) -> list[dict]:
     find([r"(?:Cartons|S[ốo]\s*ki[ệe]n|Packages)[:\s]*([0-9.,]+)"], "Số kiện", 0.9)
     find([r"(?:B/L\s*No\.?|Bill\s*of\s*Lading\s*(?:No\.?)?)[:\s]*([A-Z0-9][A-Z0-9\-/]+)"], "Số B/L", 0.88)
     find([r"Container\s*(?:No\.?|Number|#)?[:\s]*([A-Z]{4}\d{7})"], "Số container", 0.9)
+    find([r"(?:Delivery\s*Date|Ng[àa]y\s*giao(?:\s*h[àa]ng)?)[:\s]*([^\n]{1,40})"], "Ngày giao hàng", 0.86)
+    find([r"(?:Receiver|Ng[ưu][ờo]i\s*nh[ậa]n(?:\s*h[àa]ng)?|Signed\s*by)[:\s]*([^\n]{1,120})"], "Người nhận", 0.86)
     return fields
+
+
+POD_REQUIRED_LABELS = {"Số container", "Người nhận", "Ngày giao hàng"}
+
+
+def pod_fields_valid(fields: list[dict] | None) -> tuple[bool, list[str]]:
+    """POD cần ít nhất 2/3 trường: số container, người nhận, ngày giao hàng."""
+    labels = {str(f.get("label", "")) for f in (fields or []) if str(f.get("value", "")).strip()}
+    found = labels & POD_REQUIRED_LABELS
+    missing = sorted(POD_REQUIRED_LABELS - found)
+    return len(found) >= 2, missing
 
 
 def _pack(provider: str, confidence: float, fields: list[dict], text: str, note: str) -> dict:

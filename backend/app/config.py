@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     traqo_use_sandbox: bool = False
     traqo_timeout_seconds: float = 15.0
     traqo_cache_ttl_seconds: int = 600
+    traqo_cache_max_entries: int = 500
+    traqo_user_rate_per_minute: int = 60
     # OCR tài liệu: tesseract (local thật; fallback mock nếu thiếu binary/ngôn ngữ/tệp lỗi) hoặc mock
     ocr_provider: str = "tesseract"
     ocr_tesseract_cmd: str = "tesseract"

@@ -149,9 +149,18 @@ def workflow_run_scope_clause(user):
 def audit_scope_clause(user):
     if is_admin(user):
         return None
-    return and_(
-        models.AuditLog.entity_type == "shipment",
-        models.AuditLog.entity_id.in_(shipment_ids_subquery(user, include_deleted=True)),
+    claim_ids = select(models.Claim.id).where(
+        models.Claim.shipment_id.in_(shipment_ids_subquery(user, include_deleted=True))
+    )
+    return or_(
+        and_(
+            models.AuditLog.entity_type == "shipment",
+            models.AuditLog.entity_id.in_(shipment_ids_subquery(user, include_deleted=True)),
+        ),
+        and_(
+            models.AuditLog.entity_type == "claim",
+            models.AuditLog.entity_id.in_(claim_ids),
+        ),
     )
 
 

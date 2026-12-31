@@ -31,7 +31,7 @@ def test_delivered_requires_pod_or_admin_exception(client, admin, staff):
     up_other = client.post(f"/shipments/{sid2}/documents", files={"file": ("invoice.txt", b"Invoice No: 1\nPOD text", "text/plain")}, data={"category": "invoice"}, headers=staff)
     assert up_other.status_code == 201 and up_other.json()["category"] == "invoice"
     assert client.patch(f"/shipments/{sid2}", json={"stage": "delivered"}, headers=staff).status_code == 422
-    pod = client.post(f"/shipments/{sid2}/documents", files={"file": ("pod-signed.txt", b"POD: receiver signed, seal OK, cartons 1", "text/plain")}, data={"category": "pod"}, headers=staff)
+    pod = client.post(f"/shipments/{sid2}/documents", files={"file": ("pod-signed.txt", b"POD: receiver Nguyen Van A, container MRSU6859427, Delivery Date: 30/12/2026, signed OK", "text/plain")}, data={"category": "pod"}, headers=staff)
     assert pod.status_code == 201 and pod.json()["category"] == "pod", pod.text
     assert client.patch(f"/shipments/{sid2}", json={"stage": "delivered"}, headers=staff).status_code == 200
     assert client.delete(f"/shipments/{sid}", headers=admin).status_code == 204

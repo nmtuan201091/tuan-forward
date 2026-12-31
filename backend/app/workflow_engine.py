@@ -185,6 +185,8 @@ def act_check_ocr_quality(db, ctx, state, params, actor):
     doc = db.get(models.ShipmentDocument, doc_id) if doc_id else None
     if doc is None:
         return "skipped", "Không có tài liệu trong ngữ cảnh để kiểm tra OCR", {}
+    from . import ocr as ocr_mod
+
     conf = doc.ocr_confidence
     fields = doc.ocr_fields or []
     # Chỉ đếm các trường nghiệp vụ thật; bỏ preview "Văn bản OCR (trích)"/"Loại tài liệu"/placeholder
@@ -197,9 +199,24 @@ def act_check_ocr_quality(db, ctx, state, params, actor):
     ]
     min_conf = float(params.get("minConfidence", 0.8))
     pct = _pct(conf)
+    provider = (doc.ocr_provider or "mock").lower()
     state.update({"documentName": doc.name, "ocrProvider": doc.ocr_provider or "mock", "ocrConfidence": pct})
-    low = conf is None or float(conf) < min_conf or len(meaningful) == 0
-    detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(meaningful), "lowQuality": low}
+    missing_fields: list[str] = []
+    category = (doc.category or "other").lower()
+    if category == "pod":
+        pod_ok, missing_fields = ocr_mod.pod_fields_valid(fields)
+    elif category == "invoice":
+        pod_ok = any(str(f.get("label")) == "Số hoá đơn" for f in meaningful)
+        if not pod_ok:
+            missing_fields = ["Số hoá đơn"]
+    elif category == "packing_list":
+        pod_ok = any(str(f.get("label")) == "Số kiện" for f in meaningful)
+        if not pod_ok:
+            missing_fields = ["Số kiện"]
+    else:
+        pod_ok = True
+    low = conf is None or float(conf) < min_conf or len(meaningful) == 0 or provider in ("mock", "simulated") or not pod_ok
+    detail = {"documentId": doc.id, "ocrProvider": doc.ocr_provider, "ocrConfidence": conf, "fieldCount": len(meaningful), "category": category, "missingFields": missing_fields, "lowQuality": low}
     if not low:
         return "success", f"OCR đạt ngưỡng ({pct} · {doc.ocr_provider or 'mock'})", detail
     if params.get("createTaskOnLow", True) and ctx.get("shipmentId") and _ship_can_write(db, ctx["shipmentId"]):
@@ -238,8 +255,14 @@ def act_check_shipment_docs(db, ctx, state, params, actor):
     if category:
         docs = [d for d in docs if (d.category or "other").strip().lower() == category]
     if category == "pod":
-        # POD phải được OCR thật (không chấp nhận mock/placeholder) để tránh đếm file bất kỳ
-        docs = [d for d in docs if (d.ocr_provider or "mock") not in ("mock", "simulated") and d.ocr_status not in ("", "none", "failed")]
+        # POD phải được OCR thật + có đủ trường tối thiểu (container/người nhận/ngày giao)
+        from . import ocr as ocr_mod
+        docs = [
+            d for d in docs
+            if (d.ocr_provider or "mock") not in ("mock", "simulated")
+            and d.ocr_status not in ("", "none", "failed")
+            and ocr_mod.pod_fields_valid(d.ocr_fields)[0]
+        ]
     count = len(docs)
     min_docs = int(params.get("minDocs", 1))
     state["docCount"] = count
@@ -312,6 +335,26 @@ def act_notify(db, ctx, state, params, actor):
     return "success", f"Đã gửi thông báo: {title}", {"notificationId": notif.id, "role": notif.role}
 
 
+def _rate_effective_valid(effective: str) -> bool:
+    """Hiệu lực dạng Q1/2027 hoặc dd/mm/yyyy; rỗng coi như không giới hạn."""
+    value = (effective or "").strip()
+    if not value:
+        return True
+    now = datetime.now()
+    match = re.match(r"^Q([1-4])/(\d{4})$", value, re.I)
+    if match:
+        quarter = int(match.group(1))
+        year = int(match.group(2))
+        return year == now.year and quarter == (now.month - 1) // 3 + 1
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%m/%Y"):
+        try:
+            dt = datetime.strptime(value, fmt)
+            return (dt.year, dt.month) == (now.year, now.month)
+        except ValueError:
+            continue
+    return True
+
+
 def act_quote_from_rate_card(db, ctx, state, params, actor):
     ship_id = ctx.get("shipmentId")
     ship = db.get(models.Shipment, ship_id) if ship_id else None
@@ -320,23 +363,72 @@ def act_quote_from_rate_card(db, ctx, state, params, actor):
     cards = db.scalars(select(models.RateCard).order_by(models.RateCard.id)).all()
     if not cards:
         return "skipped", "Chưa có rate card trong hệ thống", {}
+    cards = [c for c in cards if _rate_effective_valid(c.effective)]
+    if not cards:
+        return "skipped", "Không có rate card còn hiệu lực", {}
 
     def norm(v: str) -> str:
         return re.sub(r"[^a-z0-9]", "", (v or "").lower())
 
-    card = next((c for c in cards if norm(c.mode) and norm(c.mode) in norm(ship.mode)), None)
-    if card is None:
-        return "skipped", f"Không có rate card phù hợp mode '{ship.mode}' — bỏ qua báo giá", {"shipmentMode": ship.mode}
-    total = (float(card.ocean_unit_price) + float(card.thc_unit_price) + float(card.cfs_unit_price)) * max(1, int(card.containers or 1)) + float(card.docs_fee)
+    mode = (ship.mode or "").upper()
+    items: list[dict] = []
+    if mode == "FCL":
+        lines = ship.containers or []
+        if not lines:
+            return "skipped", "Lô FCL chưa có dòng container — không thể chọn rate card", {"shipmentMode": ship.mode}
+        card_ids: list[str] = []
+        for line in lines:
+            ctype = str(line.get("type", "")).upper()
+            qty = max(1, int(line.get("quantity", 1)))
+            card = next((c for c in cards if (c.kind or "").lower() == "fcl" and norm(c.unit) == norm(ctype)), None)
+            if card is None:
+                return "skipped", f"Không có rate card FCL còn hiệu lực cho container {ctype}", {"shipmentMode": ship.mode, "containerType": ctype}
+            unit_total = float(card.ocean_unit_price) + float(card.thc_unit_price) + float(card.cfs_unit_price)
+            items.append({"desc": f"Cước biển + THC + CFS {ctype}", "qty": qty, "unit": ctype, "unitPrice": round(unit_total, 2)})
+            card_ids.append(card.id)
+        docs_card = next((c for c in cards if (c.kind or "").lower() == "fcl"), None)
+        if docs_card is not None and float(docs_card.docs_fee) > 0:
+            items.append({"desc": "Phí chứng từ (B/L, manifest)", "qty": 1, "unit": "lô", "unitPrice": round(float(docs_card.docs_fee), 2)})
+        card = docs_card or next((c for c in cards if norm(c.unit) == norm(str(lines[0].get("type", "")))), cards[0])
+        card_label = card.mode
+    elif mode == "LCL":
+        card = next((c for c in cards if (c.kind or "").lower() == "lcl"), None)
+        if card is None:
+            return "skipped", "Không có rate card LCL còn hiệu lực", {"shipmentMode": ship.mode}
+        cbm = float(ship.cbm or 0) or 1.0
+        items.append({"desc": "Cước biển LCL", "qty": cbm, "unit": "CBM", "unitPrice": round(float(card.ocean_unit_price), 2)})
+        if float(card.cfs_unit_price) > 0:
+            items.append({"desc": "CFS / đóng ghép", "qty": cbm, "unit": "CBM", "unitPrice": round(float(card.cfs_unit_price), 2)})
+        if float(card.docs_fee) > 0:
+            items.append({"desc": "Phí chứng từ (HBL/DO)", "qty": 1, "unit": "lô", "unitPrice": round(float(card.docs_fee), 2)})
+        card_ids = [card.id]
+        card_label = card.mode
+    else:
+        return "skipped", f"Rate card chưa hỗ trợ mode '{ship.mode}'", {"shipmentMode": ship.mode}
+
+    total = round(sum(float(it["qty"]) * float(it["unitPrice"]) for it in items), 2)
     quote = f"{total:,.0f}".replace(",", ".") + " ₫"
-    state.update({"rateCard": card.mode, "quoteTotal": quote, "shipmentMode": ship.mode})
-    detail = {"rateCardId": card.id, "rateCardMode": card.mode, "quoteTotal": total, "shipmentMode": ship.mode}
+    state.update({"rateCard": card_label, "quoteTotal": quote, "shipmentMode": ship.mode})
+    detail = {"rateCardId": card.id, "rateCardIds": sorted(set(card_ids)), "rateCardMode": card_label, "quoteTotal": total, "shipmentMode": ship.mode, "effective": card.effective}
+    saved = False
+    if params.get("saveToShipment", False) and _ship_can_write(db, ship.id):
+        # Chỉ lưu báo giá nháp khi lô chưa có báo giá chính thức — không ghi đè accepted/sent
+        if (ship.quote_status or "draft") == "draft" and not (ship.quote_items or []):
+            ship.quote_items = items
+            ship.quote_amount = total
+            ship.quote_status = "draft"
+            ship.updated_at = datetime.now().strftime("%d/%m/%Y")
+            saved = True
+            detail["savedToShipment"] = True
+        else:
+            detail["savedToShipment"] = False
+            detail["saveSkippedReason"] = "Lô đã có báo giá chính thức/chờ gửi — không ghi đè"
     if params.get("createTask", True) and _ship_can_write(db, ship.id):
         title = _render(params.get("taskTitle", "Gửi báo giá cho lô {shipmentId}"), ctx, state)
         assignee = _task_assignee(db, ctx, state, params, actor, ship=ship)
         task, created = _create_task(db, ship.id, title, assignee, int(params.get("dueDays", 1)), actor, dedupe=True)
         detail.update({"taskId": task.id, "taskCreated": created})
-    return "success", f"Rate card {card.mode}: {quote} (lô {ship.mode})", detail
+    return "success", f"Rate card {card_label}: {quote} (lô {ship.mode})" + (" — đã lưu báo giá nháp" if saved else ""), detail
 
 
 def act_send_email(db, ctx, state, params, actor):

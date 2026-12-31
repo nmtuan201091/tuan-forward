@@ -36,7 +36,7 @@ def _advance_to_closed(client, staff, sid):
         assert r.status_code == 200, (stage, r.text)
     pod = client.post(
         f"/shipments/{sid}/documents",
-        files={"file": ("p1-pod.txt", b"POD signed OK", "text/plain")},
+        files={"file": ("p1-pod.txt", b"POD: receiver Nguyen Van A, container MRSU6859427, Delivery Date: 30/12/2026, signed OK", "text/plain")},
         data={"category": "pod"},
         headers=staff,
     )
@@ -64,7 +64,7 @@ def test_stage_state_machine_new_only_adjacent_and_reopen(client, admin, staff):
         assert r.status_code == 200, (stage, r.text)
     pod = client.post(
         f"/shipments/{sid}/documents",
-        files={"file": ("state-pod.txt", b"POD signed OK", "text/plain")},
+        files={"file": ("state-pod.txt", b"POD: receiver Nguyen Van A, container MRSU6859427, Delivery Date: 30/12/2026, signed OK", "text/plain")},
         data={"category": "pod"},
         headers=staff,
     )

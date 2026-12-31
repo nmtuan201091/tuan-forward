@@ -19,6 +19,8 @@ _CONTAINER_RE = re.compile(r"^[A-Z]{4}\d{7}$")
 _SEALINE_RE = re.compile(r"^[A-Z]{4}$")
 
 _cache: dict[str, tuple[float, dict]] = {}
+_rate: dict[str, list[float]] = {}
+_LETTER_VALUES = {c: v for c, v in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38])}
 
 _SEALINE_NAMES = {
     "MAEU": "Maersk",
@@ -36,10 +38,31 @@ _SEALINE_NAMES = {
 
 def reset_cache() -> None:
     _cache.clear()
+    _rate.clear()
 
 
 def is_valid_container(value: str) -> bool:
-    return bool(_CONTAINER_RE.match((value or "").strip().upper()))
+    """ISO 6346: 4 chữ + 6 số + check digit (không chỉ regex định dạng)."""
+    number = (value or "").strip().upper()
+    if not _CONTAINER_RE.match(number):
+        return False
+    total = 0
+    for idx, ch in enumerate(number[:10]):
+        val = _LETTER_VALUES[ch] if ch.isalpha() else int(ch)
+        total += val * (2 ** idx)
+    return total % 11 % 10 == int(number[-1])
+
+
+def check_rate_limit(user_key: str, limit_per_minute: int | None = None) -> None:
+    limit = settings.traqo_user_rate_per_minute if limit_per_minute is None else int(limit_per_minute)
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    recent = [t for t in _rate.get(user_key, []) if now - t < 60]
+    if len(recent) >= limit:
+        raise HTTPException(429, "Bạn tra cứu container quá nhanh — thử lại sau ít phút.")
+    recent.append(now)
+    _rate[user_key] = recent
 
 
 def is_valid_sealine(value: str) -> bool:
@@ -99,7 +122,7 @@ def _normalize(container: str, sealine: str, payload: dict, requested_mode: str,
                     "locode": str(v.get("locode") or ""),
                     "vessel": str(v.get("vessel") or ""),
                     "voyage": str(v.get("voyage") or ""),
-                    "atd": str(v.get("atd") or v.get("date") or ""),
+                    "atd": str(v.get("atd") or ""),
                     "leg": str(v.get("leg") or v.get("phase") or ""),
                     "date": str(v.get("date") or ""),
                 }
@@ -211,6 +234,12 @@ def _offline(container: str, sealine: str) -> dict:
 def fetch_container_tracking(container: str, sealine: str = "") -> dict:
     container = container.strip().upper()
     sealine = sealine.strip().upper()
+    if settings.is_production:
+        # Production không tự rơi về sandbox/offline demo
+        if not settings.traqo_api_key:
+            raise HTTPException(503, "Traqo chưa cấu hình TRAQO_API_KEY cho production.")
+        if settings.traqo_use_sandbox:
+            raise HTTPException(503, "TRAQO_USE_SANDBOX không được bật trong production — cần dữ liệu live.")
     mode = "sandbox" if (settings.traqo_use_sandbox or not settings.traqo_api_key) else "live"
     cache_key = f"{container}|{sealine}|{mode}"
     now = time.monotonic()
@@ -258,4 +287,12 @@ def fetch_container_tracking(container: str, sealine: str = "") -> dict:
     result = _normalize(container, sealine, payload, mode, False, source="traqo")
     if settings.traqo_cache_ttl_seconds > 0:
         _cache[cache_key] = (now + settings.traqo_cache_ttl_seconds, result)
+        # Giới hạn cache: xoá hết hạn trước, nếu vẫn quá lớn thì bỏ entry cũ nhất
+        if len(_cache) > max(1, int(settings.traqo_cache_max_entries)):
+            expired = [k for k, (expires, _v) in _cache.items() if expires <= now]
+            for k in expired:
+                _cache.pop(k, None)
+            if len(_cache) > max(1, int(settings.traqo_cache_max_entries)):
+                for k, _v in sorted(_cache.items(), key=lambda kv: kv[1][0])[: len(_cache) - max(1, int(settings.traqo_cache_max_entries))]:
+                    _cache.pop(k, None)
     return result

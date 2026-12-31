@@ -63,7 +63,7 @@ def test_full_lifecycle_new_to_closed_reopen_and_restore(client, admin, staff):
     doc_id = up.json()["id"]
     pod = client.post(
         f"/shipments/{sid}/documents",
-        files={"file": ("lifecycle-pod.txt", b"POD: receiver signed, seal OK, cartons 10", "text/plain")},
+        files={"file": ("lifecycle-pod.txt", b"POD: receiver Nguyen Van A, container MRSU6859427, Delivery Date: 30/12/2026, signed OK", "text/plain")},
         data={"category": "pod"},
         headers=staff,
     )

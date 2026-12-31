@@ -134,7 +134,7 @@ WORKFLOW_DEFS: dict[str, dict] = {
         "steps": [
             {
                 "action": "quote_from_rate_card",
-                "params": {"createTask": True, "taskTitle": "Gửi báo giá cho lô {shipmentId}", "owner": "{owner}", "dueDays": 1},
+                "params": {"createTask": True, "saveToShipment": True, "taskTitle": "Gửi báo giá cho lô {shipmentId}", "owner": "{owner}", "dueDays": 1},
             },
             {
                 "action": "notify",

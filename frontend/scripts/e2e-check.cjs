@@ -104,6 +104,7 @@ const check = (name, ok, detail = "") => {
   await waitFor(`document.querySelector('.page-title') && document.querySelectorAll('#cutoffTimeline .ot-row').length === 3`, "dashboard from API");
   check("dashboard loads from real backend", true);
   // Container tracking (Traqo Ocean) — trên Dashboard
+  await setVal("#track-container", "MRSU6859427");
   await evaluate(cdp, `(() => { const btn = Array.from(document.querySelectorAll('.tracking-card button')).find(b => (b.textContent || '').includes('Theo dõi container')); if (!btn) throw new Error('tracking button'); btn.click(); return true; })()`);
   await waitFor(`(() => { const el = document.querySelector('.tracking-result'); return el && el.innerText.includes('MRSU6859427') && el.innerText.includes('Maersk'); })()`, "tracking result card", 20000);
   const trackingUi = await evaluate(cdp, `(() => { const el = document.querySelector('.tracking-result'); return el ? { text: el.innerText.slice(0, 400), hasBadge: !!el.querySelector('.badge') } : null; })()`);

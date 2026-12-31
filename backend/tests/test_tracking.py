@@ -231,7 +231,7 @@ def test_tracking_sandbox_fallback_when_network_error(fake_http, monkeypatch, st
     # sandbox 503 cũng fallback offline
     fake_http.error = None
     fake_http.response = FakeResponse(503, {"error": "upstream"})
-    r2 = client.get("/tracking/containers/MSCU1234567?sealine=MSCU", headers=staff)
+    r2 = client.get("/tracking/containers/MSCU1234566?sealine=MSCU", headers=staff)
     assert r2.status_code == 200 and r2.json()["mode"] == "offline" and r2.json()["sealineName"] == "MSC"
 
 
@@ -244,3 +244,34 @@ def test_tracking_force_sandbox_even_with_key(fake_http, monkeypatch, staff, cli
     assert r.status_code == 200 and r.json()["mode"] == "sandbox"
     call = fake_http.calls[0]
     assert "/sandbox/container/MRSU6859427" in call["url"]
+
+
+def test_tracking_iso6346_check_digit_and_production_no_demo(fake_http, monkeypatch, staff, client):
+    monkeypatch.setattr(settings, "traqo_api_key", "")
+    # check digit sai → 422
+    bad = client.get("/tracking/containers/MRSU6859428", headers=staff)
+    assert bad.status_code == 422 and "ISO 6346" in bad.json()["detail"]
+    # production thiếu key: không tự fallback sandbox/offline
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "traqo_use_sandbox", False)
+    tracking.reset_cache()
+    try:
+        prod = client.get("/tracking/containers/MRSU6859427", headers=staff)
+        assert prod.status_code == 503 and "TRAQO_API_KEY" in prod.json()["detail"]
+        assert fake_http.calls == []
+    finally:
+        monkeypatch.setattr(settings, "app_env", "development")
+
+
+def test_tracking_atd_not_fabricated_from_date(fake_http, monkeypatch, staff, client):
+    monkeypatch.setattr(settings, "traqo_api_key", "")
+    monkeypatch.setattr(settings, "traqo_cache_ttl_seconds", 600)
+    tracking.reset_cache()
+    payload = {"success": True, "data": {**SANDBOX_PAYLOAD["data"], "voyage_plan_table": [
+        {"port": "Port of Hai Phong", "locode": "VNHPH", "vessel": "V", "voyage": "1", "date": "2027-01-10 00:00:00", "leg": "pol"}
+    ]}}
+    fake_http.response = FakeResponse(200, payload)
+    r = client.get("/tracking/containers/MRSU6859427?sealine=MAEU", headers=staff)
+    assert r.status_code == 200
+    leg = r.json()["voyagePlan"][0]
+    assert leg["atd"] == "" and leg["date"] == "2027-01-10 00:00:00"
