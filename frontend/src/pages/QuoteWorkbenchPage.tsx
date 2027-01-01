@@ -3,9 +3,10 @@ import { z } from "zod";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateQuote, useDeleteQuote, useDuplicateQuote, useFxRates, useQuote, useQuoteDocumentSuggestions, useQuoteVersions,
-  useSendQuote, useShipmentDetail, useUpdateQuote, useEmailQuote,
+  useSendQuote, useShipmentDetail, useUpdateQuote, useEmailQuote, usePriceLibrary,
 } from "../api/hooks";
-import type { DocumentSuggestions, Quote, QuoteInput, QuoteLineInput } from "../api/types";
+import type { DocumentSuggestions, Quote, QuoteInput, QuoteLineInput, RateCard } from "../api/types";
+import { QuoteIncotermMatrix } from "../components/QuoteIncotermMatrix";
 import { errorText } from "../components/ui";
 import { formatVnd } from "../lib/format";
 import { useI18n } from "../lib/i18n";
@@ -79,6 +80,7 @@ export function QuoteWorkbenchPage() {
   const versionsQuery = useQuoteVersions(isNew ? null : quoteId);
   const documentSuggestionsQuery = useQuoteDocumentSuggestions(isNew ? null : quoteId);
   const fxQuery = useFxRates();
+  const priceLibraryQuery = usePriceLibrary();
   const [form, setForm] = useState<QuoteInput>(blankForm);
   const [lines, setLines] = useState<QuoteLineInput[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +137,12 @@ export function QuoteWorkbenchPage() {
     if (target < 0 || target >= next.length) return;
     [next[idx], next[target]] = [next[target], next[idx]];
     setLines(next);
+  };
+  const addFromLibrary = (cardId: string) => {
+    const card = (priceLibraryQuery.data ?? []).find((c: RateCard) => c.id === cardId);
+    if (!card) return;
+    const price = Number(card.oceanUnitPrice ?? 0) + Number(card.thcUnitPrice ?? 0) + Number(card.cfsUnitPrice ?? 0);
+    setLines((rows) => [...rows, { segment: "freight", description: `${card.mode} — ${card.note || "Giá thư viện"}`, qty: 1, unit: card.unit || "Cont", currency: "VND", unitPrice: price, responsibility: "seller", optional: false, incoterm: "", sortOrder: rows.length }]);
   };
   const payload = (): QuoteInput => ({ ...form, lines, ...(quote ? { expectedVersion: quote.version } : {}) });
 
@@ -229,8 +237,16 @@ export function QuoteWorkbenchPage() {
         </div>
         {quote && quote.warnings.length > 0 && <div className="banner banner-warn">{quote.warnings.join(" ")}</div>}
       </div>
+      {quote && <QuoteIncotermMatrix matrix={quote.incotermMatrix} />}
       <div className="card no-print">
-        <div className="card-head-row"><h2 className="sub-title">{t("Chi phí theo chặng", "Charge lines")}</h2><button type="button" className="btn btn-sm" onClick={() => setLines((r) => [...r, { ...blankLine(), currency: form.currency, sortOrder: r.length }])}>{t("Thêm dòng", "Add line")}</button></div>
+        <div className="card-head-row">
+          <h2 className="sub-title">{t("Chi phí theo chặng", "Charge lines")}</h2>
+          <div className="row-actions">
+            <select className="input" aria-label={t("Thêm phí từ thư viện", "Add from price library")} value="" onChange={(e) => addFromLibrary(e.target.value)}>
+              <option value="">{t("Thêm phí từ thư viện…", "Add from price library…")}</option>
+              {(priceLibraryQuery.data ?? []).map((card) => <option key={card.id} value={card.id}>{card.mode} — {card.unit}</option>)}
+            </select>
+          </div><button type="button" className="btn btn-sm" onClick={() => setLines((r) => [...r, { ...blankLine(), currency: form.currency, sortOrder: r.length }])}>{t("Thêm dòng", "Add line")}</button></div>
         <div className="table-wrap">
           <table className="data-table quote-lines-table">
             <thead><tr><th>{t("Chặng", "Segment")}</th><th>{t("Mô tả", "Description")}</th><th>Qty</th><th>Unit</th><th>Currency</th><th>Unit price</th><th>{t("Trách nhiệm", "Responsibility")}</th><th>Opt.</th><th /></tr></thead>
@@ -238,7 +254,7 @@ export function QuoteWorkbenchPage() {
               {lines.map((line, idx) => (
                 <tr key={idx}>
                   <td><select className="input" value={line.segment} onChange={(e) => setLine(idx, { segment: e.target.value as QuoteLineInput["segment"] })}>{SEGMENTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></td>
-                  <td><input className="input" value={line.description} onChange={(e) => setLine(idx, { description: e.target.value })} /></td>
+                  <td><input className="input" list="quote-price-options" value={line.description} onChange={(e) => setLine(idx, { description: e.target.value })} /></td>
                   <td><input className="input qty" type="number" min={0} value={line.qty} onChange={(e) => setLine(idx, { qty: Number(e.target.value) })} /></td>
                   <td><input className="input" value={line.unit} onChange={(e) => setLine(idx, { unit: e.target.value })} /></td>
                   <td><select className="input" value={line.currency} onChange={(e) => setLine(idx, { currency: e.target.value })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></td>
@@ -251,6 +267,7 @@ export function QuoteWorkbenchPage() {
             </tbody>
           </table>
         </div>
+        <datalist id="quote-price-options">{(priceLibraryQuery.data ?? []).map((card) => <option key={card.id} value={card.mode} />)}</datalist>
         {lines.length === 0 && <p className="empty-note">{t("Chưa có dòng chi phí.", "No charge lines yet.")}</p>}
       </div>
       <div className="card no-print">

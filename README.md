@@ -399,3 +399,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 - Workflow `lwf-quote-expiring` + `scan_quote_expiring` (scheduler), email báo giá qua Gmail/Outlook connector, auto remarks + nút tạo lại, Zod validate form.
 - Backend **182 passed** SQLite/PostgreSQL; frontend typecheck/build PASS; E2E 107/107.
+
+## Quote engine P0 — đợt 3 (01/01/2027)
+
+- Thêm `usePriceLibrary` + thêm phí từ thư viện rate card; component `QuoteIncotermMatrix`; E2E smoke quote (API → list → detail/preview → C/O Form D).

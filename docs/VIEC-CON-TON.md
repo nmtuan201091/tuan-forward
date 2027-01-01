@@ -302,3 +302,16 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - Incoterm matrix UI Included/Excluded/Missing; charge table subtotal theo nhóm/tỷ trọng/undo/tìm phí từ thư viện; tiền tệ hiển thị/fx đầy đủ.
   - E2E CDP riêng cho quote; ẩn `/quotes` với staff chưa có quyền; i18n đầy đủ.
   - P1/P2 backlog như cũ.
+
+## Quote engine P0 — đợt 3 (01/01/2027)
+
+- **Đã xong**:
+  - `usePriceLibrary` (alias `useRateCards`) + trong QuoteWorkbench có select **Thêm phí từ thư viện** (tạo dòng từ rate card) và datalist gợi ý mô tả phí.
+  - Component `QuoteIncotermMatrix` hiển thị Seller/Buyer theo Origin/Freight/Destination, bảo hiểm, risk transfer; gắn vào workbench.
+  - E2E smoke cho quote: tạo qua API → `/quotes` list → `/quotes/:id` workbench/preview → gợi ý C/O Form D theo tuyến VN→Singapore; frontend build/typecheck PASS; E2E ALL PASS (thêm 2 check quote).
+- **Còn lại P0**:
+  - Mock parity (`VITE_USE_MOCK=true`) cho quote/fx/versions; E2E form interaction đầy đủ (hiện smoke API+preview).
+  - Tách component đầy đủ theo tên trong spec (hiện workbench vẫn gộp phần lớn trong `QuoteWorkbenchPage`).
+  - Charge table: subtotal theo nhóm/tỷ trọng %/undo/tìm phí nâng cao; FX hiển thị quy đổi theo nguyên tệ; tiền tệ hiển thị chọn lựa đầy đủ; Incoterm Included/Excluded/Missing chi tiết từng phí và sửa tay.
+  - Ẩn `/quotes` với staff chưa có quyền; i18n đầy đủ VI/EN.
+  - P1/P2 backlog như cũ.

@@ -839,6 +839,21 @@ const check = (name, ok, detail = "") => {
   await click(".notif-btn");
   await waitFor(`!document.querySelector('.notif-panel')`, "notif panel closed after SSE");
 
+  // Quote workbench: tạo quote qua API → list → detail/preview → gợi ý C/O theo tuyến
+  const quoteResp = await evaluate(cdp, `fetch('/api/quotes', { method: 'POST', headers: { Authorization: 'Bearer dev-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ customer: 'Công ty E2E Quote', salesName: 'Admin', salesInitials: 'ADM', incoterm: 'FOB', mode: 'FCL', origin: 'Việt Nam', originPortCode: 'VNHPH', destination: 'Singapore', destinationPortCode: 'SGSIN', carrier: 'Maersk', validUntil: '31/12/2027', currency: 'VND', vatRate: 8, lines: [{ segment: 'freight', description: 'Ocean freight', qty: 1, unit: 'Cont', currency: 'VND', unitPrice: 1000000, responsibility: 'seller' }] }) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))`);
+  check("quote: tạo báo giá qua API", quoteResp.status === 201 && quoteResp.body && quoteResp.body.id && quoteResp.body.totalVnd > 0, JSON.stringify({ status: quoteResp.status, id: quoteResp.body && quoteResp.body.id }));
+  const e2eQuoteId = quoteResp.body && quoteResp.body.id;
+  if (e2eQuoteId) {
+    await go("quotes");
+    await waitFor(`Array.from(document.querySelectorAll('.data-table tbody tr')).some(r => r.innerText.includes('Công ty E2E Quote'))`, "quote list row");
+    await evaluate(cdp, `document.querySelector('a[href="/quotes/${e2eQuoteId}"]').click(), true`);
+    await waitFor(`!!document.querySelector('.quote-print') && (document.querySelector('.quote-print')?.innerText || '').includes('Công ty E2E Quote')`, "quote workbench preview");
+    await waitFor(`(document.querySelector('.doc-suggestions, .quote-page')?.innerText || '').includes('Form D')`, "quote route CO Form D");
+    const quotePreview = await evaluate(cdp, `({ print: !!document.querySelector('.quote-print'), id: document.querySelector('.page-title')?.textContent || '', matrix: !!document.querySelector('.quote-incoterm-matrix') })`);
+    check("quote: detail/preview + gợi ý C/O Form D", quotePreview.print && quotePreview.id.includes('QT-') && quotePreview.matrix, JSON.stringify(quotePreview));
+    await go("dashboard");
+  }
+
   // Đăng xuất → /login → đăng nhập lại bằng staff (gõ tay)
   await clickText(".auth-box button", "Đăng xuất");
   await waitFor(`location.pathname === '/login' && !!document.querySelector('#login-username')`, "login after logout");

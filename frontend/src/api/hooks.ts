@@ -1229,3 +1229,7 @@ export function useEmailQuote() {
       }),
   });
 }
+
+export function usePriceLibrary() {
+  return useRateCards();
+}

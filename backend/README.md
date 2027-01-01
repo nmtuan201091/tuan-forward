@@ -484,3 +484,7 @@ cd backend
 
 - Migration 25 (quotes/quote_lines/quote_versions/fx_rates); service `app/quotes.py`; API CRUD/duplicate/send/versions/fx; tests `test_quotes_p0.py`.
 - Full backend 182 passed SQLite/PostgreSQL; alembic check sạch.
+
+## 23. Quote engine P0 — đợt 3 (01/01/2027)
+
+- Frontend: usePriceLibrary, QuoteIncotermMatrix, price library quick-add, E2E quote smoke; typecheck/build PASS.

@@ -1318,3 +1318,18 @@ html[data-theme="dark"] .notif-count {
   .app-shell, .main, .page { display: block !important; padding: 0 !important; margin: 0 !important; }
   .quote-print { border: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
 }
+
+.incoterm-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.incoterm-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.incoterm-list li { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 720px) { .incoterm-matrix-grid { grid-template-columns: 1fr; } }
