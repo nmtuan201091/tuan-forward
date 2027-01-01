@@ -1966,6 +1966,39 @@ def send_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.g
     return _quote_out(db, quote)
 
 
+@app.post("/quotes/{quote_id}/email")
+def email_quote(quote_id: str, payload: schemas.QuoteEmailIn, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    quote = _get_quote(db, quote_id, user)
+    contact = db.get(models.Contact, quote.contact_id) if quote.contact_id else None
+    to = (payload.to or (contact.email if contact else "") or "").strip()
+    if not to:
+        raise HTTPException(422, "Thiếu email người nhận (nhập email hoặc gắn contact có email).")
+    subject = payload.subject.strip() or f"Báo giá {quote.id} — {quote.customer}"
+    body = payload.message.strip() or (
+        f"Kính gửi {contact.name if contact else quote.customer},\n\n"
+        f"Vui lòng xem báo giá {quote.id}: {quote.origin} → {quote.destination}, Incoterm {quote.incoterm}.\n"
+        f"Tổng giá trị: {_quote_out(db, quote)['total_vnd']:,.0f} VND.\n\nTrân trọng,\n{quote.sales_name}"
+    )
+    from . import gmail
+    provider = gmail.resolve_send_provider()
+    with gmail.use_provider(provider):
+        try:
+            gmail._ensure_allowed_for_live()
+        except gmail.GmailNotConfigured as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except gmail.GmailAuthBlocked as exc:
+            raise HTTPException(409, str(exc)) from exc
+        try:
+            result = gmail.send_email(to, subject, body)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"Gửi email lỗi: {exc}") from exc
+    if result.get("refused") or result.get("status") == "failed":
+        raise HTTPException(502, result.get("message") or "Gửi email thất bại.")
+    log_audit(db, user, "Gửi email báo giá", "quote", quote.id, {"to": to, "provider": provider, "messageId": result.get("message_id", "")})
+    db.commit()
+    return {"status": "sent", "to": to, "provider": provider, "messageId": result.get("message_id", "")}
+
+
 @app.delete("/quotes/{quote_id}", status_code=204)
 def delete_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
     quote = _get_quote(db, quote_id, user, lock=True)

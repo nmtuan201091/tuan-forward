@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateQuote, useDeleteQuote, useDuplicateQuote, useFxRates, useQuote, useQuoteDocumentSuggestions, useQuoteVersions,
-  useSendQuote, useShipmentDetail, useUpdateQuote,
+  useSendQuote, useShipmentDetail, useUpdateQuote, useEmailQuote,
 } from "../api/hooks";
 import type { DocumentSuggestions, Quote, QuoteInput, QuoteLineInput } from "../api/types";
 import { errorText } from "../components/ui";
@@ -11,6 +12,23 @@ import { useI18n } from "../lib/i18n";
 
 const INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
 const CURRENCIES = ["VND", "USD", "CNY", "THB"];
+const quoteLineSchema = z.object({
+  segment: z.enum(["origin", "freight", "destination"]),
+  description: z.string().trim().min(1, "Thiếu mô tả dòng phí"),
+  qty: z.number().positive("Số lượng phải > 0"),
+  unit: z.string().trim().min(1, "Thiếu đơn vị"),
+  currency: z.string().trim().min(1),
+  unitPrice: z.number().min(0, "Đơn giá không âm"),
+  responsibility: z.enum(["seller", "buyer"]),
+  optional: z.boolean(),
+  incoterm: z.string(),
+  sortOrder: z.number(),
+});
+const quoteSchema = z.object({
+  customer: z.string().trim().min(1, "Thiếu tên khách hàng"),
+  validUntil: z.string().trim().refine((v) => !v || /^\d{2}\/\d{2}\/\d{4}$/.test(v), "Hiệu lực phải dd/mm/yyyy"),
+  lines: z.array(quoteLineSchema).min(1, "Cần ít nhất một dòng chi phí"),
+});
 const SEGMENTS = [
   { id: "origin", label: "① Origin" },
   { id: "freight", label: "② Freight" },
@@ -57,12 +75,14 @@ export function QuoteWorkbenchPage() {
   const duplicateQuote = useDuplicateQuote();
   const sendQuote = useSendQuote();
   const deleteQuote = useDeleteQuote();
+  const emailQuote = useEmailQuote();
   const versionsQuery = useQuoteVersions(isNew ? null : quoteId);
   const documentSuggestionsQuery = useQuoteDocumentSuggestions(isNew ? null : quoteId);
   const fxQuery = useFxRates();
   const [form, setForm] = useState<QuoteInput>(blankForm);
   const [lines, setLines] = useState<QuoteLineInput[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [prefilled, setPrefilled] = useState(false);
   const loadedQuoteId = useRef<string | null>(null);
@@ -89,6 +109,25 @@ export function QuoteWorkbenchPage() {
   }, [isNew, shipmentId, shipmentQuery.data, prefilled]);
 
   const setField = <K extends keyof QuoteInput>(key: K, value: QuoteInput[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const generatedRemarks = () => {
+    const fx = form.fxRates ?? {};
+    return [
+      `- Incoterm ${form.incoterm}: giá theo điều kiện ${form.incoterm}.`,
+      `- Hiệu lực báo giá đến ${form.validUntil || "—"}; hiệu lực theo điều kiện báo giá.`,
+      form.paymentTerms ? `- Điều khoản thanh toán: ${form.paymentTerms}.` : "",
+      form.transitTime ? `- Transit time: ${form.transitTime}; free time: ${form.freeTime || "—"}.` : "",
+      Object.keys(fx).length ? `- Tỷ giá tham khảo: ${Object.entries(fx).map(([k, v]) => `${k}=${v.toLocaleString("vi-VN")}`).join(", ")}.` : "",
+      form.grossWeight || form.cbm ? `- Hàng: ${form.grossWeight ?? 0} kg / ${form.cbm ?? 0} CBM.` : "",
+    ].filter(Boolean).join("\n");
+  };
+
+  useEffect(() => {
+    if (form.remarksManual) return;
+    const next = generatedRemarks();
+    if (next && next !== form.remarks) setForm((f) => ({ ...f, remarks: next }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.incoterm, form.paymentTerms, form.validUntil, form.transitTime, form.freeTime, form.grossWeight, form.cbm, form.remarksManual]);
   const setLine = (idx: number, patch: Partial<QuoteLineInput>) => setLines((rows) => rows.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
   const moveLine = (idx: number, dir: -1 | 1) => {
     const next = [...lines];
@@ -101,6 +140,12 @@ export function QuoteWorkbenchPage() {
 
   const save = async () => {
     setError(null);
+    setNotice(null);
+    const parsed = quoteSchema.safeParse({ customer: form.customer, validUntil: form.validUntil, lines });
+    if (!parsed.success) {
+      setError(parsed.error.issues.map((i) => i.message).join("; "));
+      return;
+    }
     setBusy(true);
     try {
       if (isNew) {
@@ -124,6 +169,23 @@ export function QuoteWorkbenchPage() {
     try { await fn(); after?.(); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
 
+  const sendEmail = async () => {
+    if (!quote) return;
+    const to = window.prompt(t("Email người nhận (khách hàng):", "Recipient email:"), "");
+    if (!to || !to.trim()) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await emailQuote.mutateAsync({ quoteId: quote.id, to: to.trim() });
+      setNotice(t("Đã gửi email báo giá tới {to}.", "Quote email sent to {to}.", { to: to.trim() }));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const suggestions: DocumentSuggestions | undefined = documentSuggestionsQuery.data;
   const totals = quote;
 
@@ -140,6 +202,7 @@ export function QuoteWorkbenchPage() {
         </div>
       </div>
       {error && <div className="banner banner-danger" role="alert">{error}</div>}
+      {notice && <div className="banner banner-success" role="status">{notice}</div>}
       <div className="card no-print">
         <h2 className="sub-title">{t("Thông tin báo giá", "Quote header")}</h2>
         <div className="form-grid">
@@ -201,10 +264,12 @@ export function QuoteWorkbenchPage() {
           <label className="field"><span>CNY → VND</span><input className="input" type="number" min={1} value={form.fxRates?.CNY ?? 3500} onChange={(e) => setField("fxRates", { ...(form.fxRates ?? {}), CNY: Number(e.target.value) })} /></label>
           <label className="field"><span>THB → VND</span><input className="input" type="number" min={1} value={form.fxRates?.THB ?? 700} onChange={(e) => setField("fxRates", { ...(form.fxRates ?? {}), THB: Number(e.target.value) })} /></label>
         </div>
-        <label className="field"><span>Remarks</span><textarea className="input" rows={3} value={form.remarks} onChange={(e) => { setField("remarks", e.target.value); setField("remarksManual", true); }} /></label>
+        <label className="field"><span>Remarks {form.remarksManual ? t("(đã sửa tay)", "(manual)") : t("(tự sinh)", "(auto)")}</span><textarea className="input" rows={4} value={form.remarks} onChange={(e) => { setForm((f) => ({ ...f, remarks: e.target.value, remarksManual: true })); }} /></label>
+        <div className="page-actions"><button type="button" className="btn btn-sm" onClick={() => setForm((f) => ({ ...f, remarks: "", remarksManual: false }))}>{t("Tạo lại remarks", "Regenerate remarks")}</button></div>
         <div className="page-actions">
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? t("Đang lưu…", "Saving…") : t("Lưu", "Save")}</button>
           {quote && <button type="button" className="btn" disabled={busy} onClick={() => void doAction(() => sendQuote.mutateAsync(quote.id))}>{t("Gửi khách", "Send")}</button>}
+          {quote && <button type="button" className="btn" disabled={busy} onClick={() => void sendEmail()}>{t("Gửi email", "Email")}</button>}
           {quote && <button type="button" className="btn" disabled={busy} onClick={() => void doAction(() => duplicateQuote.mutateAsync(quote.id), () => navigate(`/quotes/${duplicateQuote.data?.id ?? ""}`))}>{t("Nhân bản", "Duplicate")}</button>}
           {quote && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void doAction(() => deleteQuote.mutateAsync(quote.id), () => navigate("/quotes"))}>{t("Xoá", "Delete")}</button>}
         </div>

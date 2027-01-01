@@ -1220,3 +1220,12 @@ export function useQuoteDocumentSuggestions(quoteId: string | null) {
     staleTime: 60_000,
   });
 }
+
+export function useEmailQuote() {
+  return useMutation({
+    mutationFn: (input: { quoteId: string; to: string; subject?: string; message?: string }) =>
+      apiPost<{ status: string; to: string; provider: string; messageId: string }>(`/quotes/${encodeURIComponent(input.quoteId)}/email`, {
+        to: input.to, subject: input.subject ?? "", message: input.message ?? "",
+      }),
+  });
+}

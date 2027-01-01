@@ -1354,6 +1354,33 @@
         "[11:05:11] Gửi thông báo điều phối tới người phụ trách.",
         "[11:05:11] Ghi audit lên hồ sơ lô."
       ]
+    },
+    {
+      "id": "lwf-quote-expiring",
+      "name": "Báo giá sắp hết hạn → Nhắc sales follow-up",
+      "category": "Kinh doanh",
+      "trigger": "Scheduler quét báo giá draft/sent sắp hết hiệu lực",
+      "active": true,
+      "runsToday": 0,
+      "timeSaved": "10 phút/lần",
+      "nodes": [
+        {
+          "label": "Quote Expiry Scan",
+          "sub": "Quét valid_until trong 3 ngày tới"
+        },
+        {
+          "label": "Cập nhật hết hạn",
+          "sub": "sent quá hạn → expired"
+        },
+        {
+          "label": "Thông báo sales",
+          "sub": "Notification/SSE nhắc follow-up"
+        }
+      ],
+      "sampleLogs": [
+        "[08:00:00] Quét báo giá sắp hết hạn trong 3 ngày tới.",
+        "[08:00:01] Ghi nhận báo giá cần follow-up và gửi thông báo sales."
+      ]
     }
   ],
   "visionFeeds": [

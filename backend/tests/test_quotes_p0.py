@@ -67,3 +67,33 @@ def test_fx_rates_list_and_update(client, admin, staff):
     assert client.patch("/fx-rates/USD", json={"rateToVnd": 25600}, headers=staff).status_code == 403
     upd = client.patch("/fx-rates/USD", json={"rateToVnd": 25600}, headers=admin)
     assert upd.status_code == 200 and upd.json()["rateToVnd"] == 25600
+
+
+def test_quote_expiry_workflow_and_email(client, admin, staff, monkeypatch):
+    from datetime import datetime, timedelta
+    from app import gmail
+
+    tomorrow = (datetime.now() + timedelta(days=1)).strftime("%d/%m/%Y")
+    yesterday = (datetime.now() - timedelta(days=1)).strftime("%d/%m/%Y")
+    q1 = client.post("/quotes", json={**BASE, "customer": "Khách sắp hết hạn", "validUntil": tomorrow}, headers=staff).json()
+    q2 = client.post("/quotes", json={**BASE, "customer": "Khách quá hạn", "validUntil": yesterday}, headers=staff).json()
+    assert client.post(f"/quotes/{q2['id']}/send", headers=staff).status_code == 200
+    run = client.post("/workflows/lwf-quote-expiring/run", json={"shipmentId": "SHP-261204"}, headers=admin)
+    assert run.status_code == 200, run.text
+    steps = run.json()["run"]["steps"]
+    step = next(s for s in steps if s["action"] == "scan_quote_expiring")
+    assert step["status"] == "success" and step["detail"]["count"] >= 1
+    assert client.get(f"/quotes/{q2['id']}", headers=staff).json()["status"] == "expired"
+    assert any(s["action"] == "notify" and "Báo giá sắp hết hạn" in (s.get("title") or s.get("detail") or "") for s in steps) or any("Báo giá sắp hết hạn" in str(s) for s in steps)
+
+    captured = {}
+    monkeypatch.setattr(gmail, "resolve_send_provider", lambda requested=None: "gmail")
+    monkeypatch.setattr(gmail, "_ensure_allowed_for_live", lambda: None)
+    def fake_send(to, subject, body, cc=""):
+        captured.update({"to": to, "subject": subject, "body": body})
+        return {"status": "sent", "message_id": "test-msg"}
+    monkeypatch.setattr(gmail, "send_email", fake_send)
+    resp = client.post(f"/quotes/{q1['id']}/email", json={"to": "khach@example.com", "subject": "Báo giá test", "message": "Nội dung"}, headers=staff)
+    assert resp.status_code == 200, resp.text
+    assert captured["to"] == "khach@example.com" and captured["subject"] == "Báo giá test"
+    assert client.post(f"/quotes/{q1['id']}/email", json={}, headers=staff).status_code == 422

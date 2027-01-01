@@ -863,6 +863,12 @@ class QuoteVersionOut(CamelModel):
     created_by: str = ""
 
 
+class QuoteEmailIn(CamelModel):
+    to: str = ""
+    subject: str = ""
+    message: str = ""
+
+
 class FxRateOut(CamelModel):
     code: str
     name: str

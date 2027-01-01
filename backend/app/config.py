@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     # Scheduler workflow in-process: 0 = tắt; > 0 = chạy nền mỗi N giây (tối thiểu 30).
     # Danh sách ID workflow chạy định kỳ (mặc định chỉ lwf-demdet quét cut-off/DEM-DET).
     workflow_scheduler_seconds: int = 0
-    workflow_scheduler_ids: str = "lwf-demdet"
+    workflow_scheduler_ids: str = "lwf-demdet,lwf-quote-expiring"
     # Outbox sự kiện workflow: 0 = dispatch sau request + lúc startup; >0 chạy nền mỗi N giây (tối thiểu 5)
     outbox_dispatch_seconds: int = 0
     outbox_batch_size: int = 100

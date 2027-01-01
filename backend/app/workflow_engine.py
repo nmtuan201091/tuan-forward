@@ -316,6 +316,32 @@ def act_scan_cutoffs(db, ctx, state, params, actor):
     return "success", f"{total} lô có cut-off CFS/SI chưa xong trong {within_days} ngày tới", {"count": total, "samples": [r.shipment_id for r, _dt in rows], "withinDays": within_days}
 
 
+def act_scan_quote_expiring(db, ctx, state, params, actor):
+    within_days = max(0, int(params.get("withinDays", 3)))
+    today = datetime.now().date()
+    rows = db.scalars(select(models.Quote).where(models.Quote.status.in_(("draft", "sent")))).all()
+    expiring = []
+    for q in rows:
+        value = (q.valid_until or "").strip()
+        if not value:
+            continue
+        try:
+            due = datetime.strptime(value, "%d/%m/%Y").date()
+        except ValueError:
+            continue
+        delta = (due - today).days
+        if delta < 0:
+            if q.status == "sent":
+                q.status = "expired"
+                q.updated_at = datetime.now().strftime("%d/%m/%Y %H:%M")
+            continue
+        if delta <= within_days:
+            expiring.append((q, delta))
+    samples = ", ".join(f"{q.id} ({q.customer}, còn {d} ngày)" for q, d in expiring[:max(1, int(params.get("limit", 5)))])
+    state.update({"quoteExpiringCount": len(expiring), "quoteExpiringSamples": samples or "—"})
+    return "success", f"{len(expiring)} báo giá sắp hết hạn trong {within_days} ngày", {"count": len(expiring), "samples": [q.id for q, _ in expiring], "withinDays": within_days}
+
+
 def act_audit_debit_note(db, ctx, state, params, actor):
     note_id = ctx.get("noteId")
     note = db.get(models.DebitNote, note_id) if note_id else None
@@ -493,6 +519,7 @@ _ACTIONS = {
     "create_task": act_create_task,
     "check_shipment_docs": act_check_shipment_docs,
     "scan_cutoffs": act_scan_cutoffs,
+    "scan_quote_expiring": act_scan_quote_expiring,
     "audit_debit_note": act_audit_debit_note,
     "notify": act_notify,
     "quote_from_rate_card": act_quote_from_rate_card,

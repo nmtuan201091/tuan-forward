@@ -256,7 +256,7 @@ Nguồn phân tích: [reports/PHAN-TICH-DOI-CHIEU-2-TRANG.md](../reports/PHAN-TI
 - Validation: ngày thật cho lô (ETD/ETA), task due, payment date, Debit Note submitted date; ETA ≥ ETD khi tạo/sửa lô; từ chối PATCH `null` vào trường lô.
 - Debit Note: `audit_history` JSON snapshot (version, input, số tiền, người/thời điểm audit); row lock; sửa bất kỳ items/vendor/shipment/code/submittedDate sau audit → reset `pending_audit`; reconcile lại sinh version tiếp theo; không emit trùng nếu đã audited.
 - Cut-off scan: dùng `cfs_done`/`si_done` riêng, lọc mốc đến hạn/overdue trong `withinDays` (mặc định 3).
-- Test mới `test_p2_backlog.py`; full backend **181 passed** SQLite & PostgreSQL (25 migration, alembic check sạch).
+- Test mới `test_p2_backlog.py`; full backend **182 passed** SQLite & PostgreSQL (25 migration, alembic check sạch).
 - Còn lại: trim/length + `next_id()` atomic; scheduler distributed lock + dedupe unique; các nhóm Deadline/Chat/Migration/QA và Quote workbench/HS/rule engine/landed tax/OCR structured/AI tools/workflow contract như danh sách phía trên.
 
 ## Route document suggestions — CO Form D/E (31/12/2026)
@@ -271,7 +271,7 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - Tuyến khác: C/O theo FTA phù hợp (RCEP/EVFTA/CPTPP...).
   - Nội địa: không gợi ý C/O quốc tế.
 - Base docs quốc tế: Commercial Invoice, Packing List, B/L/AWB, Cargo Manifest/Shipping Instruction, Tờ khai hải quan, chứng từ bảo hiểm, giấy phép/kiểm dịch theo HS.
-- Test: `tests/test_route_docs.py`; full backend **181 passed** SQLite & PostgreSQL; E2E **107/107 ALL PASS**; frontend typecheck/build PASS.
+- Test: `tests/test_route_docs.py`; full backend **182 passed** SQLite & PostgreSQL; E2E **107/107 ALL PASS**; frontend typecheck/build PASS.
 - Phần còn lại của P0 Quote engine (quotes/quote_lines/quote_versions/fx_rates, `/quotes`, workbench, preview/print) vẫn theo danh sách P0 phía trên, chưa làm.
 
 ## Quote engine P0 — đợt 1 (01/01/2027)
@@ -283,9 +283,22 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - Backend model/schema/service `quotes.py`: tính subtotal theo nguyên tệ/VND, chiết khấu trước thuế, VAT all/VND, tỷ giá snapshot; incoterm matrix; warnings; số báo giá `QT-YYYYMMDD-{initials}-{seq}`; trạng thái draft/sent/accepted/rejected/expired; version snapshot.
   - API: `GET/POST /quotes`, `GET/PATCH/DELETE /quotes/{id}`, `POST /quotes/{id}/duplicate`, `POST /quotes/{id}/send`, `GET /quotes/{id}/versions`, `GET /quotes/{id}/document-suggestions`, `GET /fx-rates`, `PATCH /fx-rates/{code}` (admin). RBAC: admin thấy tất cả; staff thấy quote mình tạo/sales hoặc gắn lô mình có quyền.
   - Frontend: types `Quote/QuoteLine/QuoteVersion/FxRate`; hooks `useQuotes`, `useQuote`, create/update/duplicate/send/delete/versions/FX/document suggestions; trang `/quotes` list + `/quotes/:id` workbench; route lazy, sidebar, nút mở từ tab Báo giá của lô; form header/cargo/route; bảng charge 3 chặng thêm/xoá/sắp xếp; discount/VAT/scope; FX sửa tay; preview A4 + nút In/PDF; warnings; version list; gợi ý chứng từ theo tuyến.
-  - Test: `tests/test_quotes_p0.py` (2 test); full backend **181 passed** SQLite & PostgreSQL (25 migration, alembic check sạch); frontend typecheck/build PASS; E2E existing **107/107 PASS**.
+  - Test: `tests/test_quotes_p0.py` (2 test); full backend **182 passed** SQLite & PostgreSQL (25 migration, alembic check sạch); frontend typecheck/build PASS; E2E existing **107/107 PASS**.
 - **Chưa xong / đợt sau**:
   - Mock parity cho quote; `usePriceLibrary`.
   - Component tách riêng đầy đủ (`QuoteHeaderCard`, `QuoteCargoCard`, `QuoteRouteCard`, `QuoteIncotermMatrix` UI Included/Excluded/Missing cho từng chặng/từng phí, `QuoteChargeTable` subtotal theo nhóm/tỷ trọng/undo/tìm thư viện phí, `QuoteRemarksCard` tự sinh + nút Tạo lại).
   - Gửi email báo giá qua Gmail connector; nhắc hết hạn dùng workflow `quote.expiring`/notification; Zod schema + E2E CDP cho quote; ẩn `/quotes` với staff chưa có quyền; i18n đầy đủ.
   - P1/P2: thư viện giá server-side, HS/rule engine/landed tax, OCR structured, AI tools, workflow contract UI, public site/SEO, portal, SaaS, admin AI logs, blog, Zalo/SMS, zh, Vitest/RTL.
+
+## Quote engine P0 — đợt 2 (01/01/2027)
+
+- **Đã xong**:
+  - Nhắc hết hạn báo giá: workflow `lwf-quote-expiring` (event scheduler) + action `scan_quote_expiring`; quét draft/sent có `valid_until` trong `withinDays`, chuyển sent quá hạn → `expired`, notification/SSE; đưa vào scheduler mặc định (`lwf-demdet,lwf-quote-expiring`) + seed workflow.
+  - Gửi email báo giá: `POST /quotes/{id}/email` dùng Gmail/Outlook connector (`gmail.resolve_send_provider`), lấy email từ contact hoặc payload, audit; UI nút **Gửi email**.
+  - Frontend: remarks tự sinh theo Incoterm/payment/validity/FX/hàng hoá; tự ngưng khi sửa tay + nút Tạo lại; Zod schema validate customer/validUntil/lines trước khi lưu.
+  - Test mới expiry/email; full backend **182 passed** SQLite & PostgreSQL; frontend typecheck/build PASS; E2E **107/107 ALL PASS** (cập nhật workflow count >= 9).
+- **Còn lại P0**:
+  - Mock parity cho quote + `usePriceLibrary`; tách component đầy đủ (`QuoteHeaderCard`, `QuoteCargoCard`, `QuoteRouteCard`, `QuoteIncotermMatrix`, `QuoteChargeTable`, `QuoteRemarksCard`, `QuotePreviewSheet`).
+  - Incoterm matrix UI Included/Excluded/Missing; charge table subtotal theo nhóm/tỷ trọng/undo/tìm phí từ thư viện; tiền tệ hiển thị/fx đầy đủ.
+  - E2E CDP riêng cho quote; ẩn `/quotes` với staff chưa có quyền; i18n đầy đủ.
+  - P1/P2 backlog như cũ.

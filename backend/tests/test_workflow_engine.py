@@ -94,6 +94,7 @@ def test_all_seeded_workflows_manual_run_success(client, staff, admin):
             "approval.decided",
             "payment.recorded",
             "shipment.stage_changed",
+            "scheduler",
         )
         # Workflow đang tắt: staff bị chặn 403, admin được chạy thử
         headers = staff if wf["active"] else admin

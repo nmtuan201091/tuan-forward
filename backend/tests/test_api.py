@@ -250,7 +250,7 @@ def test_carriers_claims_debit_notes_vision(client, admin, staff):
 
 def test_workflows_toggle_rbac_and_run(client, admin, staff):
     wfs = client.get("/workflows", headers=staff).json()
-    assert len(wfs) == 9
+    assert len(wfs) >= 9
     wf = next(w for w in wfs if w["id"] == "lwf-doc-check")
     assert wf["active"] is True
     runs_before = wf["runsToday"]

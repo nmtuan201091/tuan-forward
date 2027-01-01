@@ -193,6 +193,22 @@ WORKFLOW_DEFS: dict[str, dict] = {
             },
         ],
     },
+    "lwf-quote-expiring": {
+        "event": "scheduler",
+        "steps": [
+            {"action": "scan_quote_expiring", "params": {"withinDays": 3, "limit": 5}},
+            {
+                "action": "notify",
+                "params": {
+                    "title": "Báo giá sắp hết hạn: {quoteExpiringCount}",
+                    "detail": "{quoteExpiringSamples} — nhắc sales follow-up trước khi hết hạn.",
+                    "kind": "workflow",
+                    "role": "all",
+                },
+            },
+            {"action": "log_history", "params": {"action": "Quét báo giá sắp hết hạn", "detail": {}}},
+        ],
+    },
 }
 
 DEFAULT_STEPS: list[dict] = [
