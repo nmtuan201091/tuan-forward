@@ -1336,3 +1336,18 @@ html[data-theme="dark"] .notif-count {
 
 .tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .tool-result { margin-top: 14px; }
+
+.public-shell { min-height: 100vh; background: var(--bg); color: var(--text); }
+.public-header, .public-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 28px; border-bottom: 1px solid var(--border); }
+.public-footer { border-top: 1px solid var(--border); border-bottom: none; color: var(--muted); font-size: 12px; justify-content: center; }
+.public-header nav { display: flex; gap: 14px; }
+.public-main { max-width: 980px; margin: 0 auto; padding: 48px 24px; }
+.public-main.narrow { max-width: 760px; }
+.public-hero h1 { font-size: clamp(28px, 5vw, 48px); margin: 0 0 14px; line-height: 1.08; }
+.public-hero p { color: var(--muted); font-size: 17px; max-width: 700px; }
+.public-features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 32px; }
+.public-features h2 { font-size: 17px; margin: 0 0 8px; }
+.public-features p { color: var(--muted); margin: 0; }
+.hp-field { position: absolute; left: -9999px; opacity: 0; pointer-events: none; }
+.field.full { grid-column: 1 / -1; }
+.field-error { color: var(--danger); font-size: 12px; }

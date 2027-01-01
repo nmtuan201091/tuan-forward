@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 
-export type ViewKey = "dashboard" | "shipments" | "docs" | "vision" | "quotes" | "tools" | "audit" | "carriers" | "contacts" | "workflows";
+export type ViewKey = "dashboard" | "shipments" | "docs" | "vision" | "quotes" | "tools" | "leads" | "audit" | "carriers" | "contacts" | "workflows";
 
 const NAV_PATHS: Record<ViewKey, ReactElement> = {
   dashboard: (
@@ -41,6 +41,12 @@ const NAV_PATHS: Record<ViewKey, ReactElement> = {
   tools: (
     <>
       <path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2-2 2.6-2.6z" />
+    </>
+  ),
+  leads: (
+    <>
+      <path d="M4 6h16v12H4z" />
+      <path d="M4 8l8 5 8-5" />
     </>
   ),
   audit: (

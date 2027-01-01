@@ -294,6 +294,30 @@ class FxRate(Base):
     updated_at: Mapped[str] = mapped_column(String(30), default="")
 
 
+class QuoteRequest(Base):
+    __tablename__ = "quote_requests"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    company: Mapped[str] = mapped_column(String(200), default="")
+    contact_name: Mapped[str] = mapped_column(String(160), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    origin: Mapped[str] = mapped_column(String(200), default="")
+    destination: Mapped[str] = mapped_column(String(200), default="")
+    mode: Mapped[str] = mapped_column(String(40), default="FCL")
+    incoterm: Mapped[str] = mapped_column(String(10), default="FOB")
+    cargo: Mapped[str] = mapped_column(Text, default="")
+    gross_weight: Mapped[float] = mapped_column(Float, default=0)
+    cbm: Mapped[float] = mapped_column(Float, default=0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="new")
+    assigned_to: Mapped[str] = mapped_column(String(160), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(40), default="website")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    updated_at: Mapped[str] = mapped_column(String(30), default="")
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
 

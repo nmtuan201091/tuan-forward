@@ -38,6 +38,9 @@ import type {
   ComplianceCheckInput,
   ComplianceCheckResult,
   InvoiceExtractResult,
+  QuoteRequest,
+  QuoteRequestInput,
+  QuoteRequestUpdate,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1250,4 +1253,23 @@ export function useComplianceCheck() {
 
 export function useExtractInvoice() {
   return useMutation({ mutationFn: (text: string) => apiPost<InvoiceExtractResult>("/ai/extract-invoice", { text }) });
+}
+
+/* ---------------- Public quote requests / leads ---------------- */
+export function useQuoteRequests() {
+  return useQuery({ queryKey: ["quoteRequests"], queryFn: ({ signal }) => apiGet<QuoteRequest[]>("/quote-requests", signal), staleTime: 10_000 });
+}
+
+export function useCreatePublicQuoteRequest() {
+  return useMutation({
+    mutationFn: (input: QuoteRequestInput) => apiPost<{ ok: boolean; id: string | null; message: string }>("/public/quote-requests", input),
+  });
+}
+
+export function useUpdateQuoteRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: QuoteRequestUpdate }) => apiPatch<QuoteRequest>(`/quote-requests/${encodeURIComponent(id)}`, patch),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["quoteRequests"] }),
+  });
 }

@@ -729,6 +729,63 @@ QUOTE_STATUSES = {"draft", "sent", "accepted", "rejected", "expired"}
 QUOTE_CURRENCIES = {"VND", "USD", "CNY", "THB"}
 
 
+class QuoteRequestCreate(CamelModel):
+    company: str = Field(min_length=1, max_length=200)
+    contact_name: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=3, max_length=200)
+    phone: str = Field(default="", max_length=60)
+    origin: str = Field(default="", max_length=200)
+    destination: str = Field(default="", max_length=200)
+    mode: str = Field(default="FCL", max_length=40)
+    incoterm: str = Field(default="FOB", max_length=10)
+    cargo: str = Field(default="", max_length=2000)
+    gross_weight: float = Field(default=0, ge=0)
+    cbm: float = Field(default=0, ge=0)
+    message: str = Field(default="", max_length=4000)
+    website: str = Field(default="", max_length=200)  # honeypot
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        if not EMAIL_RE.match((v or "").strip()):
+            raise ValueError("Email không hợp lệ")
+        return v.strip()
+
+
+class QuoteRequestUpdate(CamelModel):
+    status: Literal["new", "contacted", "quoted", "closed"] | None = None
+    assigned_to: str | None = None
+    notes: str | None = None
+
+
+class QuoteRequestOut(CamelModel):
+    id: str
+    company: str = ""
+    contact_name: str = ""
+    email: str = ""
+    phone: str = ""
+    origin: str = ""
+    destination: str = ""
+    mode: str = "FCL"
+    incoterm: str = "FOB"
+    cargo: str = ""
+    gross_weight: float = 0
+    cbm: float = 0
+    message: str = ""
+    status: str = "new"
+    assigned_to: str = ""
+    notes: str = ""
+    source: str = "website"
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class QuoteRequestSubmitOut(CamelModel):
+    ok: bool = True
+    id: str | None = None
+    message: str = ""
+
+
 class QuoteLineIn(CamelModel):
     segment: Literal["origin", "freight", "destination"] = "freight"
     description: str = Field(default="", max_length=300)

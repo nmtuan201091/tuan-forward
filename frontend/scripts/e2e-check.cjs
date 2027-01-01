@@ -68,6 +68,21 @@ const check = (name, ok, detail = "") => {
   };
 
   await setViewport(cdp, 1440, 1000, false);
+  await navigate(cdp, BASE + "/site");
+  await waitFor(`(document.querySelector('.public-hero')?.innerText || '').includes('TunForwarder') || (document.querySelector('.public-hero')?.innerText || '').includes('Vận tải')`, "public site");
+  const publicSite = await evaluate(cdp, `({ title: document.title, hasQuoteCta: !!document.querySelector('a[href="/quote-request"]') })`);
+  check("public: landing /site render + CTA báo giá", publicSite.title.includes('TunForwarder') && publicSite.hasQuoteCta, JSON.stringify(publicSite));
+  await navigate(cdp, BASE + "/quote-request");
+  await waitFor(`!!document.querySelector('input[name="company"]')`, "public quote form");
+  await setVal('input[name="company"]', "Công ty E2E Public");
+  await setVal('input[name="contactName"]', "Nguyễn Public");
+  await setVal('input[name="email"]', "public-e2e@example.com");
+  await setVal('input[name="origin"]', "Việt Nam");
+  await setVal('input[name="destination"]', "Trung Quốc");
+  await clickText("button", "Gửi yêu cầu");
+  await waitFor(`(document.querySelector('.banner-success')?.innerText || '').includes('Đã tiếp nhận')`, "public quote success");
+  const publicLeadResp = await apiJson('/quote-requests');
+  check("public: form báo giá online gửi lead", publicLeadResp.status === 200 && publicLeadResp.body.some((r) => r.company === "Công ty E2E Public"), JSON.stringify({ status: publicLeadResp.status }));
   await navigate(cdp, BASE + "/");
   await waitFor(`!!document.querySelector('.login-screen') && !!document.querySelector('#login-username')`, "login page");
   const loginInfo = await evaluate(cdp, `({ path: location.pathname, hasPw: !!document.querySelector('#login-password'), hasDemo: document.querySelectorAll('.login-demo-btn').length === 2, hasHero: !!document.querySelector('.login-hero') })`);

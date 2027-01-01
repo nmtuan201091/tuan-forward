@@ -14,6 +14,9 @@ const VisionPage = lazy(() => import("./pages/VisionPage").then((m) => ({ defaul
 const QuotesPage = lazy(() => import("./pages/QuotesPage").then((m) => ({ default: m.QuotesPage })));
 const QuoteWorkbenchPage = lazy(() => import("./pages/QuoteWorkbenchPage").then((m) => ({ default: m.QuoteWorkbenchPage })));
 const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
+const LeadsPage = lazy(() => import("./pages/LeadsPage").then((m) => ({ default: m.LeadsPage })));
+const PublicSitePage = lazy(() => import("./pages/PublicSitePage").then((m) => ({ default: m.PublicSitePage })));
+const PublicQuotePage = lazy(() => import("./pages/PublicQuotePage").then((m) => ({ default: m.PublicQuotePage })));
 const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
 const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ default: m.CarriersPage })));
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
@@ -36,6 +39,8 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  { path: "/site", element: page(<PublicSitePage />) },
+  { path: "/quote-request", element: page(<PublicQuotePage />) },
   { path: "/auth/callback", element: <AuthCallback /> },
   {
     path: "/",
@@ -53,6 +58,7 @@ export const router = createBrowserRouter([
       { path: "quotes", element: page(<RequireAdmin><QuotesPage /></RequireAdmin>) },
       { path: "quotes/:quoteId", element: page(<RequireAdmin><QuoteWorkbenchPage /></RequireAdmin>) },
       { path: "tools", element: page(<ToolsPage />) },
+      { path: "leads", element: page(<LeadsPage />) },
       { path: "audit", element: page(<AuditPage />) },
       { path: "carriers", element: page(<CarriersPage />) },
       { path: "contacts", element: page(<ContactsPage />) },

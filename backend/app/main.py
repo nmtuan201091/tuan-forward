@@ -1837,6 +1837,52 @@ def update_fx_rate(code: str, payload: schemas.FxRateUpdate, db: Session = Depen
     return row
 
 
+@app.post("/public/quote-requests", response_model=schemas.QuoteRequestSubmitOut, status_code=201)
+def create_public_quote_request(payload: schemas.QuoteRequestCreate, db: Session = Depends(get_db)):
+    # Honeypot: bot điền trường ẩn -> trả thành công nhưng không lưu.
+    if (payload.website or "").strip():
+        return {"ok": True, "id": None, "message": "Đã tiếp nhận yêu cầu. Chúng tôi sẽ liên hệ sớm."}
+    now = now_stamp()
+    rid = f"RQ-{datetime.now():%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
+    row = models.QuoteRequest(
+        id=rid, company=payload.company.strip(), contact_name=payload.contact_name.strip(), email=payload.email.strip(),
+        phone=payload.phone.strip(), origin=payload.origin.strip(), destination=payload.destination.strip(),
+        mode=payload.mode.strip().upper(), incoterm=payload.incoterm.strip().upper(), cargo=payload.cargo.strip(),
+        gross_weight=payload.gross_weight, cbm=payload.cbm, message=payload.message.strip(), status="new",
+        assigned_to="", notes="", source="website", created_at=now, updated_at=now,
+    )
+    db.add(row)
+    realtime.queue_notification(
+        db, "Yêu cầu báo giá công khai mới",
+        f"{row.company} — {row.origin or '?'} → {row.destination or '?'} · {row.contact_name} ({row.email})",
+        kind="lead", role="admin",
+    )
+    db.commit()
+    return {"ok": True, "id": rid, "message": "Đã tiếp nhận yêu cầu. Chúng tôi sẽ liên hệ sớm."}
+
+
+@app.get("/quote-requests", response_model=list[schemas.QuoteRequestOut])
+def list_quote_requests(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    rows = db.scalars(select(models.QuoteRequest).order_by(models.QuoteRequest.created_at.desc(), models.QuoteRequest.id.desc()).limit(300)).all()
+    return rows
+
+
+@app.patch("/quote-requests/{request_id}", response_model=schemas.QuoteRequestOut)
+def update_quote_request(request_id: str, payload: schemas.QuoteRequestUpdate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    row = db.get(models.QuoteRequest, request_id)
+    if row is None:
+        raise HTTPException(404, "Không tìm thấy yêu cầu báo giá.")
+    data = payload.model_dump(exclude_unset=True)
+    for key, value in data.items():
+        if value is not None:
+            setattr(row, key, value.strip() if isinstance(value, str) else value)
+    row.updated_at = now_stamp()
+    log_audit(db, user, "Cập nhật yêu cầu báo giá", "quote_request", row.id, {"status": row.status, "assignedTo": row.assigned_to})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 @app.get("/quotes", response_model=list[schemas.QuoteOut])
 def list_quotes(status: str | None = None, q: str | None = None, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
     stmt = select(models.Quote).order_by(models.Quote.updated_at.desc(), models.Quote.id.desc())

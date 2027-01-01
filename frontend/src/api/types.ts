@@ -1114,3 +1114,46 @@ export interface InvoiceExtractResult {
   rawLength: number;
   warning: string;
 }
+
+/* ---------------- Public quote requests / leads ---------------- */
+export interface QuoteRequest {
+  id: string;
+  company: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  origin: string;
+  destination: string;
+  mode: string;
+  incoterm: string;
+  cargo: string;
+  grossWeight: number;
+  cbm: number;
+  message: string;
+  status: string;
+  assignedTo: string;
+  notes: string;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface QuoteRequestInput {
+  company: string;
+  contactName: string;
+  email: string;
+  phone?: string;
+  origin?: string;
+  destination?: string;
+  mode?: string;
+  incoterm?: string;
+  cargo?: string;
+  grossWeight?: number;
+  cbm?: number;
+  message?: string;
+  website?: string;
+}
+export interface QuoteRequestUpdate {
+  status?: string;
+  assignedTo?: string;
+  notes?: string;
+}
