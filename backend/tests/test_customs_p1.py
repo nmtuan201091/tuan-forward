@@ -24,3 +24,14 @@ def test_ai_extract_invoice_local(client, staff):
     fields = {f["label"]: f["value"] for f in r.json()["fields"]}
     assert fields["Invoice No"] == "INV-123" and fields["HS Code"] == "8544.42.00" and "1,200" in fields["Gross Weight"]
     assert r.json()["warning"]
+
+
+def test_ai_parse_inquiry_local(client, staff):
+    text = "Công ty: ABC Trading\nContact: Nguyễn Lan\nEmail: lan@example.com\nPhone: 0909 123 456\nFrom: Việt Nam To: Trung Quốc\nMode: FCL\nIncoterm: FOB\nCargo: Dây cáp điện\n1000 kg, 2 CBM"
+    r = client.post("/ai/parse-inquiry", json={"text": text}, headers=staff)
+    assert r.status_code == 200, r.text
+    fields = r.json()["fields"]
+    assert fields["company"] == "ABC Trading" and fields["email"] == "lan@example.com"
+    assert fields["origin"] == "Việt Nam" and fields["destination"] == "Trung Quốc"
+    assert fields["mode"] == "FCL" and fields["incoterm"] == "FOB" and fields["grossWeight"] == 1000 and fields["cbm"] == 2
+    assert r.json()["warnings"] == []

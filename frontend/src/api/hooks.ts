@@ -41,6 +41,7 @@ import type {
   QuoteRequest,
   QuoteRequestInput,
   QuoteRequestUpdate,
+  InquiryParseResult,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1272,4 +1273,8 @@ export function useUpdateQuoteRequest() {
     mutationFn: ({ id, patch }: { id: string; patch: QuoteRequestUpdate }) => apiPatch<QuoteRequest>(`/quote-requests/${encodeURIComponent(id)}`, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["quoteRequests"] }),
   });
+}
+
+export function useParseInquiry() {
+  return useMutation({ mutationFn: (text: string) => apiPost<InquiryParseResult>("/ai/parse-inquiry", { text }) });
 }

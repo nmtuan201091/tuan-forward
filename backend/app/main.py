@@ -3831,6 +3831,11 @@ def compliance_check(payload: schemas.ComplianceCheckIn, _user=Depends(auth.get_
         raise HTTPException(422, str(exc)) from exc
 
 
+@app.post("/ai/parse-inquiry", response_model=schemas.InquiryParseOut)
+def ai_parse_inquiry(payload: schemas.InvoiceExtractIn, _user=Depends(auth.get_current_user)):
+    return customs.parse_inquiry_text(payload.text)
+
+
 @app.post("/ai/extract-invoice", response_model=schemas.InvoiceExtractOut)
 def ai_extract_invoice(payload: schemas.InvoiceExtractIn, _user=Depends(auth.get_current_user)):
     return customs.extract_invoice_text(payload.text)

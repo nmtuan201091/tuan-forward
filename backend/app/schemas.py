@@ -706,6 +706,12 @@ class InvoiceExtractFieldOut(CamelModel):
     confidence: float
 
 
+class InquiryParseOut(CamelModel):
+    fields: dict[str, Any] = {}
+    warnings: list[str] = []
+    raw_length: int = 0
+
+
 class InvoiceExtractOut(CamelModel):
     fields: list[InvoiceExtractFieldOut] = []
     raw_length: int = 0

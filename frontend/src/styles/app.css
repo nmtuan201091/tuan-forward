@@ -1351,3 +1351,9 @@ html[data-theme="dark"] .notif-count {
 .hp-field { position: absolute; left: -9999px; opacity: 0; pointer-events: none; }
 .field.full { grid-column: 1 / -1; }
 .field-error { color: var(--danger); font-size: 12px; }
+
+.quote-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; overflow-x: auto; align-items: start; }
+.quote-board-col { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-height: 120px; }
+.quote-board-card { display: grid; gap: 4px; padding: 10px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); text-decoration: none; font-size: 13px; }
+.quote-board-card:hover { border-color: var(--primary); }
+@media (max-width: 900px) { .quote-board { grid-template-columns: repeat(2, minmax(180px, 1fr)); } }

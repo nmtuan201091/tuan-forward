@@ -174,3 +174,73 @@ def extract_invoice_text(text: str) -> dict[str, Any]:
         "raw_length": len(raw),
         "warning": "Trích xuất local bằng mẫu chữ; cần người kiểm tra trước khi dùng để khai hoặc lập chứng từ.",
     }
+
+
+def parse_inquiry_text(text: str) -> dict[str, Any]:
+    """Parser local (không gọi LLM) cho text inquiry/email khách hàng."""
+    raw = text or ""
+    fields: dict[str, Any] = {}
+    warnings: list[str] = []
+
+    def grab(label: str, pattern: str) -> str | None:
+        m = re.search(pattern, raw, re.I | re.M)
+        if m:
+            value = (m.group(1) or "").strip()
+            if value:
+                fields[label] = value
+                return value
+        return None
+
+    grab("company", r"^(?:company|from company|công ty|cty)\s*[:：]\s*([^\n]{2,160})")
+    if not fields.get("company"):
+        first = next((line.strip() for line in raw.splitlines() if line.strip()), "")
+        if first and len(first) <= 120 and not re.search(r"@|https?://", first):
+            fields["company"] = first
+    grab("contactName", r"^(?:contact|attn|người liên hệ|liên hệ)\s*[:：]\s*([^\n]{2,120})")
+    email = re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", raw)
+    if email:
+        fields["email"] = email.group(1)
+    phone = re.search(r"(?:phone|tel|điện thoại|dt|zalo)\s*[:：]?\s*(\+?[0-9][0-9 .()-]{7,20})", raw, re.I)
+    if phone:
+        fields["phone"] = phone.group(1).strip()
+    grab("origin", r"(?:pol|from|origin|từ|điểm đi|cảng đi)\s*[:：-]?\s*([^\n,;→]{2,120})")
+    grab("destination", r"(?:pod|to|destination|đến|điểm đến|cảng đến)\s*[:：-]?\s*([^\n,;→]{2,120})")
+    if fields.get("origin"):
+        parts = re.split(r"\s+(?:to|đến)\s*[:：]?\s*", str(fields["origin"]), maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            fields["origin"] = parts[0].strip(" -:,")
+            fields.setdefault("destination", parts[1].strip(" -:,"))
+    if not fields.get("origin") or not fields.get("destination"):
+        route = re.search(r"([A-Za-zÀ-ỹ][\w\s.-]{1,60})\s*(?:→|->|to|đến)\s*([A-Za-zÀ-ỹ][\w\s.-]{1,60})", raw, re.I)
+        if route:
+            fields.setdefault("origin", route.group(1).strip(" -:,"))
+            fields.setdefault("destination", route.group(2).strip(" -:,"))
+    incoterm = re.search(r"\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b", raw, re.I)
+    if incoterm:
+        fields["incoterm"] = incoterm.group(1).upper()
+    mode = re.search(r"\b(FCL|LCL|AIR|ROAD|LTL|SEA|TRUCK)\b", raw, re.I)
+    if mode:
+        fields["mode"] = "AIR" if mode.group(1).upper() in ("AIR",) else ("ROAD" if mode.group(1).upper() in ("ROAD", "TRUCK", "LTL") else "FCL" if mode.group(1).upper() == "FCL" else "LCL")
+    cargo = re.search(r"(?:cargo|commodity|hàng hóa|hàng hoá|mặt hàng)\s*[:：]\s*([^\n]{2,200})", raw, re.I)
+    if cargo:
+        fields["cargo"] = cargo.group(1).strip()
+    weight = re.search(r"([\d.,]+)\s*(kg|kgs|tons?|tấn)\b", raw, re.I)
+    if weight:
+        try:
+            value = float(weight.group(1).replace(",", "."))
+            if weight.group(2).lower().startswith(("ton", "tấn")):
+                value *= 1000
+            fields["grossWeight"] = value
+        except ValueError:
+            pass
+    cbm = re.search(r"([\d.,]+)\s*(?:cbm|m3|m³)\b", raw, re.I)
+    if cbm:
+        try:
+            fields["cbm"] = float(cbm.group(1).replace(",", "."))
+        except ValueError:
+            pass
+    fields["message"] = raw.strip()[:4000]
+    for key, label in (("company", "công ty"), ("email", "email"), ("origin", "điểm đi"), ("destination", "điểm đến"), ("cargo", "hàng hoá")):
+        if not fields.get(key):
+            warnings.append(f"Chưa nhận diện được {label} — hãy kiểm tra và điền tay.")
+    return {"fields": fields, "warnings": warnings, "rawLength": len(raw)}

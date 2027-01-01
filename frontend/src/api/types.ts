@@ -1157,3 +1157,9 @@ export interface QuoteRequestUpdate {
   assignedTo?: string;
   notes?: string;
 }
+
+export interface InquiryParseResult {
+  fields: Record<string, unknown>;
+  warnings: string[];
+  rawLength: number;
+}

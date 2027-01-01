@@ -7,6 +7,8 @@ import {
 } from "../api/hooks";
 import type { DocumentSuggestions, Quote, QuoteInput, QuoteLineInput, RateCard } from "../api/types";
 import { QuoteIncotermMatrix } from "../components/QuoteIncotermMatrix";
+import { InquiryPasteCard } from "../components/quote/InquiryPasteCard";
+import { LoadCalculatorCard } from "../components/quote/LoadCalculatorCard";
 import { QuoteHeaderCard } from "../components/quote/QuoteHeaderCard";
 import { QuoteCargoCard } from "../components/quote/QuoteCargoCard";
 import { QuoteRouteCard } from "../components/quote/QuoteRouteCard";
@@ -148,6 +150,22 @@ export function QuoteWorkbenchPage() {
     setLines((rows) => [...rows, { segment: "freight", description: `${card.mode} — ${card.note || "Giá thư viện"}`, qty: 1, unit: card.unit || "Cont", currency: "VND", unitPrice: price, responsibility: "seller", optional: false, incoterm: "", sortOrder: rows.length }]);
   };
 
+  const applyInquiry = (fields: Record<string, unknown>) => {
+    const text = (k: string) => (typeof fields[k] === "string" ? String(fields[k]) : "");
+    setForm((f) => ({
+      ...f,
+      customer: text("company") || f.customer,
+      origin: text("origin") || f.origin,
+      destination: text("destination") || f.destination,
+      mode: text("mode") || f.mode,
+      incoterm: text("incoterm") || f.incoterm,
+      grossWeight: typeof fields.grossWeight === "number" ? fields.grossWeight : f.grossWeight,
+      cbm: typeof fields.cbm === "number" ? fields.cbm : f.cbm,
+      remarks: [text("cargo"), text("message")].filter(Boolean).join("\n") || f.remarks,
+      remarksManual: Boolean(text("cargo") || text("message")) || f.remarksManual,
+    }));
+  };
+
   const payload = (): QuoteInput => ({ ...form, lines, ...(quote ? { expectedVersion: quote.version } : {}) });
   const save = async () => {
     setError(null); setNotice(null);
@@ -197,7 +215,9 @@ export function QuoteWorkbenchPage() {
       {error && <div className="banner banner-danger" role="alert">{error}</div>}
       {notice && <div className="banner banner-success" role="status">{notice}</div>}
       <QuoteHeaderCard form={form} setField={setField} quote={quote} />
+      <InquiryPasteCard onApply={applyInquiry} />
       <QuoteCargoCard form={form} setField={setField} />
+      <LoadCalculatorCard setField={setField} />
       <QuoteRouteCard form={form} setField={setField} />
       {quote && <QuoteIncotermMatrix matrix={quote.incotermMatrix} />}
       <QuoteChargeTable lines={lines} form={form} priceLibrary={priceLibraryQuery.data ?? []} onSetLine={setLine} onMoveLine={moveLine} onRemoveLine={removeLine} onAddLine={addLine} onAddFromLibrary={addFromLibrary} onUndo={undoLines} canUndo={undoStack.length > 0} />
