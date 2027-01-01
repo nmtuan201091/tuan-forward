@@ -315,3 +315,8 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - Charge table: subtotal theo nhóm/tỷ trọng %/undo/tìm phí nâng cao; FX hiển thị quy đổi theo nguyên tệ; tiền tệ hiển thị chọn lựa đầy đủ; Incoterm Included/Excluded/Missing chi tiết từng phí và sửa tay.
   - Ẩn `/quotes` với staff chưa có quyền; i18n đầy đủ VI/EN.
   - P1/P2 backlog như cũ.
+
+## Quote engine P0 — đợt 4 (01/01/2027)
+
+- **Đã xong**: mock parity cơ bản cho `/quotes` (list/create/get/update/delete/duplicate/send/versions/document-suggestions), `/fx-rates` (get/patch); tính tổng/chiết khấu/VAT/tỷ giá/incoterm matrix tương tự backend trong mock mode; email mock trả 503 rõ ràng. Frontend typecheck/build PASS.
+- **Còn lại P0**: tách component đầy đủ theo spec (hiện workbench gộp phần lớn), charge table subtotal nhóm/tỷ trọng/undo/tìm phí nâng cao, FX hiển thị quy đổi đầy đủ, ẩn `/quotes` với staff chưa có quyền, i18n đầy đủ; E2E form interaction đầy đủ (đã có smoke API→list→detail/preview→C/O Form D). P1/P2 backlog như cũ.

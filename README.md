@@ -403,3 +403,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 ## Quote engine P0 — đợt 3 (01/01/2027)
 
 - Thêm `usePriceLibrary` + thêm phí từ thư viện rate card; component `QuoteIncotermMatrix`; E2E smoke quote (API → list → detail/preview → C/O Form D).
+
+## Quote engine P0 — đợt 4 (01/01/2027)
+
+- Mock API parity cơ bản cho quote/fx (list/create/update/delete/duplicate/send/versions/document-suggestions); typecheck/build PASS.

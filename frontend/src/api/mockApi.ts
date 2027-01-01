@@ -58,6 +58,12 @@ import type {
   QueueShipment,
   RateCard,
   RateCardInput,
+  Quote,
+  QuoteInput,
+  QuoteLine,
+  QuoteVersion,
+  FxRate,
+  DocumentSuggestions,
   Risk,
   UserCreateInput,
   UserUpdateInput,
@@ -429,6 +435,98 @@ function computeDebitItems(items: DebitNoteInput["items"]): { items: DebitNoteIt
   return { items: mapped, billed, verified, discrepancy: Math.round((billed - verified) * 100) / 100 };
 }
 
+/* ---------------- Quote engine mock (parity với backend P0) ---------------- */
+const mockFxRatesData: FxRate[] = [
+  { code: "VND", name: "Việt Nam Đồng", rateToVnd: 1, updatedAt: "01/01/2027 08:00" },
+  { code: "USD", name: "US Dollar", rateToVnd: 25500, updatedAt: "01/01/2027 08:00" },
+  { code: "CNY", name: "Chinese Yuan", rateToVnd: 3500, updatedAt: "01/01/2027 08:00" },
+  { code: "THB", name: "Thai Baht", rateToVnd: 700, updatedAt: "01/01/2027 08:00" },
+];
+const mockQuotes: Quote[] = [];
+const mockQuoteVersions: QuoteVersion[] = [];
+let mockQuoteSeq = 0;
+
+function mockNow(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function mockQuoteId(initials: string): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  mockQuoteSeq += 1;
+  const code = (initials || "QT").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 4) || "QT";
+  return `QT-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${code}-${String(mockQuoteSeq).padStart(3, "0")}`;
+}
+function mockIncMatrix(incoterm: string) {
+  const code = (incoterm || "FOB").toUpperCase();
+  const seller: Record<string, string[]> = { EXW: [], FCA: ["origin"], FAS: ["origin"], FOB: ["origin"], CPT: ["origin", "freight"], CFR: ["origin", "freight"], CIP: ["origin", "freight"], CIF: ["origin", "freight"], DAP: ["origin", "freight", "destination"], DPU: ["origin", "freight", "destination"], DDP: ["origin", "freight", "destination"] };
+  const pays = seller[code] ?? ["origin"];
+  return { incoterm: code, seller: pays, buyer: ["origin", "freight", "destination"].filter((x) => !pays.includes(x)), insurance: ["CIF", "CIP", "DDP"].includes(code) ? "seller" : "buyer", riskTransfer: `Theo ${code}` } as unknown as Quote["incotermMatrix"];
+}
+function recalcMockQuote(q: Quote): Quote {
+  const fx: Record<string, number> = { VND: 1, USD: 25500, CNY: 3500, THB: 700, ...(q.fxRates || {}) };
+  q.fxRates = fx;
+  let subtotalVnd = 0; let vndLines = 0; const byCurrency: Record<string, number> = {};
+  q.lines.forEach((l) => {
+    l.amount = Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
+    byCurrency[l.currency] = (byCurrency[l.currency] || 0) + l.amount;
+    const amountVnd = l.amount * (fx[l.currency] ?? 1);
+    subtotalVnd += amountVnd;
+    if (l.currency === "VND") vndLines += amountVnd;
+  });
+  const discount = q.discountType === "percent" ? subtotalVnd * (Number(q.discountValue) || 0) / 100 : Math.max(0, Number(q.discountValue) || 0);
+  const after = Math.max(0, subtotalVnd - Math.min(discount, subtotalVnd));
+  const ratio = subtotalVnd > 0 ? after / subtotalVnd : 0;
+  const vatBase = q.vatScope === "vnd" ? vndLines * ratio : after;
+  const vat = Math.max(0, vatBase) * (Number(q.vatRate) || 0) / 100;
+  q.subtotalByCurrency = Object.fromEntries(Object.entries(byCurrency).map(([k, v]) => [k, Math.round(v * 100) / 100]));
+  q.subtotalVnd = Math.round(subtotalVnd * 100) / 100;
+  q.discountAmountVnd = Math.round(Math.min(discount, subtotalVnd) * 100) / 100;
+  q.vatBaseVnd = Math.round(vatBase * 100) / 100;
+  q.vatAmountVnd = Math.round(vat * 100) / 100;
+  q.totalVnd = Math.round((after + vat) * 100) / 100;
+  q.incotermMatrix = mockIncMatrix(q.incoterm);
+  q.warnings = [];
+  if (!q.customer.trim()) q.warnings.push("Thiếu tên khách hàng.");
+  if (!q.lines.length) q.warnings.push("Báo giá chưa có dòng chi phí.");
+  if (["CIF", "CIP"].includes(q.incoterm) && !q.lines.some((l) => /insurance|bảo hiểm|bao hiem/i.test(l.description))) q.warnings.push("CIF/CIP nên có dòng chi phí bảo hiểm.");
+  return q;
+}
+function mockQuoteFromInput(input: QuoteInput, id?: string): Quote {
+  const now = mockNow();
+  const initials = (input.salesInitials || "QT").toUpperCase();
+  const lines: QuoteLine[] = (input.lines || []).map((l, idx) => ({ ...l, id: `QL-MOCK-${Date.now()}-${idx}`, amount: 0, sortOrder: l.sortOrder ?? idx }));
+  const q: Quote = {
+    id: id ?? mockQuoteId(initials), shipmentId: input.shipmentId ?? null, customer: input.customer || "", contactId: input.contactId ?? "",
+    salesName: input.salesName ?? "", salesInitials: initials, incoterm: (input.incoterm || "FOB").toUpperCase(), mode: input.mode || "FCL",
+    containers: input.containers ?? [], truck: input.truck ?? "", grossWeight: input.grossWeight ?? 0, cbm: input.cbm ?? 0,
+    origin: input.origin || "", originPortCode: input.originPortCode || "", destination: input.destination || "", destinationPortCode: input.destinationPortCode || "",
+    carrier: input.carrier || "", etd: input.etd || "", transitTime: input.transitTime || "", schedule: input.schedule || "", freeTime: input.freeTime || "",
+    paymentTerms: input.paymentTerms || "", validUntil: input.validUntil || "", currency: input.currency || "VND", fxRates: { VND: 1, USD: 25500, CNY: 3500, THB: 700, ...(input.fxRates || {}) },
+    discountType: input.discountType || "percent", discountValue: input.discountValue ?? 0, vatRate: input.vatRate ?? 0, vatScope: input.vatScope || "all",
+    remarks: input.remarks ?? "", remarksManual: input.remarksManual ?? false, status: input.status || "draft", version: 1, createdAt: now, updatedAt: now, createdBy: "mock-user",
+    lines, subtotalByCurrency: {}, subtotalVnd: 0, discountAmountVnd: 0, vatBaseVnd: 0, vatAmountVnd: 0, totalVnd: 0, warnings: [], incotermMatrix: mockIncMatrix(input.incoterm || "FOB"),
+  };
+  return recalcMockQuote(q);
+}
+function mockQuoteRouteDocs(q: Quote): DocumentSuggestions {
+  const o = (q.origin || "").toLowerCase(); const d = (q.destination || "").toLowerCase();
+  const suggestions: DocumentSuggestions["suggested"] = [];
+  const bothAsean = /việt nam|vietnam|singapore|thái lan|thailand|malaysia|indonesia|philippines/.test(o) && /việt nam|vietnam|singapore|thái lan|thailand|malaysia|indonesia|philippines/.test(d);
+  const china = /trung quốc|china/.test(o) || /trung quốc|china/.test(d);
+  if (china && (bothAsean || /việt nam|vietnam/.test(o + d))) suggestions.push({ code: "CO_FORM_E", name: "C/O Form E (ACFTA)", reason: "Tuyến Trung Quốc ↔ ASEAN/Việt Nam.", priority: 1 });
+  else if (bothAsean) suggestions.push({ code: "CO_FORM_D", name: "C/O Form D (ATIGA)", reason: "Tuyến nội khối ASEAN.", priority: 1 });
+  suggestions.push({ code: "INVOICE", name: "Commercial Invoice", reason: "Chứng từ bắt buộc.", priority: 2 });
+  suggestions.push({ code: "PACKING_LIST", name: "Packing List", reason: "Đối chiếu kiện hàng.", priority: 2 });
+  return { originCountry: "", destinationCountry: "", suggested: suggestions, warnings: [] };
+}
+function findMockQuote(id: string): Quote {
+  const q = mockQuotes.find((x) => x.id === id);
+  if (!q) throw new MockHttpError(404, "Không tìm thấy báo giá.");
+  return q;
+}
+
 export async function mockRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   await delay();
   const [pathname, queryString = ""] = path.split("?");
@@ -436,6 +534,55 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   const clean = pathname.replace(/\/+$/, "");
   const seg = clean.split("/").filter(Boolean);
   const [root, id, action, subId, subAction] = seg;
+
+  if (root === "fx-rates") {
+    if (method === "GET") return mockFxRatesData as T;
+    if (method === "PATCH" && id) {
+      const row = mockFxRatesData.find((x) => x.code === id.toUpperCase());
+      if (!row) throw new MockHttpError(404, "Không tìm thấy tỷ giá.");
+      const patch = (body || {}) as { rateToVnd?: number; name?: string };
+      if (patch.rateToVnd) row.rateToVnd = patch.rateToVnd;
+      if (patch.name) row.name = patch.name;
+      row.updatedAt = mockNow();
+      return row as T;
+    }
+    notFound(method, path);
+  }
+  if (root === "quotes") {
+    if (!id) {
+      if (method === "GET") {
+        const statusFilter = params.get("status") || "";
+        const keyword = (params.get("q") || "").toLowerCase();
+        return mockQuotes.filter((q) => (!statusFilter || q.status === statusFilter) && (!keyword || `${q.id} ${q.customer} ${q.salesName}`.toLowerCase().includes(keyword))) as T;
+      }
+      if (method === "POST") {
+        const q = mockQuoteFromInput(body as QuoteInput);
+        recalcMockQuote(q);
+        mockQuotes.unshift(q);
+        mockQuoteVersions.unshift({ id: mockQuoteVersions.length + 1, version: q.version, snapshot: JSON.parse(JSON.stringify(q)), note: "Tạo mới (mock)", createdAt: mockNow(), createdBy: q.createdBy });
+        return q as T;
+      }
+      notFound(method, path);
+    }
+    if (method === "GET" && !action) return findMockQuote(id) as T;
+    if (method === "GET" && action === "versions") return mockQuoteVersions.filter((v) => mockQuotes.some((q) => q.id === id) && v.snapshot && (v.snapshot as Quote).id === id).sort((a, b) => b.version - a.version) as T;
+    if (method === "GET" && action === "document-suggestions") return mockQuoteRouteDocs(findMockQuote(id)) as T;
+    if (method === "POST" && action === "send") { const q = findMockQuote(id); q.status = "sent"; q.version += 1; q.updatedAt = mockNow(); recalcMockQuote(q); mockQuoteVersions.unshift({ id: mockQuoteVersions.length + 1, version: q.version, snapshot: JSON.parse(JSON.stringify(q)), note: "Gửi khách (mock)", createdAt: mockNow(), createdBy: q.createdBy }); return q as T; }
+    if (method === "POST" && action === "duplicate") { const src = findMockQuote(id); const copy = mockQuoteFromInput({ ...src, customer: src.customer, salesName: src.salesName, salesInitials: src.salesInitials, validUntil: src.validUntil, lines: src.lines.map((l) => ({ ...l, sortOrder: l.sortOrder })) }); recalcMockQuote(copy); mockQuotes.unshift(copy); mockQuoteVersions.unshift({ id: mockQuoteVersions.length + 1, version: 1, snapshot: JSON.parse(JSON.stringify(copy)), note: `Nhân bản từ ${src.id} (mock)`, createdAt: mockNow(), createdBy: copy.createdBy }); return copy as T; }
+    if (method === "POST" && action === "email") throw new MockHttpError(503, "Chưa cấu hình Gmail/Outlook trong mock mode.");
+    if (method === "PATCH") {
+      const q = findMockQuote(id); const patch = (body || {}) as Partial<QuoteInput>;
+      if (patch.expectedVersion !== undefined && patch.expectedVersion !== q.version) throw new MockHttpError(409, "Báo giá đã được người khác cập nhật; hãy tải lại.");
+      const lines = patch.lines;
+      Object.entries(patch).forEach(([key, value]) => { if (key === "expectedVersion" || key === "lines" || value === undefined) return; (q as unknown as Record<string, unknown>)[key] = value; });
+      if (lines) q.lines = lines.map((l, idx) => ({ ...l, id: `QL-MOCK-${Date.now()}-${idx}`, amount: 0, sortOrder: l.sortOrder ?? idx }));
+      q.version += 1; q.updatedAt = mockNow(); recalcMockQuote(q);
+      mockQuoteVersions.unshift({ id: mockQuoteVersions.length + 1, version: q.version, snapshot: JSON.parse(JSON.stringify(q)), note: "Cập nhật (mock)", createdAt: mockNow(), createdBy: q.createdBy });
+      return q as T;
+    }
+    if (method === "DELETE") { const idx = mockQuotes.findIndex((q) => q.id === id); if (idx < 0) throw new MockHttpError(404, "Không tìm thấy báo giá."); mockQuotes.splice(idx, 1); return undefined as T; }
+    notFound(method, path);
+  }
 
   if (method === "GET") {
     if (root === "operations") {
