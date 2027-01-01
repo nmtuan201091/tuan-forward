@@ -33,6 +33,11 @@ import type {
   Quote,
   QuoteInput,
   QuoteVersion,
+  LandedTaxInput,
+  LandedTaxResult,
+  ComplianceCheckInput,
+  ComplianceCheckResult,
+  InvoiceExtractResult,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1232,4 +1237,17 @@ export function useEmailQuote() {
 
 export function usePriceLibrary() {
   return useRateCards();
+}
+
+/* ---------------- Customs tools (P1) ---------------- */
+export function useLandedTax() {
+  return useMutation({ mutationFn: (input: LandedTaxInput) => apiPost<LandedTaxResult>("/customs/landed-tax", input) });
+}
+
+export function useComplianceCheck() {
+  return useMutation({ mutationFn: (input: ComplianceCheckInput) => apiPost<ComplianceCheckResult>("/customs/compliance-check", input) });
+}
+
+export function useExtractInvoice() {
+  return useMutation({ mutationFn: (text: string) => apiPost<InvoiceExtractResult>("/ai/extract-invoice", { text }) });
 }

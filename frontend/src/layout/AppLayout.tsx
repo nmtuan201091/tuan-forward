@@ -16,6 +16,7 @@ const NAV: { view: ViewKey; label: string; labelEn: string }[] = [
   { view: "docs", label: "Chứng từ XNK & Tracking", labelEn: "Trade Docs & Tracking" },
   { view: "vision", label: "POD, Container & Claims", labelEn: "POD, Container & Claims" },
   { view: "quotes", label: "Báo giá", labelEn: "Quotations" },
+  { view: "tools", label: "Công cụ hải quan", labelEn: "Customs tools" },
   { view: "audit", label: "Kiểm soát cước & Debit", labelEn: "Freight & Debit Control" },
   { view: "carriers", label: "Đánh giá Nhà vận chuyển", labelEn: "Carrier Scorecards" },
   { view: "contacts", label: "Danh bạ", labelEn: "Contacts" },

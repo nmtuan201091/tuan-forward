@@ -1044,3 +1044,73 @@ export interface FxRate {
   rateToVnd: number;
   updatedAt: string;
 }
+
+/* ---------------- Customs tools (P1) ---------------- */
+export interface LandedTaxInput {
+  hsCode: string;
+  customsValueVnd: number;
+  origin?: string;
+  destination?: string;
+  coForm?: string;
+  otherFeesVnd?: number;
+  quantity?: number;
+}
+export interface LandedTaxResult {
+  hsCode: string;
+  profileFound: boolean;
+  origin: string;
+  destination: string;
+  coForm: string;
+  ftaApplied: string;
+  dutyRate: number;
+  exciseRate: number;
+  vatRate: number;
+  customsValueVnd: number;
+  otherFeesVnd: number;
+  importDutyVnd: number;
+  exciseTaxVnd: number;
+  vatVnd: number;
+  totalTaxVnd: number;
+  totalLandedVnd: number;
+  unitLandedVnd: number;
+  quantity: number;
+  warnings: string[];
+  source: string;
+  disclaimer: string;
+}
+export interface ComplianceCheckInput {
+  hsCode: string;
+  productName?: string;
+  usage?: string;
+  providedDocuments?: string[];
+}
+export interface HsDoc {
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  required: boolean;
+  noteVi?: string;
+  noteEn?: string;
+}
+export interface ComplianceCheckResult {
+  hsCode: string;
+  riskLevel: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  policyVi: string;
+  notesVi: string;
+  requiredDocuments: HsDoc[];
+  optionalDocuments: HsDoc[];
+  missingDocuments: HsDoc[];
+  warnings: string[];
+  productName: string;
+  usage: string;
+  source: string;
+  sourceUrl: string;
+  disclaimer: string;
+}
+export interface InvoiceExtractResult {
+  fields: { label: string; value: string; confidence: number }[];
+  rawLength: number;
+  warning: string;
+}

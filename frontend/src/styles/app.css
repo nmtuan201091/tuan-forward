@@ -1333,3 +1333,6 @@ html[data-theme="dark"] .notif-count {
 }
 .incoterm-list li { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 720px) { .incoterm-matrix-grid { grid-template-columns: 1fr; } }
+
+.tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.tool-result { margin-top: 14px; }

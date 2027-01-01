@@ -624,6 +624,94 @@ class ContactUpdate(CamelModel):
         return v
 
 
+class HsTaxProfileOut(CamelModel):
+    code: str
+    found: bool = False
+    mfn: float = 10
+    vat: float = 10
+    acfta: float | None = None
+    atiga: float | None = None
+    rcep: float | None = None
+    excise: float = 0
+    source: str = ""
+    note: str = ""
+
+
+class LandedTaxIn(CamelModel):
+    hs_code: str = Field(min_length=6)
+    customs_value_vnd: float = Field(ge=0)
+    origin: str = ""
+    destination: str = "Việt Nam"
+    co_form: str = ""
+    other_fees_vnd: float = Field(default=0, ge=0)
+    quantity: float = Field(default=1, gt=0)
+
+
+class LandedTaxOut(CamelModel):
+    hs_code: str
+    profile_found: bool = False
+    origin: str = ""
+    destination: str = ""
+    co_form: str = ""
+    fta_applied: str = "mfn"
+    duty_rate: float = 0
+    excise_rate: float = 0
+    vat_rate: float = 0
+    customs_value_vnd: float = 0
+    other_fees_vnd: float = 0
+    import_duty_vnd: float = 0
+    excise_tax_vnd: float = 0
+    vat_vnd: float = 0
+    total_tax_vnd: float = 0
+    total_landed_vnd: float = 0
+    unit_landed_vnd: float = 0
+    quantity: float = 1
+    warnings: list[str] = []
+    source: str = ""
+    disclaimer: str = ""
+
+
+class ComplianceCheckIn(CamelModel):
+    hs_code: str = Field(min_length=6)
+    product_name: str = ""
+    usage: str = ""
+    provided_documents: list[str] = []
+
+
+class ComplianceCheckOut(CamelModel):
+    hs_code: str
+    risk_level: str = "low"
+    description_vi: str = ""
+    description_en: str = ""
+    policy_vi: str = ""
+    notes_vi: str = ""
+    required_documents: list[dict[str, Any]] = []
+    optional_documents: list[dict[str, Any]] = []
+    missing_documents: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    product_name: str = ""
+    usage: str = ""
+    source: str = ""
+    source_url: str = ""
+    disclaimer: str = ""
+
+
+class InvoiceExtractIn(CamelModel):
+    text: str = Field(default="", max_length=200000)
+
+
+class InvoiceExtractFieldOut(CamelModel):
+    label: str
+    value: str
+    confidence: float
+
+
+class InvoiceExtractOut(CamelModel):
+    fields: list[InvoiceExtractFieldOut] = []
+    raw_length: int = 0
+    warning: str = ""
+
+
 class DocumentSuggestionOut(CamelModel):
     code: str
     name: str

@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, quotes as quote_svc, rag, rbac, realtime, route_docs, schemas, storage, tracking, workflow_engine
+from . import auth, backup, customs, document_ingest, gmail, hs_catalog, idempotency, models, ocr, quotes as quote_svc, rag, rbac, realtime, route_docs, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -3761,6 +3761,33 @@ def remind_shipment_deadline(
 @app.get("/hs-codes", response_model=list[schemas.HsCodeOut])
 def list_hs_codes(_user=Depends(auth.get_current_user)):
     return hs_catalog.list_entries()
+
+
+@app.get("/hs-codes/{hs_code}/tax", response_model=schemas.HsTaxProfileOut)
+def get_hs_tax_profile(hs_code: str, _user=Depends(auth.get_current_user)):
+    if not hs_catalog.is_valid_hs_code(hs_code):
+        raise HTTPException(422, "Mã HS phải gồm 6–8 chữ số (vd 8544.42.00).")
+    return customs.tax_profile(hs_code)
+
+
+@app.post("/customs/landed-tax", response_model=schemas.LandedTaxOut)
+def calculate_landed_tax(payload: schemas.LandedTaxIn, _user=Depends(auth.get_current_user)):
+    if not hs_catalog.is_valid_hs_code(payload.hs_code):
+        raise HTTPException(422, "Mã HS phải gồm 6–8 chữ số (vd 8544.42.00).")
+    return customs.calculate_landed_tax(payload.hs_code, payload.customs_value_vnd, payload.origin, payload.destination, payload.co_form, payload.other_fees_vnd, payload.quantity)
+
+
+@app.post("/customs/compliance-check", response_model=schemas.ComplianceCheckOut)
+def compliance_check(payload: schemas.ComplianceCheckIn, _user=Depends(auth.get_current_user)):
+    try:
+        return customs.compliance_check(payload.hs_code, payload.product_name, payload.usage, payload.provided_documents)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/ai/extract-invoice", response_model=schemas.InvoiceExtractOut)
+def ai_extract_invoice(payload: schemas.InvoiceExtractIn, _user=Depends(auth.get_current_user)):
+    return customs.extract_invoice_text(payload.text)
 
 
 @app.get("/hs-codes/{hs_code}", response_model=schemas.HsCodeOut)
