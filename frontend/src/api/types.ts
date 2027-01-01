@@ -228,6 +228,10 @@ export interface ShipmentDocument {
   podSignedBy?: string;
   podSignedAt?: string;
   podSignatureHash?: string;
+  ocrApproved?: boolean;
+  ocrApprovedBy?: string;
+  ocrApprovedAt?: string;
+  ocrApprovedFields?: OcrField[];
 }
 
 export interface OcrField {

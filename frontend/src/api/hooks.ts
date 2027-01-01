@@ -326,6 +326,18 @@ export function useUploadDocument(shipId: string) {
   });
 }
 
+export function useApproveDocumentOcr(shipId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ docId, fields, applyToShipment, note }: { docId: string; fields: { label: string; value: string; confidence?: number }[]; applyToShipment?: boolean; note?: string }) =>
+      apiPost<ShipmentDocument>(`/shipments/${shipId}/documents/${docId}/approve-ocr`, { fields, applyToShipment: applyToShipment ?? true, note: note ?? "" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.shipment(shipId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.shipments });
+    },
+  });
+}
+
 export function useDeleteDocument(shipId: string) {
   const invalidate = useInvalidateShipment();
   return useMutation({

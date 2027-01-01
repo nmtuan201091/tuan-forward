@@ -298,6 +298,16 @@ class ShipmentDocumentOut(CamelModel):
     pod_signed_by: str = ""
     pod_signed_at: str = ""
     pod_signature_hash: str = ""
+    ocr_approved: bool = False
+    ocr_approved_by: str = ""
+    ocr_approved_at: str = ""
+    ocr_approved_fields: list[dict[str, Any]] = []
+
+
+class OcrApproveIn(CamelModel):
+    fields: list[dict[str, Any]] | None = None
+    apply_to_shipment: bool = True
+    note: str = ""
 
 
 class AuditLogOut(CamelModel):

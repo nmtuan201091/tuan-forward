@@ -579,6 +579,10 @@ def _doc_out(doc: models.ShipmentDocument) -> schemas.ShipmentDocumentOut:
         pod_signed_by=getattr(doc, "pod_signed_by", "") or "",
         pod_signed_at=getattr(doc, "pod_signed_at", "") or "",
         pod_signature_hash=getattr(doc, "pod_signature_hash", "") or "",
+        ocr_approved=bool(getattr(doc, "ocr_approved", False)),
+        ocr_approved_by=getattr(doc, "ocr_approved_by", "") or "",
+        ocr_approved_at=getattr(doc, "ocr_approved_at", "") or "",
+        ocr_approved_fields=getattr(doc, "ocr_approved_fields", []) or [],
     )
 
 
@@ -1444,6 +1448,71 @@ async def upload_document(
     doc = db.get(models.ShipmentDocument, doc_id)
     if doc is None:
         raise HTTPException(500, "Không tìm thấy tài liệu vừa tạo.")
+    return _doc_out(doc)
+
+
+def _parse_ocr_number(value: str) -> float:
+    cleaned = re.sub(r"[^0-9.,]", "", value or "")
+    if "," in cleaned and "." in cleaned:
+        cleaned = cleaned.replace(",", "")
+    elif "," in cleaned:
+        cleaned = cleaned.replace(",", "") if re.fullmatch(r"\d{1,3}(,\d{3})+", cleaned) else cleaned.replace(",", ".")
+    try:
+        return float(cleaned or 0)
+    except ValueError:
+        return 0.0
+
+
+@app.post("/shipments/{ship_id}/documents/{doc_id}/approve-ocr", response_model=schemas.ShipmentDocumentOut)
+def approve_document_ocr(
+    ship_id: str, doc_id: str, payload: schemas.OcrApproveIn,
+    db: Session = Depends(get_db), user=Depends(auth.get_current_user),
+):
+    ship = get_ship(db, ship_id, user)
+    _ensure_ship_mutable(ship, "duyệt OCR tài liệu")
+    doc = db.get(models.ShipmentDocument, doc_id)
+    if doc is None or doc.shipment_id != ship_id:
+        raise HTTPException(404, "Không tìm thấy tài liệu.")
+    fields = payload.fields if payload.fields is not None else (doc.ocr_fields or [])
+    if doc.ocr_status != "done":
+        raise HTTPException(422, "Tài liệu chưa có kết quả OCR để duyệt.")
+    if not fields:
+        raise HTTPException(422, "Không có trường OCR để duyệt.")
+    mapped: dict[str, Any] = {}
+    for field in fields:
+        label = str(field.get("label", "")).lower()
+        value = str(field.get("value", "")).strip()
+        if not value:
+            continue
+        if any(k in label for k in ("invoice no", "số hoá đơn", "so hoa don", "số hóa đơn")):
+            mapped["invoice_no"] = value
+        elif any(k in label for k in ("invoice amount", "total", "tổng giá trị", "trị giá", "tong gia tri")):
+            num = _parse_ocr_number(value)
+            if num > 0:
+                mapped["invoice_amount"] = num
+        elif any(k in label for k in ("hs code", "mã hs", "ma hs")):
+            mapped["hs_code"] = value
+        elif any(k in label for k in ("gross weight", "trọng lượng", "trong luong")):
+            num = _parse_ocr_number(value)
+            if num > 0:
+                mapped["gross_kg"] = num
+        elif any(k in label for k in ("cbm", "thể tích", "the tich")):
+            num = _parse_ocr_number(value)
+            if num > 0:
+                mapped["cbm"] = num
+        elif any(k in label for k in ("mô tả", "description", "tên hàng", "ten hang")):
+            mapped["cargo"] = value[:160]
+    doc.ocr_approved = True
+    doc.ocr_approved_by = user.name
+    doc.ocr_approved_at = now_stamp()
+    doc.ocr_approved_fields = fields
+    if payload.apply_to_shipment and mapped:
+        for key, value in mapped.items():
+            setattr(ship, key, value)
+        ship.updated_at = now_stamp()
+    log_audit(db, user, "Duyệt OCR tài liệu", "shipment_document", doc.id, {"shipmentId": ship_id, "fields": len(fields), "applied": mapped, "note": payload.note})
+    db.commit()
+    db.refresh(doc)
     return _doc_out(doc)
 
 

@@ -456,6 +456,10 @@ class ShipmentDocument(Base):
     pod_signed_by: Mapped[str] = mapped_column(String(160), default="", server_default="")
     pod_signed_at: Mapped[str] = mapped_column(String(30), default="", server_default="")
     pod_signature_hash: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    ocr_approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_text("false"))
+    ocr_approved_by: Mapped[str] = mapped_column(String(160), default="", server_default="")
+    ocr_approved_at: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    ocr_approved_fields: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
 class AuditLog(Base):
