@@ -851,6 +851,19 @@ const check = (name, ok, detail = "") => {
     await waitFor(`(document.querySelector('.doc-suggestions, .quote-page')?.innerText || '').includes('Form D')`, "quote route CO Form D");
     const quotePreview = await evaluate(cdp, `({ print: !!document.querySelector('.quote-print'), id: document.querySelector('.page-title')?.textContent || '', matrix: !!document.querySelector('.quote-incoterm-matrix') })`);
     check("quote: detail/preview + gợi ý C/O Form D", quotePreview.print && quotePreview.id.includes('QT-') && quotePreview.matrix, JSON.stringify(quotePreview));
+    // Form interaction: thêm dòng phí, đổi Incoterm, lưu, reload và kiểm tra còn dữ liệu
+    const rowsBefore = await evaluate(cdp, `document.querySelectorAll('.quote-lines-table tbody tr').length`);
+    await clickText(".quote-page button", "Thêm dòng");
+    await waitFor(`document.querySelectorAll('.quote-lines-table tbody tr').length === ${rowsBefore + 1}`, "quote add line");
+    await setVal('.quote-lines-table tbody tr:last-child input[aria-label="Description"]', "E2E phụ phí");
+    await setVal('.quote-lines-table tbody tr:last-child input[aria-label="Unit price"]', "123000");
+    await setVal('.quote-page select[aria-label="Incoterm"]', "CIF");
+    await clickText(".quote-page button", "Lưu");
+    await waitFor(`(document.querySelector('.quote-print')?.innerText || '').includes('E2E phụ phí') && (document.querySelector('.quote-print')?.innerText || '').includes('CIF')`, "quote form saved preview");
+    await navigate(cdp, BASE + "/quotes/" + e2eQuoteId);
+    await waitFor(`(document.querySelector('.quote-print')?.innerText || '').includes('E2E phụ phí')`, "quote reload persisted");
+    await waitFor(`(document.querySelector('.quote-incoterm-matrix')?.innerText || '').includes('CIF')`, "quote matrix CIF after reload");
+    check("quote: form interaction add line/incoterm/save/reload", true);
     await go("dashboard");
   }
 
@@ -867,11 +880,11 @@ const check = (name, ok, detail = "") => {
   check("login: đăng nhập user/123456 → vai trò Nhân viên", staffDash.badge.includes("Nhân viên") && staffDash.text.includes("Nguyễn Thu Hà"), JSON.stringify(staffDash));
 
   // Staff không thấy link Người dùng & /users báo không có quyền (API 403)
-  const staffNav = await evaluate(cdp, `!!document.querySelector('.nav-item[href="/users"]')`);
+  const staffNav = await evaluate(cdp, `({ users: !!document.querySelector('.nav-item[href="/users"]'), quotes: !!document.querySelector('.nav-item[href="/quotes"]') })`);
   await navigate(cdp, BASE + "/users");
   await waitFor(`(document.querySelector('.page')?.innerText || '').includes('Không có quyền truy cập')`, "staff users forbidden");
   const staff403 = await evaluate(cdp, `fetch(${JSON.stringify(API)} + '/users', { headers: { Authorization: 'Bearer dev-staff' } }).then((r) => r.status)`);
-  check("users: staff has no nav link, /users forbidden (API 403)", !staffNav && staff403 === 403, JSON.stringify({ nav: staffNav, status: staff403 }));
+  check("users: staff has no nav link, /users forbidden (API 403)", !staffNav.users && !staffNav.quotes && staff403 === 403, JSON.stringify({ nav: staffNav, status: staff403 }));
   await go("dashboard");
   await waitFor(`document.querySelectorAll('.kpi-card').length === 4`, "dashboard back after staff users check");
 

@@ -96,7 +96,7 @@ export function AppLayout() {
           </div>
         </div>
         <nav className="sidebar-nav" aria-label={t("Các màn vận hành", "Operations screens")}>
-          {NAV.map((item) => (
+          {NAV.filter((item) => item.view !== "quotes" || user?.role === "admin").map((item) => (
             <NavLink
               key={item.view}
               to={`/${item.view}`}

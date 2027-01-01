@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RequireAuth } from "./auth/RequireAuth";
+import { useAuth } from "./auth/AuthContext";
 import { AppLayout } from "./layout/AppLayout";
 import { AuthCallback } from "./pages/AuthCallback";
 import { LoginPage } from "./pages/LoginPage";
@@ -27,6 +28,11 @@ const PageFallback = (
 
 const page = (node: React.ReactNode) => <Suspense fallback={PageFallback}>{node}</Suspense>;
 
+function RequireAdmin({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return user?.role === "admin" ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   { path: "/auth/callback", element: <AuthCallback /> },
@@ -43,8 +49,8 @@ export const router = createBrowserRouter([
       { path: "shipments", element: page(<ShipmentsPage />) },
       { path: "docs", element: page(<DocsPage />) },
       { path: "vision", element: page(<VisionPage />) },
-      { path: "quotes", element: page(<QuotesPage />) },
-      { path: "quotes/:quoteId", element: page(<QuoteWorkbenchPage />) },
+      { path: "quotes", element: page(<RequireAdmin><QuotesPage /></RequireAdmin>) },
+      { path: "quotes/:quoteId", element: page(<RequireAdmin><QuoteWorkbenchPage /></RequireAdmin>) },
       { path: "audit", element: page(<AuditPage />) },
       { path: "carriers", element: page(<CarriersPage />) },
       { path: "contacts", element: page(<ContactsPage />) },

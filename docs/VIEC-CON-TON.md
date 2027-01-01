@@ -320,3 +320,20 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
 
 - **Đã xong**: mock parity cơ bản cho `/quotes` (list/create/get/update/delete/duplicate/send/versions/document-suggestions), `/fx-rates` (get/patch); tính tổng/chiết khấu/VAT/tỷ giá/incoterm matrix tương tự backend trong mock mode; email mock trả 503 rõ ràng. Frontend typecheck/build PASS.
 - **Còn lại P0**: tách component đầy đủ theo spec (hiện workbench gộp phần lớn), charge table subtotal nhóm/tỷ trọng/undo/tìm phí nâng cao, FX hiển thị quy đổi đầy đủ, ẩn `/quotes` với staff chưa có quyền, i18n đầy đủ; E2E form interaction đầy đủ (đã có smoke API→list→detail/preview→C/O Form D). P1/P2 backlog như cũ.
+
+## Quote engine P0 — đợt 5 (01/01/2027)
+
+- **Đã xong**:
+  - Tách component: `QuoteHeaderCard`, `QuoteCargoCard`, `QuoteRouteCard`, `QuoteChargeTable`, `QuoteDiscountTaxCard`, `QuoteFxCard`, `QuoteRemarksCard`, `QuotePreviewSheet`, `QuoteIncotermMatrix`.
+  - ChargeTable: subtotal theo 3 chặng + tỷ trọng %, undo stack, thêm dòng thủ công, thêm phí từ thư viện rate card, datalist mô tả phí.
+  - FX card: nhập USD/CNY/THB, hiển thị tổng nguyên tệ → VND theo tỷ giá; tổng chính thức server.
+  - Ẩn nav `/quotes` và chặn route với staff (chỉ admin); API vẫn giữ scope own/visible.
+  - i18n các nhãn chính của quote (header, cargo, route, charge, discount, FX, remarks, preview) VI/EN.
+  - E2E mở rộng: tạo quote qua API → list → detail/preview → gợi ý C/O Form D → thêm dòng phí → đổi Incoterm CIF → Lưu → reload còn dữ liệu; staff không thấy nav quote.
+  - Frontend typecheck/build PASS; E2E ALL PASS; backend vẫn **182 passed** SQLite/PostgreSQL.
+- **Còn polish P0** (không chặn dùng):
+  - QuoteCargoCard mở rộng đầy đủ bậc cân/thể tích/volumetric ratio/min charge/weight bands.
+  - QuoteRouteCard bổ sung field schedule (hiện form có dữ liệu nhưng UI chưa có ô nhập).
+  - QuoteIncotermMatrix sửa tay từng phí Included/Excluded/Missing; preview thêm header công ty/MST/chữ ký.
+  - E2E kiểm tra thêm duplicate/email/version; mock smoke UI.
+  - P1/P2 backlog như cũ.

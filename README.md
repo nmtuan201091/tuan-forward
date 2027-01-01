@@ -407,3 +407,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 ## Quote engine P0 — đợt 4 (01/01/2027)
 
 - Mock API parity cơ bản cho quote/fx (list/create/update/delete/duplicate/send/versions/document-suggestions); typecheck/build PASS.
+
+## Quote engine P0 — đợt 5 (01/01/2027)
+
+- Tách đầy đủ component quote; charge table subtotal/tỷ trọng/undo/price library; FX quy đổi; ẩn quote với staff; i18n; E2E form interaction add line/incoterm/save/reload.
+- Frontend typecheck/build PASS; E2E ALL PASS; backend 182 passed.
