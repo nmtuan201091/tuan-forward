@@ -5,10 +5,11 @@ import io
 import json
 import logging
 import re
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from urllib.parse import quote
@@ -1835,6 +1836,53 @@ def update_fx_rate(code: str, payload: schemas.FxRateUpdate, db: Session = Depen
     db.commit()
     db.refresh(row)
     return row
+
+
+@app.post("/public-links", response_model=schemas.PublicLinkOut, status_code=201)
+def create_public_link(payload: schemas.PublicLinkCreate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    if payload.kind == "shipment":
+        get_ship(db, payload.target_id, user)
+    else:
+        _get_quote(db, payload.target_id, user)
+    token = secrets.token_urlsafe(32)
+    expires = (datetime.now() + timedelta(hours=payload.expires_hours)).isoformat(timespec="seconds")
+    row = models.PublicLink(token=token, kind=payload.kind, target_id=payload.target_id, expires_at=expires, created_at=now_stamp(), created_by=user.name, revoked=False)
+    db.add(row)
+    log_audit(db, user, "Tạo link khách", "public_link", token[:12], {"kind": row.kind, "targetId": row.target_id, "expiresAt": expires})
+    db.commit()
+    return {"token": token, "kind": row.kind, "target_id": row.target_id, "expires_at": expires, "created_at": row.created_at, "created_by": row.created_by, "url": f"/portal/{token}"}
+
+
+@app.get("/public/portal/{token}", response_model=schemas.PublicPortalOut)
+def public_portal(token: str, db: Session = Depends(get_db)):
+    link = db.get(models.PublicLink, token)
+    if link is None or link.revoked:
+        raise HTTPException(404, "Liên kết không tồn tại hoặc đã bị thu hồi.")
+    try:
+        expires = datetime.fromisoformat(link.expires_at)
+    except ValueError:
+        raise HTTPException(410, "Liên kết không hợp lệ.")
+    if datetime.now() > expires:
+        raise HTTPException(410, "Liên kết đã hết hạn.")
+    if link.kind == "shipment":
+        ship = db.get(models.Shipment, link.target_id)
+        if ship is None or ship.deleted_at is not None:
+            raise HTTPException(404, "Không tìm thấy lô hàng.")
+        docs = db.scalars(select(models.ShipmentDocument).where(models.ShipmentDocument.shipment_id == ship.id)).all()
+        return {"kind": "shipment", "expires_at": link.expires_at, "shipment": {
+            "id": ship.id, "customer": ship.customer, "route": ship.route, "mode": ship.mode, "stage": ship.stage,
+            "etd": ship.etd, "eta": ship.eta, "carrier": ship.carrier, "vessel": ship.vessel, "voyage": ship.voyage,
+            "bookingNo": ship.booking_no, "origin": ship.origin, "destination": ship.destination,
+            "originPortCode": ship.origin_port_code, "destinationPortCode": ship.destination_port_code,
+            "containers": ship.containers or [], "documents": [
+                {"name": d.name, "kind": d.kind, "category": d.category, "size": d.size, "uploadedAt": d.uploaded_at} for d in docs
+            ],
+        }, "quote": None}
+    quote = db.get(models.Quote, link.target_id)
+    if quote is None:
+        raise HTTPException(404, "Không tìm thấy báo giá.")
+    quote_data = schemas.QuoteOut.model_validate(_quote_out(db, quote)).model_dump(by_alias=True)
+    return {"kind": "quote", "expires_at": link.expires_at, "shipment": None, "quote": quote_data}
 
 
 @app.post("/public/quote-requests", response_model=schemas.QuoteRequestSubmitOut, status_code=201)

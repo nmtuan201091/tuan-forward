@@ -1168,3 +1168,39 @@ export interface InquiryParseResult {
   warnings: string[];
   rawLength: number;
 }
+
+/* ---------------- Public portal links ---------------- */
+export interface PublicLink {
+  token: string;
+  kind: string;
+  targetId: string;
+  expiresAt: string;
+  createdAt: string;
+  createdBy: string;
+  url: string;
+}
+export interface PublicPortalShipment {
+  id: string;
+  customer: string;
+  route: string;
+  mode: string;
+  stage: string;
+  etd: string;
+  eta: string;
+  carrier: string;
+  vessel: string;
+  voyage: string;
+  bookingNo: string;
+  origin: string;
+  destination: string;
+  originPortCode: string;
+  destinationPortCode: string;
+  containers: { type: string; quantity: number }[];
+  documents: { name: string; kind: string; category?: string; size: number; uploadedAt: string }[];
+}
+export interface PublicPortal {
+  kind: string;
+  expiresAt: string;
+  shipment?: PublicPortalShipment | null;
+  quote?: Quote | null;
+}

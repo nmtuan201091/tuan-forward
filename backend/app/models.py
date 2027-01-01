@@ -294,6 +294,18 @@ class FxRate(Base):
     updated_at: Mapped[str] = mapped_column(String(30), default="")
 
 
+class PublicLink(Base):
+    __tablename__ = "public_links"
+
+    token: Mapped[str] = mapped_column(String(100), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), default="shipment")
+    target_id: Mapped[str] = mapped_column(String(80), index=True)
+    expires_at: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_by: Mapped[str] = mapped_column(String(160), default="")
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class QuoteRequest(Base):
     __tablename__ = "quote_requests"
 

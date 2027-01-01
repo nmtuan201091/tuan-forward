@@ -735,6 +735,29 @@ QUOTE_STATUSES = {"draft", "sent", "accepted", "rejected", "expired"}
 QUOTE_CURRENCIES = {"VND", "USD", "CNY", "THB"}
 
 
+class PublicLinkCreate(CamelModel):
+    kind: Literal["shipment", "quote"]
+    target_id: str = Field(min_length=1, max_length=80)
+    expires_hours: int = Field(default=72, ge=1, le=720)
+
+
+class PublicLinkOut(CamelModel):
+    token: str
+    kind: str
+    target_id: str
+    expires_at: str
+    created_at: str = ""
+    created_by: str = ""
+    url: str = ""
+
+
+class PublicPortalOut(CamelModel):
+    kind: str
+    expires_at: str
+    shipment: dict[str, Any] | None = None
+    quote: dict[str, Any] | None = None
+
+
 class QuoteRequestCreate(CamelModel):
     company: str = Field(min_length=1, max_length=200)
     contact_name: str = Field(min_length=1, max_length=160)

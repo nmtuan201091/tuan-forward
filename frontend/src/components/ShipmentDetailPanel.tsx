@@ -11,6 +11,7 @@ import {
   useCarriers,
   useRunDocumentOcr,
   useShipmentDetail,
+  useCreatePublicLink,
   useShipmentDocumentSuggestions,
   useUpdateShipment,
   useUpdateTask,
@@ -196,6 +197,7 @@ export function ShipmentDetailPanel({
   const isAdmin = user?.role === "admin";
   const detailQuery = useShipmentDetail(shipmentId);
   const documentSuggestionsQuery = useShipmentDocumentSuggestions(shipmentId);
+  const createPublicLink = useCreatePublicLink();
   const addPayment = useAddPayment(shipmentId);
   const createTask = useCreateTask(shipmentId);
   const updateTask = useUpdateTask(shipmentId);
@@ -459,6 +461,16 @@ export function ShipmentDetailPanel({
     }
   };
 
+  const handleShareShipment = async () => {
+    setError(null); setMessage(null);
+    try {
+      const link = await createPublicLink.mutateAsync({ kind: "shipment", targetId: shipmentId, expiresHours: 72 });
+      const url = `${window.location.origin}${link.url}`;
+      try { await navigator.clipboard.writeText(url); setMessage(t("Đã tạo link khách (72h) và copy: {url}", "Customer link created (72h) and copied: {url}", { url })); }
+      catch { setMessage(t("Đã tạo link khách (72h): {url}", "Customer link created (72h): {url}", { url })); }
+    } catch (err) { setError(errorText(err)); }
+  };
+
   const handleUpload = async () => {
     if (!file) {
       setError(t("Chọn tệp trước khi tải lên.", "Choose a file before uploading."));
@@ -535,6 +547,9 @@ export function ShipmentDetailPanel({
 
         {tab === "overview" && (
           <>
+            <div className="page-actions" style={{ marginBottom: 10 }}>
+              <button type="button" className="btn btn-sm" onClick={() => void handleShareShipment()}>{t("Chia sẻ khách", "Share with customer")}</button>
+            </div>
             <div className="stepper" aria-label={t("Chặng của lô", "Shipment stage")}>
               {STAGE_OPTIONS.map((s, i) => {
                 const idx = stageIndex(d.stage);

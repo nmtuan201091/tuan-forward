@@ -42,6 +42,8 @@ import type {
   QuoteRequestInput,
   QuoteRequestUpdate,
   InquiryParseResult,
+  PublicLink,
+  PublicPortal,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1284,5 +1286,22 @@ export function useDeleteWorkflowRun() {
   return useMutation({
     mutationFn: (runId: string) => apiDelete(`/workflow-runs/${encodeURIComponent(runId)}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.workflowRuns }),
+  });
+}
+
+/* ---------------- Public portal links ---------------- */
+export function useCreatePublicLink() {
+  return useMutation({
+    mutationFn: (input: { kind: "shipment" | "quote"; targetId: string; expiresHours?: number }) =>
+      apiPost<PublicLink>("/public-links", { kind: input.kind, targetId: input.targetId, expiresHours: input.expiresHours ?? 72 }),
+  });
+}
+
+export function usePublicPortal(token: string | null) {
+  return useQuery({
+    queryKey: ["publicPortal", token ?? ""],
+    queryFn: ({ signal }) => apiGet<PublicPortal>(`/public/portal/${encodeURIComponent(token ?? "")}`, signal),
+    enabled: Boolean(token),
+    retry: false,
   });
 }

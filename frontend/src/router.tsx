@@ -17,6 +17,7 @@ const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default:
 const LeadsPage = lazy(() => import("./pages/LeadsPage").then((m) => ({ default: m.LeadsPage })));
 const PublicSitePage = lazy(() => import("./pages/PublicSitePage").then((m) => ({ default: m.PublicSitePage })));
 const PublicQuotePage = lazy(() => import("./pages/PublicQuotePage").then((m) => ({ default: m.PublicQuotePage })));
+const PortalPage = lazy(() => import("./pages/PortalPage").then((m) => ({ default: m.PortalPage })));
 const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
 const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ default: m.CarriersPage })));
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
@@ -42,6 +43,7 @@ export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   { path: "/site", element: page(<PublicSitePage />) },
   { path: "/quote-request", element: page(<PublicQuotePage />) },
+  { path: "/portal/:token", element: page(<PortalPage />) },
   { path: "/auth/callback", element: <AuthCallback /> },
   {
     path: "/",

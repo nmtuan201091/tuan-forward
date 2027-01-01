@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateQuote, useDeleteQuote, useDuplicateQuote, useEmailQuote, useFxRates, usePriceLibrary, useQuote,
-  useQuoteDocumentSuggestions, useQuoteVersions, useSendQuote, useShipmentDetail, useUpdateQuote,
+  useQuoteDocumentSuggestions, useQuoteVersions, useSendQuote, useShipmentDetail, useUpdateQuote, useCreatePublicLink,
 } from "../api/hooks";
 import type { DocumentSuggestions, Quote, QuoteInput, QuoteLineInput, RateCard } from "../api/types";
 import { QuoteIncotermMatrix } from "../components/QuoteIncotermMatrix";
@@ -73,6 +73,7 @@ export function QuoteWorkbenchPage() {
   const sendQuote = useSendQuote();
   const deleteQuote = useDeleteQuote();
   const emailQuote = useEmailQuote();
+  const createPublicLink = useCreatePublicLink();
   const versionsQuery = useQuoteVersions(isNew ? null : quoteId);
   const documentSuggestionsQuery = useQuoteDocumentSuggestions(isNew ? null : quoteId);
   const fxQuery = useFxRates();
@@ -197,6 +198,17 @@ export function QuoteWorkbenchPage() {
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
 
+  const shareQuote = async () => {
+    if (!quote) return;
+    setError(null); setNotice(null); setBusy(true);
+    try {
+      const link = await createPublicLink.mutateAsync({ kind: "quote", targetId: quote.id, expiresHours: 72 });
+      const url = `${window.location.origin}${link.url}`;
+      try { await navigator.clipboard.writeText(url); setNotice(t("Đã tạo link khách (hết hạn sau 72h) và copy: {url}", "Customer link created (expires in 72h) and copied: {url}", { url })); }
+      catch { setNotice(t("Đã tạo link khách (hết hạn sau 72h): {url}", "Customer link created (expires in 72h): {url}", { url })); }
+    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+  };
+
   const suggestions: DocumentSuggestions | undefined = documentSuggestionsQuery.data;
   const totals = quote;
 
@@ -229,6 +241,7 @@ export function QuoteWorkbenchPage() {
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? t("Đang lưu…", "Saving…") : t("Lưu", "Save")}</button>
           {quote && <button type="button" className="btn" disabled={busy} onClick={() => void doAction(() => sendQuote.mutateAsync(quote.id))}>{t("Gửi khách", "Send")}</button>}
           {quote && <button type="button" className="btn" disabled={busy} onClick={() => void sendEmail()}>{t("Gửi email", "Email")}</button>}
+          {quote && <button type="button" className="btn" disabled={busy} onClick={() => void shareQuote()}>{t("Chia sẻ khách", "Share")}</button>}
           {quote && <button type="button" className="btn" disabled={busy} onClick={() => void doAction(() => duplicateQuote.mutateAsync(quote.id), () => navigate(`/quotes/${duplicateQuote.data?.id ?? ""}`))}>{t("Nhân bản", "Duplicate")}</button>}
           {quote && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void doAction(() => deleteQuote.mutateAsync(quote.id), () => navigate("/quotes"))}>{t("Xoá", "Delete")}</button>}
         </div>

@@ -879,7 +879,15 @@ const check = (name, ok, detail = "") => {
     await waitFor(`(document.querySelector('.quote-print')?.innerText || '').includes('E2E phụ phí')`, "quote reload persisted");
     await waitFor(`(document.querySelector('.quote-incoterm-matrix')?.innerText || '').includes('CIF')`, "quote matrix CIF after reload");
     check("quote: form interaction add line/incoterm/save/reload", true);
-    await go("dashboard");
+    const linkResp = await apiJson('/public-links', { method: 'POST', body: JSON.stringify({ kind: 'quote', targetId: e2eQuoteId }) });
+    check("portal: tạo link khách cho quote", linkResp.status === 201 && linkResp.body.token && linkResp.body.url.startsWith('/portal/'), JSON.stringify({ status: linkResp.status }));
+    if (linkResp.body.token) {
+      await navigate(cdp, BASE + linkResp.body.url);
+      await waitFor(`(document.querySelector('.public-main')?.innerText || '').includes('Công ty E2E Quote')`, "public portal quote");
+      check("portal: public quote view", true);
+    }
+    await navigate(cdp, BASE + "/dashboard");
+    await waitFor(`document.querySelectorAll('.kpi-card').length === 4`, "dashboard after portal");
   }
 
   // Đăng xuất → /login → đăng nhập lại bằng staff (gõ tay)
