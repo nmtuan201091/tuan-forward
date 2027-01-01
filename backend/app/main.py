@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import String, cast, delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, rag, rbac, realtime, route_docs, schemas, storage, tracking, workflow_engine
+from . import auth, backup, document_ingest, gmail, hs_catalog, idempotency, models, ocr, quotes as quote_svc, rag, rbac, realtime, route_docs, schemas, storage, tracking, workflow_engine
 from .audit import log_audit
 from .middleware import install_middlewares
 from .config import settings
@@ -230,6 +230,7 @@ async def lifespan(_app: FastAPI):
             ensure_default_users(db)
         ensure_default_ports(db)
         ensure_workflow_defs(db)
+        quote_svc.seed_fx_rates(db)
         try:
             workflow_engine.recover_outbox(db)
             workflow_engine.dispatch_outbox(db)
@@ -409,6 +410,90 @@ def get_or_404(db: Session, model: type, ident: str, label: str):
     if obj is None:
         raise HTTPException(404, f"Không tìm thấy {label}.")
     return obj
+
+
+def _quote_initials(name: str) -> str:
+    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p]
+    if not parts:
+        return "QT"
+    return "".join(p[0] for p in parts).upper()[:4]
+
+
+def _quote_visible(db: Session, user, quote: models.Quote) -> bool:
+    if rbac.is_admin(user):
+        return True
+    if quote.created_by == user.name or quote.sales_name == user.name:
+        return True
+    if quote.shipment_id:
+        ship = db.get(models.Shipment, quote.shipment_id)
+        return bool(ship is not None and ship.deleted_at is None and rbac.can_access_shipment(db, user, ship))
+    return False
+
+
+def _get_quote(db: Session, quote_id: str, user, lock: bool = False) -> models.Quote:
+    stmt = select(models.Quote).where(models.Quote.id == quote_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    quote = db.scalars(stmt).first()
+    if quote is None or not _quote_visible(db, user, quote):
+        raise HTTPException(404, "Không tìm thấy báo giá.")
+    return quote
+
+
+def _quote_lines(db: Session, quote_id: str) -> list[models.QuoteLine]:
+    return list(db.scalars(select(models.QuoteLine).where(models.QuoteLine.quote_id == quote_id).order_by(models.QuoteLine.sort_order, models.QuoteLine.id)).all())
+
+
+def _quote_out(db: Session, quote: models.Quote) -> dict:
+    lines = _quote_lines(db, quote.id)
+    totals = quote_svc.compute_totals(lines, quote.fx_rates, quote.discount_type, quote.discount_value, quote.vat_rate, quote.vat_scope)
+    line_out = []
+    for line in lines:
+        line_out.append({
+            "id": line.id, "segment": line.segment, "description": line.description, "qty": line.qty, "unit": line.unit,
+            "currency": line.currency, "unit_price": line.unit_price, "responsibility": line.responsibility,
+            "optional": line.optional, "incoterm": line.incoterm, "sort_order": line.sort_order,
+            "amount": round(float(line.qty or 0) * float(line.unit_price or 0), 2),
+        })
+    data = {
+        "id": quote.id, "shipment_id": quote.shipment_id, "customer": quote.customer, "contact_id": quote.contact_id,
+        "sales_name": quote.sales_name, "sales_initials": quote.sales_initials, "incoterm": quote.incoterm,
+        "mode": quote.mode, "containers": quote.containers or [], "truck": quote.truck, "gross_weight": quote.gross_weight,
+        "cbm": quote.cbm, "origin": quote.origin, "origin_port_code": quote.origin_port_code, "destination": quote.destination,
+        "destination_port_code": quote.destination_port_code, "carrier": quote.carrier, "etd": quote.etd,
+        "transit_time": quote.transit_time, "schedule": quote.schedule, "free_time": quote.free_time,
+        "payment_terms": quote.payment_terms, "valid_until": quote.valid_until, "currency": quote.currency,
+        "fx_rates": quote.fx_rates or {}, "discount_type": quote.discount_type, "discount_value": quote.discount_value,
+        "vat_rate": quote.vat_rate, "vat_scope": quote.vat_scope, "remarks": quote.remarks, "remarks_manual": quote.remarks_manual,
+        "status": quote.status, "version": quote.version, "created_at": quote.created_at, "updated_at": quote.updated_at,
+        "created_by": quote.created_by, "lines": line_out, "subtotal_by_currency": totals["subtotal_by_currency"],
+        "subtotal_vnd": totals["subtotal_vnd"], "discount_amount_vnd": totals["discount_amount_vnd"],
+        "vat_base_vnd": totals["vat_base_vnd"], "vat_amount_vnd": totals["vat_amount_vnd"], "total_vnd": totals["total_vnd"],
+        "warnings": quote_svc.quote_warnings(quote, lines), "incoterm_matrix": quote_svc.incoterm_matrix(quote.incoterm),
+    }
+    return data
+
+
+def _quote_default_fx(db: Session) -> dict[str, float]:
+    rows = db.scalars(select(models.FxRate)).all()
+    rates = quote_svc.normalized_fx({r.code: r.rate_to_vnd for r in rows})
+    return rates or dict(quote_svc.DEFAULT_FX)
+
+
+def _add_quote_version(db: Session, quote: models.Quote, note: str, user_name: str) -> None:
+    db.flush()
+    data = _quote_out(db, quote)
+    db.add(models.QuoteVersion(quote_id=quote.id, version=quote.version, snapshot=data, note=note, created_at=now_stamp(), created_by=user_name))
+
+
+def _replace_quote_lines(db: Session, quote_id: str, incoming: list[schemas.QuoteLineIn]) -> None:
+    existing = db.scalars(select(models.QuoteLine).where(models.QuoteLine.quote_id == quote_id)).all()
+    for row in existing:
+        db.delete(row)
+    db.flush()
+    for idx, item in enumerate(incoming):
+        data = item.model_dump()
+        db.add(models.QuoteLine(quote_id=quote_id, id=f"QL-{uuid.uuid4().hex[:16]}", **{**data, "sort_order": item.sort_order or idx}))
 
 
 def next_id(db: Session, model: type, prefix: str, start: int) -> str:
@@ -1724,6 +1809,189 @@ def create_port(
     db.commit()
     db.refresh(port)
     return port
+
+
+@app.get("/fx-rates", response_model=list[schemas.FxRateOut])
+def list_fx_rates(db: Session = Depends(get_db), _user=Depends(auth.get_current_user)):
+    rows = db.scalars(select(models.FxRate).order_by(models.FxRate.code)).all()
+    if not rows:
+        quote_svc.seed_fx_rates(db)
+        db.commit()
+        rows = db.scalars(select(models.FxRate).order_by(models.FxRate.code)).all()
+    return rows
+
+
+@app.patch("/fx-rates/{code}", response_model=schemas.FxRateOut)
+def update_fx_rate(code: str, payload: schemas.FxRateUpdate, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    row = db.get(models.FxRate, code.upper())
+    if row is None:
+        row = models.FxRate(code=code.upper(), name=code.upper(), rate_to_vnd=payload.rate_to_vnd)
+    if payload.name is not None:
+        row.name = payload.name.strip()
+    row.rate_to_vnd = payload.rate_to_vnd
+    row.updated_at = now_stamp()
+    db.add(row)
+    log_audit(db, admin, "Cập nhật tỷ giá", "fx_rate", row.code, {"rateToVnd": row.rate_to_vnd})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@app.get("/quotes", response_model=list[schemas.QuoteOut])
+def list_quotes(status: str | None = None, q: str | None = None, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    stmt = select(models.Quote).order_by(models.Quote.updated_at.desc(), models.Quote.id.desc())
+    if status:
+        stmt = stmt.where(models.Quote.status == status)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(models.Quote.id.like(like), models.Quote.customer.like(like), models.Quote.sales_name.like(like)))
+    rows = db.scalars(stmt.limit(300)).all()
+    return [_quote_out(db, row) for row in rows if _quote_visible(db, user, row)]
+
+
+@app.post("/quotes", response_model=schemas.QuoteOut, status_code=201)
+def create_quote(payload: schemas.QuoteCreate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    if payload.shipment_id:
+        get_ship(db, payload.shipment_id, user)
+    sales_name = (payload.sales_name or user.name).strip()
+    initials = (payload.sales_initials or _quote_initials(sales_name)).strip().upper()
+    now = now_stamp()
+    quote = models.Quote(
+        id=quote_svc.next_quote_id(db, initials), shipment_id=payload.shipment_id, customer=payload.customer.strip(),
+        contact_id=payload.contact_id.strip(), sales_name=sales_name, sales_initials=initials,
+        incoterm=payload.incoterm.strip().upper(), mode=payload.mode.strip().upper(), containers=[c.model_dump() for c in payload.containers],
+        truck=payload.truck.strip(), gross_weight=payload.gross_weight, cbm=payload.cbm, origin=payload.origin.strip(),
+        origin_port_code=payload.origin_port_code.strip().upper(), destination=payload.destination.strip(),
+        destination_port_code=payload.destination_port_code.strip().upper(), carrier=payload.carrier.strip(), etd=payload.etd.strip(),
+        transit_time=payload.transit_time.strip(), schedule=payload.schedule.strip(), free_time=payload.free_time.strip(),
+        payment_terms=payload.payment_terms.strip(), valid_until=payload.valid_until.strip(), currency=payload.currency,
+        fx_rates=payload.fx_rates or _quote_default_fx(db), discount_type=payload.discount_type, discount_value=payload.discount_value,
+        vat_rate=payload.vat_rate, vat_scope=payload.vat_scope, remarks=payload.remarks, remarks_manual=payload.remarks_manual,
+        status="draft", version=1, created_at=now, updated_at=now, created_by=user.name,
+    )
+    db.add(quote)
+    db.flush()
+    _replace_quote_lines(db, quote.id, payload.lines)
+    _add_quote_version(db, quote, "Tạo mới", user.name)
+    log_audit(db, user, "Tạo báo giá", "quote", quote.id, {"customer": quote.customer, "totalVnd": _quote_out(db, quote)["total_vnd"]})
+    db.commit()
+    db.refresh(quote)
+    return _quote_out(db, quote)
+
+
+@app.get("/quotes/{quote_id}", response_model=schemas.QuoteOut)
+def get_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    return _quote_out(db, _get_quote(db, quote_id, user))
+
+
+@app.patch("/quotes/{quote_id}", response_model=schemas.QuoteOut)
+def update_quote(quote_id: str, payload: schemas.QuoteUpdate, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    quote = _get_quote(db, quote_id, user, lock=True)
+    if payload.expected_version is not None and payload.expected_version != quote.version:
+        raise HTTPException(409, "Báo giá đã được người khác cập nhật; hãy tải lại.")
+    data = payload.model_dump(exclude_unset=True)
+    data.pop("expected_version", None)
+    lines = payload.lines
+    data.pop("lines", None)
+    for key, value in data.items():
+        if value is None:
+            continue
+        if key == "shipment_id":
+            if value:
+                get_ship(db, value, user)
+            setattr(quote, key, value or None)
+        elif key == "containers":
+            setattr(quote, key, [c if isinstance(c, dict) else c.model_dump() for c in value])
+        elif key in ("customer", "contact_id", "sales_name", "sales_initials", "truck", "origin", "destination", "carrier", "transit_time", "schedule", "free_time", "payment_terms", "remarks"):
+            setattr(quote, key, value.strip() if isinstance(value, str) else value)
+        elif key in ("origin_port_code", "destination_port_code"):
+            setattr(quote, key, value.strip().upper())
+        elif key in ("incoterm", "mode"):
+            setattr(quote, key, value.strip().upper() if isinstance(value, str) else value)
+        else:
+            setattr(quote, key, value)
+    if lines is not None:
+        _replace_quote_lines(db, quote.id, lines)
+    quote.version += 1
+    quote.updated_at = now_stamp()
+    db.flush()
+    _add_quote_version(db, quote, "Cập nhật", user.name)
+    log_audit(db, user, "Cập nhật báo giá", "quote", quote.id, {"version": quote.version, "status": quote.status})
+    db.commit()
+    db.refresh(quote)
+    return _quote_out(db, quote)
+
+
+@app.post("/quotes/{quote_id}/duplicate", response_model=schemas.QuoteOut, status_code=201)
+def duplicate_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    src = _get_quote(db, quote_id, user, lock=True)
+    now = now_stamp()
+    initials = src.sales_initials or _quote_initials(src.sales_name)
+    new = models.Quote(
+        id=quote_svc.next_quote_id(db, initials), shipment_id=src.shipment_id, customer=src.customer, contact_id=src.contact_id,
+        sales_name=src.sales_name, sales_initials=initials, incoterm=src.incoterm, mode=src.mode, containers=src.containers or [],
+        truck=src.truck, gross_weight=src.gross_weight, cbm=src.cbm, origin=src.origin, origin_port_code=src.origin_port_code,
+        destination=src.destination, destination_port_code=src.destination_port_code, carrier=src.carrier, etd=src.etd,
+        transit_time=src.transit_time, schedule=src.schedule, free_time=src.free_time, payment_terms=src.payment_terms,
+        valid_until=src.valid_until, currency=src.currency, fx_rates=src.fx_rates or {}, discount_type=src.discount_type,
+        discount_value=src.discount_value, vat_rate=src.vat_rate, vat_scope=src.vat_scope, remarks=src.remarks,
+        remarks_manual=src.remarks_manual, status="draft", version=1, created_at=now, updated_at=now, created_by=user.name,
+    )
+    db.add(new)
+    db.flush()
+    for line in _quote_lines(db, src.id):
+        db.add(models.QuoteLine(quote_id=new.id, id=f"QL-{uuid.uuid4().hex[:16]}", segment=line.segment, description=line.description,
+                                qty=line.qty, unit=line.unit, currency=line.currency, unit_price=line.unit_price,
+                                responsibility=line.responsibility, optional=line.optional, incoterm=line.incoterm, sort_order=line.sort_order))
+    _add_quote_version(db, new, f"Nhân bản từ {src.id}", user.name)
+    log_audit(db, user, "Nhân bản báo giá", "quote", new.id, {"source": src.id})
+    db.commit()
+    db.refresh(new)
+    return _quote_out(db, new)
+
+
+@app.post("/quotes/{quote_id}/send", response_model=schemas.QuoteOut)
+def send_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    quote = _get_quote(db, quote_id, user, lock=True)
+    if quote.status in ("accepted", "rejected", "expired"):
+        raise HTTPException(409, "Không thể gửi báo giá ở trạng thái hiện tại.")
+    quote.status = "sent"
+    quote.version += 1
+    quote.updated_at = now_stamp()
+    db.flush()
+    _add_quote_version(db, quote, "Gửi khách", user.name)
+    log_audit(db, user, "Gửi báo giá", "quote", quote.id, {"version": quote.version})
+    db.commit()
+    db.refresh(quote)
+    return _quote_out(db, quote)
+
+
+@app.delete("/quotes/{quote_id}", status_code=204)
+def delete_quote(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    quote = _get_quote(db, quote_id, user, lock=True)
+    if not rbac.is_admin(user) and quote.created_by != user.name:
+        raise HTTPException(403, "Chỉ admin hoặc người tạo được xoá báo giá.")
+    for row in db.scalars(select(models.QuoteLine).where(models.QuoteLine.quote_id == quote.id)).all():
+        db.delete(row)
+    for row in db.scalars(select(models.QuoteVersion).where(models.QuoteVersion.quote_id == quote.id)).all():
+        db.delete(row)
+    db.delete(quote)
+    log_audit(db, user, "Xoá báo giá", "quote", quote_id, {"customer": quote.customer})
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.get("/quotes/{quote_id}/versions", response_model=list[schemas.QuoteVersionOut])
+def list_quote_versions(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    _get_quote(db, quote_id, user)
+    rows = db.scalars(select(models.QuoteVersion).where(models.QuoteVersion.quote_id == quote_id).order_by(models.QuoteVersion.version.desc())).all()
+    return rows
+
+
+@app.get("/quotes/{quote_id}/document-suggestions", response_model=schemas.DocumentSuggestionsOut)
+def quote_document_suggestions(quote_id: str, db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    quote = _get_quote(db, quote_id, user)
+    return route_docs.suggest_documents(db, quote.origin, quote.destination, quote.origin_port_code, quote.destination_port_code)
 
 
 @app.get("/shipments/{ship_id}/document-suggestions", response_model=schemas.DocumentSuggestionsOut)

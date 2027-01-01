@@ -321,7 +321,11 @@ def seed_if_empty(db: Session) -> None:
                 thc_unit_price=float(rc.get("thcUnitPrice", 0)),
                 cfs_unit_price=float(rc.get("cfsUnitPrice", 0)),
                 docs_fee=float(rc.get("docsFee", 0)),
-                effective=rc.get("effective", ""),
+                effective=(
+                    f"Q{(datetime.now().month - 1) // 3 + 1}/{datetime.now().year}"
+                    if str(rc.get("effective", "")).upper().startswith("Q")
+                    else rc.get("effective", "")
+                ),
                 note=rc.get("note", ""),
             )
         )

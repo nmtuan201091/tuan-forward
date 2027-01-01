@@ -29,6 +29,10 @@ import type {
   GmailStatus,
   EmailIntake,
   DocumentSuggestions,
+  FxRate,
+  Quote,
+  QuoteInput,
+  QuoteVersion,
   GmailSyncResult,
   GmailSendInput,
   GmailSendResult,
@@ -1123,6 +1127,96 @@ export function useShipmentDocumentSuggestions(shipmentId: string) {
     queryKey: ["shipmentDocumentSuggestions", shipmentId],
     queryFn: ({ signal }) => apiGet<DocumentSuggestions>(`/shipments/${encodeURIComponent(shipmentId)}/document-suggestions`, signal),
     enabled: Boolean(shipmentId),
+    staleTime: 60_000,
+  });
+}
+
+/* ---------------- Quote engine (P0) ---------------- */
+export function useQuotes() {
+  return useQuery({ queryKey: ["quotes"], queryFn: ({ signal }) => apiGet<Quote[]>("/quotes", signal), staleTime: 10_000 });
+}
+
+export function useQuote(quoteId: string | null) {
+  return useQuery({
+    queryKey: ["quote", quoteId ?? ""],
+    queryFn: ({ signal }) => apiGet<Quote>(`/quotes/${encodeURIComponent(quoteId ?? "")}`, signal),
+    enabled: Boolean(quoteId && quoteId !== "new"),
+    staleTime: 5_000,
+  });
+}
+
+export function useCreateQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: QuoteInput) => apiPost<Quote>("/quotes", input),
+    onSuccess: (quote) => {
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.setQueryData(["quote", quote.id], quote);
+    },
+  });
+}
+
+export function useUpdateQuote(quoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: QuoteInput) => apiPatch<Quote>(`/quotes/${encodeURIComponent(quoteId)}`, input),
+    onSuccess: (quote) => {
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.invalidateQueries({ queryKey: ["quote", quote.id] });
+      void qc.invalidateQueries({ queryKey: ["quoteVersions", quote.id] });
+    },
+  });
+}
+
+export function useDuplicateQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (quoteId: string) => apiPost<Quote>(`/quotes/${encodeURIComponent(quoteId)}/duplicate`, {}),
+    onSuccess: (quote) => {
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.setQueryData(["quote", quote.id], quote);
+    },
+  });
+}
+
+export function useSendQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (quoteId: string) => apiPost<Quote>(`/quotes/${encodeURIComponent(quoteId)}/send`, {}),
+    onSuccess: (quote) => {
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.invalidateQueries({ queryKey: ["quote", quote.id] });
+      void qc.invalidateQueries({ queryKey: ["quoteVersions", quote.id] });
+    },
+  });
+}
+
+export function useDeleteQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (quoteId: string) => apiDelete(`/quotes/${encodeURIComponent(quoteId)}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["quotes"] }),
+  });
+}
+
+export function useQuoteVersions(quoteId: string | null) {
+  return useQuery({
+    queryKey: ["quoteVersions", quoteId ?? ""],
+    queryFn: ({ signal }) => apiGet<QuoteVersion[]>(`/quotes/${encodeURIComponent(quoteId ?? "")}/versions`, signal),
+    enabled: Boolean(quoteId && quoteId !== "new"),
+    staleTime: 5_000,
+  });
+}
+
+export function useFxRates() {
+  return useQuery({ queryKey: ["fxRates"], queryFn: ({ signal }) => apiGet<FxRate[]>("/fx-rates", signal), staleTime: 60_000 });
+}
+
+export function useQuoteDocumentSuggestions(quoteId: string | null) {
+  return useQuery({
+    queryKey: ["quoteDocumentSuggestions", quoteId ?? ""],
+    queryFn: ({ signal }) => apiGet<DocumentSuggestions>(`/quotes/${encodeURIComponent(quoteId ?? "")}/document-suggestions`, signal),
+    enabled: Boolean(quoteId && quoteId !== "new"),
     staleTime: 60_000,
   });
 }

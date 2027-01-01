@@ -637,6 +637,246 @@ class DocumentSuggestionsOut(CamelModel):
     suggested: list[DocumentSuggestionOut] = []
     warnings: list[str] = []
 
+QUOTE_STATUSES = {"draft", "sent", "accepted", "rejected", "expired"}
+QUOTE_CURRENCIES = {"VND", "USD", "CNY", "THB"}
+
+
+class QuoteLineIn(CamelModel):
+    segment: Literal["origin", "freight", "destination"] = "freight"
+    description: str = Field(default="", max_length=300)
+    qty: float = Field(default=1, ge=0)
+    unit: str = Field(default="", max_length=40)
+    currency: str = Field(default="VND", max_length=10)
+    unit_price: float = Field(default=0, ge=0)
+    responsibility: Literal["seller", "buyer"] = "seller"
+    optional: bool = False
+    incoterm: str = Field(default="", max_length=10)
+    sort_order: int = 0
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, v: str) -> str:
+        return (v or "VND").strip().upper()
+
+
+class QuoteLineOut(QuoteLineIn):
+    id: str
+    amount: float = 0
+
+
+class QuoteCreate(CamelModel):
+    shipment_id: str | None = None
+    customer: str = Field(min_length=1, max_length=200)
+    contact_id: str = Field(default="", max_length=40)
+    sales_name: str = Field(default="", max_length=160)
+    sales_initials: str = Field(default="", max_length=12)
+    incoterm: str = Field(default="FOB", max_length=10)
+    mode: str = Field(default="FCL", max_length=30)
+    containers: list[ContainerLine] = []
+    truck: str = Field(default="", max_length=80)
+    gross_weight: float = Field(default=0, ge=0)
+    cbm: float = Field(default=0, ge=0)
+    origin: str = Field(default="", max_length=200)
+    origin_port_code: str = Field(default="", max_length=12)
+    destination: str = Field(default="", max_length=200)
+    destination_port_code: str = Field(default="", max_length=12)
+    carrier: str = Field(default="", max_length=160)
+    etd: str = Field(default="", max_length=20)
+    transit_time: str = Field(default="", max_length=80)
+    schedule: str = Field(default="", max_length=200)
+    free_time: str = Field(default="", max_length=80)
+    payment_terms: str = Field(default="", max_length=200)
+    valid_until: str = Field(default="", max_length=20)
+    currency: str = Field(default="VND", max_length=10)
+    fx_rates: dict[str, float] = {}
+    discount_type: Literal["percent", "amount"] = "percent"
+    discount_value: float = Field(default=0, ge=0)
+    vat_rate: float = Field(default=0, ge=0, le=100)
+    vat_scope: Literal["all", "vnd"] = "all"
+    remarks: str = ""
+    remarks_manual: bool = False
+    lines: list[QuoteLineIn] = []
+
+    @field_validator("etd", "valid_until")
+    @classmethod
+    def _quote_date(cls, v: str) -> str:
+        if not (v or "").strip():
+            return ""
+        return check_real_date(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _quote_currency(cls, v: str) -> str:
+        v = (v or "VND").strip().upper()
+        if v not in QUOTE_CURRENCIES:
+            raise ValueError(f"Tiền tệ hỗ trợ: {', '.join(sorted(QUOTE_CURRENCIES))}")
+        return v
+
+    @field_validator("incoterm")
+    @classmethod
+    def _quote_incoterm(cls, v: str) -> str:
+        v = (v or "FOB").strip().upper()
+        if v not in INCOTERM_OPTIONS:
+            raise ValueError("Incoterm không hợp lệ")
+        return v
+
+    @field_validator("fx_rates")
+    @classmethod
+    def _quote_fx(cls, v: dict[str, float]) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for key, value in (v or {}).items():
+            code = str(key).strip().upper()
+            if code and float(value) > 0:
+                out[code] = float(value)
+        return out
+
+
+class QuoteUpdate(CamelModel):
+    expected_version: int | None = None
+    shipment_id: str | None = None
+    customer: str | None = Field(default=None, min_length=1, max_length=200)
+    contact_id: str | None = Field(default=None, max_length=40)
+    sales_name: str | None = Field(default=None, max_length=160)
+    sales_initials: str | None = Field(default=None, max_length=12)
+    incoterm: str | None = None
+    mode: str | None = Field(default=None, max_length=30)
+    containers: list[ContainerLine] | None = None
+    truck: str | None = Field(default=None, max_length=80)
+    gross_weight: float | None = Field(default=None, ge=0)
+    cbm: float | None = Field(default=None, ge=0)
+    origin: str | None = Field(default=None, max_length=200)
+    origin_port_code: str | None = Field(default=None, max_length=12)
+    destination: str | None = Field(default=None, max_length=200)
+    destination_port_code: str | None = Field(default=None, max_length=12)
+    carrier: str | None = Field(default=None, max_length=160)
+    etd: str | None = Field(default=None, max_length=20)
+    transit_time: str | None = Field(default=None, max_length=80)
+    schedule: str | None = Field(default=None, max_length=200)
+    free_time: str | None = Field(default=None, max_length=80)
+    payment_terms: str | None = Field(default=None, max_length=200)
+    valid_until: str | None = Field(default=None, max_length=20)
+    currency: str | None = Field(default=None, max_length=10)
+    fx_rates: dict[str, float] | None = None
+    discount_type: Literal["percent", "amount"] | None = None
+    discount_value: float | None = Field(default=None, ge=0)
+    vat_rate: float | None = Field(default=None, ge=0, le=100)
+    vat_scope: Literal["all", "vnd"] | None = None
+    remarks: str | None = None
+    remarks_manual: bool | None = None
+    status: Literal["draft", "sent", "accepted", "rejected", "expired"] | None = None
+    lines: list[QuoteLineIn] | None = None
+
+    @field_validator("etd", "valid_until")
+    @classmethod
+    def _quote_date(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return v
+        return check_real_date(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _quote_currency(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip().upper()
+        if v not in QUOTE_CURRENCIES:
+            raise ValueError(f"Tiền tệ hỗ trợ: {', '.join(sorted(QUOTE_CURRENCIES))}")
+        return v
+
+    @field_validator("incoterm")
+    @classmethod
+    def _quote_incoterm(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip().upper()
+        if v not in INCOTERM_OPTIONS:
+            raise ValueError("Incoterm không hợp lệ")
+        return v
+
+    @field_validator("fx_rates")
+    @classmethod
+    def _quote_fx(cls, v: dict[str, float] | None) -> dict[str, float] | None:
+        if v is None:
+            return v
+        out: dict[str, float] = {}
+        for key, value in v.items():
+            code = str(key).strip().upper()
+            if code and float(value) > 0:
+                out[code] = float(value)
+        return out
+
+
+class QuoteOut(CamelModel):
+    id: str
+    shipment_id: str | None = None
+    customer: str
+    contact_id: str = ""
+    sales_name: str = ""
+    sales_initials: str = ""
+    incoterm: str = "FOB"
+    mode: str = "FCL"
+    containers: list[ContainerLine] = []
+    truck: str = ""
+    gross_weight: float = 0
+    cbm: float = 0
+    origin: str = ""
+    origin_port_code: str = ""
+    destination: str = ""
+    destination_port_code: str = ""
+    carrier: str = ""
+    etd: str = ""
+    transit_time: str = ""
+    schedule: str = ""
+    free_time: str = ""
+    payment_terms: str = ""
+    valid_until: str = ""
+    currency: str = "VND"
+    fx_rates: dict[str, float] = {}
+    discount_type: str = "percent"
+    discount_value: float = 0
+    vat_rate: float = 0
+    vat_scope: str = "all"
+    remarks: str = ""
+    remarks_manual: bool = False
+    status: str = "draft"
+    version: int = 1
+    created_at: str = ""
+    updated_at: str = ""
+    created_by: str = ""
+    lines: list[QuoteLineOut] = []
+    subtotal_by_currency: dict[str, float] = {}
+    subtotal_vnd: float = 0
+    discount_amount_vnd: float = 0
+    vat_base_vnd: float = 0
+    vat_amount_vnd: float = 0
+    total_vnd: float = 0
+    warnings: list[str] = []
+    incoterm_matrix: dict[str, Any] = {}
+
+
+class QuoteVersionOut(CamelModel):
+    id: int
+    version: int
+    snapshot: dict[str, Any] = {}
+    note: str = ""
+    created_at: str = ""
+    created_by: str = ""
+
+
+class FxRateOut(CamelModel):
+    code: str
+    name: str
+    rate_to_vnd: float
+    updated_at: str = ""
+
+
+class FxRateUpdate(CamelModel):
+    rate_to_vnd: float = Field(gt=0)
+    name: str | None = None
+
+
+
+
 
 # ---------------- Carriers, claims, debit notes, workflows, vision ----------------
 

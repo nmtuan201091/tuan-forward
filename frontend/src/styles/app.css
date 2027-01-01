@@ -1305,3 +1305,16 @@ html[data-theme="dark"] .notif-count {
   align-items: baseline;
   gap: 8px;
 }
+
+.quote-print { margin-top: 18px; }
+.quote-print-head { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid var(--text); padding-bottom: 12px; margin-bottom: 14px; }
+.quote-lines-table .input { min-width: 70px; }
+.quote-lines-table td:first-child { min-width: 120px; }
+.quick-inline { display: inline-flex; gap: 4px; margin-top: 4px; }
+.row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  .sidebar, .topbar, .no-print, .app-shell > .sidebar, .app-shell > .topbar { display: none !important; }
+  .app-shell, .main, .page { display: block !important; padding: 0 !important; margin: 0 !important; }
+  .quote-print { border: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+}

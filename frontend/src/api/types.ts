@@ -907,3 +907,140 @@ export interface DocumentSuggestions {
   suggested: DocumentSuggestion[];
   warnings: string[];
 }
+
+/* ---------------- Quote engine (P0) ---------------- */
+export interface QuoteLine {
+  id: string;
+  segment: "origin" | "freight" | "destination";
+  description: string;
+  qty: number;
+  unit: string;
+  currency: string;
+  unitPrice: number;
+  responsibility: "seller" | "buyer";
+  optional: boolean;
+  incoterm: string;
+  sortOrder: number;
+  amount: number;
+}
+
+export interface QuoteLineInput {
+  segment: "origin" | "freight" | "destination";
+  description: string;
+  qty: number;
+  unit: string;
+  currency: string;
+  unitPrice: number;
+  responsibility: "seller" | "buyer";
+  optional: boolean;
+  incoterm: string;
+  sortOrder: number;
+}
+
+export interface QuoteIncotermMatrix {
+  incoterm: string;
+  seller: string[];
+  buyer: string[];
+  insurance: "seller" | "buyer";
+  riskTransfer: string;
+}
+
+export interface Quote {
+  id: string;
+  shipmentId: string | null;
+  customer: string;
+  contactId: string;
+  salesName: string;
+  salesInitials: string;
+  incoterm: string;
+  mode: string;
+  containers: { type: string; quantity: number }[];
+  truck: string;
+  grossWeight: number;
+  cbm: number;
+  origin: string;
+  originPortCode: string;
+  destination: string;
+  destinationPortCode: string;
+  carrier: string;
+  etd: string;
+  transitTime: string;
+  schedule: string;
+  freeTime: string;
+  paymentTerms: string;
+  validUntil: string;
+  currency: string;
+  fxRates: Record<string, number>;
+  discountType: "percent" | "amount";
+  discountValue: number;
+  vatRate: number;
+  vatScope: "all" | "vnd";
+  remarks: string;
+  remarksManual: boolean;
+  status: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  lines: QuoteLine[];
+  subtotalByCurrency: Record<string, number>;
+  subtotalVnd: number;
+  discountAmountVnd: number;
+  vatBaseVnd: number;
+  vatAmountVnd: number;
+  totalVnd: number;
+  warnings: string[];
+  incotermMatrix: QuoteIncotermMatrix;
+}
+
+export interface QuoteInput {
+  shipmentId?: string | null;
+  customer: string;
+  contactId?: string;
+  salesName?: string;
+  salesInitials?: string;
+  incoterm: string;
+  mode: string;
+  containers?: { type: string; quantity: number }[];
+  truck?: string;
+  grossWeight?: number;
+  cbm?: number;
+  origin: string;
+  originPortCode: string;
+  destination: string;
+  destinationPortCode: string;
+  carrier: string;
+  etd: string;
+  transitTime: string;
+  schedule: string;
+  freeTime: string;
+  paymentTerms: string;
+  validUntil: string;
+  currency: string;
+  fxRates?: Record<string, number>;
+  discountType: "percent" | "amount";
+  discountValue: number;
+  vatRate: number;
+  vatScope: "all" | "vnd";
+  remarks: string;
+  remarksManual: boolean;
+  lines: QuoteLineInput[];
+  expectedVersion?: number;
+  status?: string;
+}
+
+export interface QuoteVersion {
+  id: number;
+  version: number;
+  snapshot: unknown;
+  note: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface FxRate {
+  code: string;
+  name: string;
+  rateToVnd: number;
+  updatedAt: string;
+}

@@ -215,6 +215,85 @@ class DebitNote(Base):
     audit_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
 
 
+class Quote(Base):
+    __tablename__ = "quotes"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    shipment_id: Mapped[str | None] = mapped_column(String(40), ForeignKey("shipments.id", ondelete="SET NULL"), nullable=True, index=True)
+    customer: Mapped[str] = mapped_column(String(200), default="")
+    contact_id: Mapped[str] = mapped_column(String(40), default="")
+    sales_name: Mapped[str] = mapped_column(String(160), default="")
+    sales_initials: Mapped[str] = mapped_column(String(12), default="")
+    incoterm: Mapped[str] = mapped_column(String(10), default="FOB")
+    mode: Mapped[str] = mapped_column(String(30), default="FCL")
+    containers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    truck: Mapped[str] = mapped_column(String(80), default="")
+    gross_weight: Mapped[float] = mapped_column(Float, default=0)
+    cbm: Mapped[float] = mapped_column(Float, default=0)
+    origin: Mapped[str] = mapped_column(String(200), default="")
+    origin_port_code: Mapped[str] = mapped_column(String(12), default="")
+    destination: Mapped[str] = mapped_column(String(200), default="")
+    destination_port_code: Mapped[str] = mapped_column(String(12), default="")
+    carrier: Mapped[str] = mapped_column(String(160), default="")
+    etd: Mapped[str] = mapped_column(String(20), default="")
+    transit_time: Mapped[str] = mapped_column(String(80), default="")
+    schedule: Mapped[str] = mapped_column(String(200), default="")
+    free_time: Mapped[str] = mapped_column(String(80), default="")
+    payment_terms: Mapped[str] = mapped_column(String(200), default="")
+    valid_until: Mapped[str] = mapped_column(String(20), default="")
+    currency: Mapped[str] = mapped_column(String(10), default="VND")
+    fx_rates: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    discount_type: Mapped[str] = mapped_column(String(20), default="percent")
+    discount_value: Mapped[float] = mapped_column(Float, default=0)
+    vat_rate: Mapped[float] = mapped_column(Float, default=0)
+    vat_scope: Mapped[str] = mapped_column(String(10), default="all")
+    remarks: Mapped[str] = mapped_column(Text, default="")
+    remarks_manual: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    updated_at: Mapped[str] = mapped_column(String(30), default="")
+    created_by: Mapped[str] = mapped_column(String(160), default="")
+
+
+class QuoteLine(Base):
+    __tablename__ = "quote_lines"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    quote_id: Mapped[str] = mapped_column(String(80), ForeignKey("quotes.id", ondelete="CASCADE"), index=True)
+    segment: Mapped[str] = mapped_column(String(20), default="freight")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    qty: Mapped[float] = mapped_column(Float, default=1)
+    unit: Mapped[str] = mapped_column(String(40), default="")
+    currency: Mapped[str] = mapped_column(String(10), default="VND")
+    unit_price: Mapped[float] = mapped_column(Float, default=0)
+    responsibility: Mapped[str] = mapped_column(String(10), default="seller")
+    optional: Mapped[bool] = mapped_column(Boolean, default=False)
+    incoterm: Mapped[str] = mapped_column(String(10), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class QuoteVersion(Base):
+    __tablename__ = "quote_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quote_id: Mapped[str] = mapped_column(String(80), ForeignKey("quotes.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[str] = mapped_column(String(30), default="")
+    created_by: Mapped[str] = mapped_column(String(160), default="")
+
+
+class FxRate(Base):
+    __tablename__ = "fx_rates"
+
+    code: Mapped[str] = mapped_column(String(10), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    rate_to_vnd: Mapped[float] = mapped_column(Float, default=1)
+    updated_at: Mapped[str] = mapped_column(String(30), default="")
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { apiDownload } from "../api/client";
 import {
   useAddPayment,
@@ -57,7 +58,9 @@ function quoteStatusLabel(status: string): string {
 const DATE_RE = /^\d{2}\/\d{2}\/\d{4}$/;
 
 function todayVi(): string {
-  return new Date().toLocaleDateString("vi-VN");
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
 function ocrProviderLabel(provider: string, confidence: number | null): string {
@@ -597,6 +600,9 @@ export function ShipmentDetailPanel({
 
         {tab === "quote" && (
           <>
+            <div className="page-actions" style={{ marginBottom: 10 }}>
+              <Link className="btn btn-primary btn-sm" to={`/quotes/new?shipmentId=${encodeURIComponent(shipmentId)}`}>{t("Mở Quote Workbench", "Open Quote Workbench")}</Link>
+            </div>
             <div className="mini-stats">
               <div><span>{t("Trạng thái báo giá", "Quote status")}</span><strong>{quoteStatusLabel(d.quoteStatus)}</strong></div>
               <div><span>{t("Tổng giá trị", "Total value")}</span><strong>{formatVnd(d.quoteAmount)}</strong></div>

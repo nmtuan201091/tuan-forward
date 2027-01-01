@@ -10,6 +10,8 @@ const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ 
 const ShipmentsPage = lazy(() => import("./pages/ShipmentsPage").then((m) => ({ default: m.ShipmentsPage })));
 const DocsPage = lazy(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
 const VisionPage = lazy(() => import("./pages/VisionPage").then((m) => ({ default: m.VisionPage })));
+const QuotesPage = lazy(() => import("./pages/QuotesPage").then((m) => ({ default: m.QuotesPage })));
+const QuoteWorkbenchPage = lazy(() => import("./pages/QuoteWorkbenchPage").then((m) => ({ default: m.QuoteWorkbenchPage })));
 const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
 const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ default: m.CarriersPage })));
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
@@ -41,6 +43,8 @@ export const router = createBrowserRouter([
       { path: "shipments", element: page(<ShipmentsPage />) },
       { path: "docs", element: page(<DocsPage />) },
       { path: "vision", element: page(<VisionPage />) },
+      { path: "quotes", element: page(<QuotesPage />) },
+      { path: "quotes/:quoteId", element: page(<QuoteWorkbenchPage />) },
       { path: "audit", element: page(<AuditPage />) },
       { path: "carriers", element: page(<CarriersPage />) },
       { path: "contacts", element: page(<ContactsPage />) },
