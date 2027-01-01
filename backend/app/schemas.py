@@ -1173,6 +1173,11 @@ class WorkflowOut(CamelModel):
     sample_logs: list[str] = []
     event: str = "manual"
     steps: list[dict[str, Any]] = []
+    input_schema: dict[str, Any] = {}
+    output_schema: dict[str, Any] = {}
+    risk_level: str = "medium"
+    skill: str = ""
+    subagent: str = ""
 
 
 class WorkflowUpdate(CamelModel):

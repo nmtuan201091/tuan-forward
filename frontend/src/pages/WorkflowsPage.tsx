@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useRunWorkflow, useShipmentsInfinite, useUpdateWorkflow, useWorkflowRunsFor, useWorkflows } from "../api/hooks";
 import type { Workflow } from "../api/types";
@@ -146,6 +147,12 @@ export function WorkflowsPage() {
         <Banner kind="info">{t("Bạn đang ở vai trò Nhân viên — được xem và chạy thử, không được bật/tắt quy trình.", "You are in the Staff role — you can view and test-run workflows, but cannot enable/disable them.")}</Banner>
       )}
 
+      <div className="page-actions" style={{ marginBottom: 12 }}>
+        <Link to="/workflows/history" className="btn btn-outline">{t("Lịch sử & báo cáo workflow", "Workflow history & reports")}</Link>
+      </div>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="cell-sub">{t("Contract hiển thị theo từng workflow; lịch sử cho phép lọc riskLevel, xuất JSON và admin xoá bản chạy.", "Contracts shown per workflow; history filters by riskLevel, exports JSON and lets admins delete runs.")}</div>
+      </div>
       <GmailCard provider="gmail" />
       <GmailCard provider="outlook" />
 
@@ -164,6 +171,14 @@ export function WorkflowsPage() {
                   {wf.name}
                 </h2>
                 <p className="cell-sub">{t("Trigger:", "Trigger:")} {wf.trigger}</p>
+                <div className="wf-contract">
+                  <span className={`badge ${wf.riskLevel === "high" ? "badge-danger" : wf.riskLevel === "low" ? "badge-ok" : "badge-warn"}`}>risk: {wf.riskLevel ?? "medium"}</span>
+                  {wf.skill && <span className="badge badge-neutral">skill: {wf.skill}</span>}
+                  {wf.subagent && <span className="badge badge-neutral">subagent: {wf.subagent}</span>}
+                  <details><summary>{t("Input / Output schema", "Input / Output schema")}</summary>
+                    <pre className="wf-schema">{JSON.stringify({ input: wf.inputSchema ?? {}, output: wf.outputSchema ?? {} }, null, 2)}</pre>
+                  </details>
+                </div>
               </div>
               <div className="wf-actions">
                 <button

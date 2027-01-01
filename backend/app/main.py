@@ -2346,6 +2346,17 @@ def list_workflow_runs(
     ).all()
 
 
+@app.delete("/workflow-runs/{run_id}", status_code=204)
+def delete_workflow_run(run_id: str, db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    run = db.get(models.WorkflowRun, run_id)
+    if run is None:
+        raise HTTPException(404, "Không tìm thấy lần chạy workflow.")
+    db.delete(run)
+    log_audit(db, admin, "Xoá lần chạy workflow", "workflow_run", run_id, {"workflowId": run.workflow_id, "status": run.status})
+    db.commit()
+    return Response(status_code=204)
+
+
 @app.get("/workflows/{workflow_id}/runs", response_model=list[schemas.WorkflowRunDetailOut])
 def list_runs_for_workflow(
     workflow_id: str,

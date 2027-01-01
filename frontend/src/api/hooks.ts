@@ -1278,3 +1278,11 @@ export function useUpdateQuoteRequest() {
 export function useParseInquiry() {
   return useMutation({ mutationFn: (text: string) => apiPost<InquiryParseResult>("/ai/parse-inquiry", { text }) });
 }
+
+export function useDeleteWorkflowRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => apiDelete(`/workflow-runs/${encodeURIComponent(runId)}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.workflowRuns }),
+  });
+}

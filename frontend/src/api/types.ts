@@ -521,6 +521,11 @@ export interface Workflow {
   sampleLogs: string[];
   event?: string;
   steps?: WorkflowStepDef[];
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  riskLevel?: string;
+  skill?: string;
+  subagent?: string;
 }
 
 export interface WorkflowRunStep {

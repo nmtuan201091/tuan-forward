@@ -332,6 +332,11 @@ class Workflow(Base):
     sample_logs: Mapped[list[str]] = mapped_column(JSON, default=list)
     event: Mapped[str] = mapped_column(String(60), default="manual", server_default="manual")
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=sa_text("'[]'"))
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=lambda: {"type": "object", "properties": {"shipmentId": {"type": "string"}}}, server_default=sa_text("'{}'"))
+    output_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=lambda: {"type": "object", "properties": {"summary": {"type": "string"}}}, server_default=sa_text("'{}'"))
+    risk_level: Mapped[str] = mapped_column(String(20), default="medium", server_default="medium")
+    skill: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    subagent: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class WorkflowRun(Base):

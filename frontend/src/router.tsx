@@ -21,6 +21,7 @@ const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default:
 const CarriersPage = lazy(() => import("./pages/CarriersPage").then((m) => ({ default: m.CarriersPage })));
 const ContactsPage = lazy(() => import("./pages/ContactsPage").then((m) => ({ default: m.ContactsPage })));
 const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })));
+const WorkflowHistoryPage = lazy(() => import("./pages/WorkflowHistoryPage").then((m) => ({ default: m.WorkflowHistoryPage })));
 const TrashPage = lazy(() => import("./pages/TrashPage").then((m) => ({ default: m.TrashPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
 
@@ -63,6 +64,7 @@ export const router = createBrowserRouter([
       { path: "carriers", element: page(<CarriersPage />) },
       { path: "contacts", element: page(<ContactsPage />) },
       { path: "workflows", element: page(<WorkflowsPage />) },
+      { path: "workflows/history", element: page(<WorkflowHistoryPage />) },
       { path: "trash", element: page(<TrashPage />) },
       { path: "users", element: page(<UsersPage />) },
     ],
