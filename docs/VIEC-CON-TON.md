@@ -475,3 +475,15 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   ```
   Hoặc admin dùng `/tools` → **Import danh mục HS (ECUS)** / API `POST /hs-codes/import`.
 - Lưu ý: file dữ liệu không commit (dependency ngoài repo, 31 MB, dữ liệu tham khảo có thể thay đổi); cần copy file/import khi deploy máy mới. Chính sách/mô tả EN của mã ECUS có thể trống — cần đối chiếu văn bản hiện hành.
+
+### Đối chiếu lại ECUS (02/01/2027)
+
+- Đối chiếu trực tiếp workbook ECUS `BT2026` với `knowledge/ecus_hs.json`:
+  - 11.871 mã trong workbook / 11.871 mã trong JSON; **0 missing, 0 extra**.
+  - Thuế MFN, VAT, ACFTA, ATIGA, RCEP, TTĐB: **0 mismatch**.
+  - Mô tả VI có 11.871/11.871; mô tả EN 11.414/11.871; policy VI 7.928/11.871.
+- File đã được copy vào Docker API:
+  - `/app/knowledge/ecus_hs.json` (22 MB)
+  - `/app/knowledge/ecus_hs_2026.xlsx` (31 MB)
+- Kiểm tra API sau rebuild: `GET /hs-codes` = **11.882 entries** (11.871 ECUS + 12 curated − trùng); `GET /hs-codes/8504.23.10/tax` → MFN 5%, VAT 8%, ACFTA/ATIGA/RCEP 0%.
+- Lưu ý: chưa có thông tin server remote/SSH trong repo; đã verify trên Docker local (`logisticweb-api-1`). Nếu deploy VPS riêng cần copy 2 file knowledge + rebuild image hoặc upload qua `/tools` / `POST /hs-codes/import`.

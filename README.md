@@ -460,3 +460,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 - Đã tải file ECUS 2026 và import local: ~11.882 mã HS (file Excel 31 MB + JSON generated được gitignore); adapter đọc sheet BT2026 (MFN/VAT/ACFTA/ATIGA/RCEP/TTĐB/policy).
 - Test isolated khỏi dataset local; backend **191 passed** SQLite/PostgreSQL. Cách tải/import lại xem `docs/VIEC-CON-TON.md`.
+
+## ECUS reconciliation (02/01/2027)
+
+- Workbook BT2026 ↔ JSON: 11.871 mã, 0 missing/extra, 0 tax mismatch (MFN/VAT/ACFTA/ATIGA/RCEP/TTĐB).
+- Copied to local Docker API `/app/knowledge` (22 MB JSON + 31 MB xlsx); API `/hs-codes` = 11.882 entries; tax lookup verified.
