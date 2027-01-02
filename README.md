@@ -441,3 +441,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 ## P1 — OCR approval/map vào lô đợt 6 (01/01/2027)
 
 - Migration 29 OCR approval fields; `approve-ocr` API maps invoiceNo/amount/hsCode/grossKg/cbm/cargo; UI button + badge; tests 189; typecheck/build/E2E PASS.
+
+## P1 — SEO pre-render đợt 7 (02/01/2027)
+
+- Build script SSR/prerender `/site`, `/quote-request`; meta title/description/canonical/OG/Twitter/hreflang; robots.txt + sitemap.xml; Nginx routes riêng; hỗ trợ `?lang=vi|en`.
+- `npm run build` PASS. Production cần đặt `VITE_SITE_URL` là domain thật trước khi build.

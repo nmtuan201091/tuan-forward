@@ -7,6 +7,8 @@ const LANG_EVENT = "logiai-lang-change";
 
 function readStored(): Lang {
   try {
+    const param = new URLSearchParams(window.location.search).get("lang");
+    if (param === "en" || param === "vi") return param;
     return localStorage.getItem(LANG_KEY) === "en" ? "en" : "vi";
   } catch {
     return "vi";

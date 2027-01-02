@@ -512,3 +512,7 @@ cd backend
 ## 29. OCR approval đợt 6 (01/01/2027)
 
 - Migration 29 OCR approval fields; approve-ocr endpoint; tests; full 189 passed.
+
+## 30. SEO prerender public pages (02/01/2027)
+
+- Frontend build: SSR/prerender `/site`, `/quote-request`, sitemap/robots/OG/hreflang; nginx static locations.

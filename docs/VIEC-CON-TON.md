@@ -419,3 +419,18 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - HS đầy đủ + rule engine AD/safeguard/C/O rules.
   - UI duyệt OCR sửa từng trường bằng RHF (hiện duyệt nguyên fields hiện có; API đã hỗ trợ payload fields tùy chỉnh).
   - Zalo/SMS/zh bỏ qua theo yêu cầu; Vitest/RTL tùy chọn.
+
+## P1 — SEO thực sự: pre-render /site /quote-request (02/01/2027)
+
+- **Đã xong**:
+  - Script `frontend/scripts/prerender.mjs` chạy sau `vite build`: SSR React (`renderToString`) cho `/site` và `/quote-request` bằng Vite SSR loader + `scripts/ssr-entry.tsx`, ghi `dist/site/index.html`, `dist/quote-request/index.html`; body HTML có nội dung thật ngay cả trước khi JS chạy.
+  - Meta SEO từng route: title, description, robots index/follow, canonical, OG (type/site_name/title/description/url/locale), Twitter card, hreflang `vi`/`en`/`x-default`; trang nội bộ giữ `noindex,nofollow` (index.html gốc).
+  - `readLang()` hỗ trợ `?lang=vi|en` để alternate hreflang hoạt động; ngôn ngữ vẫn lưu localStorage.
+  - Build sinh `dist/robots.txt` (allow public, disallow dashboard/quotes/leads/users) và `dist/sitemap.xml`.
+  - Nginx: location riêng `/site`, `/quote-request` phục vụ file pre-render; SPA fallback giữ nguyên cho route nội bộ.
+  - `VITE_SITE_URL` (mặc định `https://tunforwarder.example`) dùng cho canonical/sitemap/OG — **cần đặt domain thật khi build production**.
+  - `npm run build` PASS (gồm typecheck + vite build + prerender).
+- **Còn lại P1**:
+  - HS đầy đủ + rule engine AD/safeguard/C/O rules.
+  - UI duyệt OCR sửa từng trường bằng RHF (API đã hỗ trợ payload fields tùy chỉnh).
+  - Zalo/SMS/zh bỏ qua theo yêu cầu; Vitest/RTL tùy chọn.
