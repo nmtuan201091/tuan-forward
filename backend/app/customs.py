@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from . import hs_catalog
-from .route_docs import resolve_country
+from .route_docs import _country_from_text, _norm, resolve_country
 
 # Hồ sơ thuế curated cho các mã HS mẫu trong app; cần đối chiếu biểu thuế hiện hành trước khi khai.
 TAX_PROFILES: dict[str, dict[str, Any]] = {
@@ -58,6 +58,56 @@ def _fta_key(co_form: str, origin_country: str, destination_country: str) -> str
     return None
 
 
+ASEAN_COUNTRIES = {"viet nam", "singapore", "thailand", "malaysia", "indonesia", "philippines", "brunei", "cambodia", "lao", "laos", "myanmar"}
+RCEP_COUNTRIES = ASEAN_COUNTRIES | {"trung quoc", "nhat ban", "han quoc", "uc", "new zealand", "australia", "japan", "korea"}
+ALLOWED_ORIGIN_CRITERIA = {"WO", "PE", "RVC40", "RVC40+CTH", "CTH", "CTC", "RVC"}
+AD_SAFEGUARD_NOTES: dict[str, str] = {
+    "7208": "Mặt hàng thép cán phẳng có thể thuộc diện AD/safeguard — bắt buộc tra cứu quyết định áp dụng hiện hành trước khi tính thuế.",
+    "7209": "Mặt hàng thép cán phẳng có thể thuộc diện AD/safeguard — kiểm tra quyết định hiện hành.",
+    "7210": "Mặt hàng thép cán phẳng có thể thuộc diện AD/safeguard — kiểm tra quyết định hiện hành.",
+    "7606": "Nhôm tấm/lá có thể thuộc diện AD/safeguard — kiểm tra quyết định hiện hành.",
+}
+
+
+def co_eligibility(origin: str = "", destination: str = "", co_form: str = "", origin_criteria: str = "") -> dict[str, Any]:
+    oc = _country_from_text(origin); dc = _country_from_text(destination)
+    on, dn = _norm(oc), _norm(dc)
+    form = (co_form or "").strip().upper()
+    warnings: list[str] = []
+    valid = True
+    reason = ""
+    suggested: list[str] = []
+    if on in ASEAN_COUNTRIES and dn in ASEAN_COUNTRIES and on != dn:
+        suggested.append("D")
+    if (on in ("trung quoc", "china", "trung hoa") and dn in ASEAN_COUNTRIES) or (dn in ("trung quoc", "china", "trung hoa") and on in ASEAN_COUNTRIES):
+        suggested.append("E")
+    if on in RCEP_COUNTRIES and dn in RCEP_COUNTRIES:
+        suggested.append("RCEP")
+    if not form:
+        return {"origin": oc, "destination": dc, "suggested_forms": suggested, "valid": False, "reason": "Chưa chọn mẫu C/O.", "warnings": ["Chọn mẫu C/O để kiểm tra quyền ưu đãi."], "origin_criteria": origin_criteria}
+    if form in ("D", "ATIGA"):
+        if not (on in ASEAN_COUNTRIES and dn in ASEAN_COUNTRIES):
+            valid = False; reason = "Form D (ATIGA) chỉ áp dụng tuyến nội khối ASEAN."
+    elif form in ("E", "ACFTA"):
+        if not ((on in ("trung quoc", "china", "trung hoa") and dn in ASEAN_COUNTRIES) or (dn in ("trung quoc", "china", "trung hoa") and on in ASEAN_COUNTRIES)):
+            valid = False; reason = "Form E (ACFTA) chỉ áp dụng tuyến Trung Quốc ↔ ASEAN."
+    elif form == "RCEP":
+        if not (on in RCEP_COUNTRIES and dn in RCEP_COUNTRIES):
+            valid = False; reason = "RCEP chỉ áp dụng giữa các thành viên RCEP."
+    else:
+        valid = False; reason = "Mẫu C/O chưa được hỗ trợ trong rule engine."
+    criteria = (origin_criteria or "").strip().upper()
+    if criteria and criteria not in ALLOWED_ORIGIN_CRITERIA:
+        valid = False; reason = (reason + " " if reason else "") + "Tiêu chí xuất xứ không hợp lệ (WO/PE/RVC40/CTH/CTC)."
+    if valid and not criteria:
+        warnings.append("Chưa nhập tiêu chí xuất xứ; cần xác nhận RVC/CTH/WO trước khi phát hành C/O.")
+    if valid and not (oc and dc):
+        valid = False; reason = "Chưa xác định quốc gia xuất xứ/điểm đến."
+    if valid:
+        reason = f"Đủ điều kiện tuyến cho C/O {form} (cần xác nhận quy tắc xuất xứ và chứng từ)."
+    return {"origin": oc, "destination": dc, "suggested_forms": suggested, "valid": valid, "reason": reason, "warnings": warnings, "origin_criteria": criteria}
+
+
 def calculate_landed_tax(
     hs_code: str,
     customs_value_vnd: float,
@@ -66,39 +116,59 @@ def calculate_landed_tax(
     co_form: str = "",
     other_fees_vnd: float = 0,
     quantity: float = 1,
+    origin_criteria: str = "",
+    ad_rate: float = 0,
+    safeguard_rate: float = 0,
 ) -> dict[str, Any]:
     profile = tax_profile(hs_code)
     fta = _fta_key(co_form, origin, destination)
+    co_info = co_eligibility(origin, destination, co_form, origin_criteria)
     duty_rate = profile.get(fta) if fta else profile.get("mfn", 10.0)
     if duty_rate is None:
         duty_rate = profile.get("mfn", 10.0)
     warnings: list[str] = []
     if not profile.get("found"):
         warnings.append(profile.get("note", "Mã HS chưa có hồ sơ thuế chính xác; kết quả chỉ tham khảo."))
-    if fta and duty_rate == profile.get("mfn"):
+    co_valid = bool(co_info["valid"]) if co_form else False
+    if co_form and not co_valid:
+        duty_rate = profile.get("mfn", 10.0)
+        warnings.append(co_info.get("reason") or "C/O không đủ điều kiện; áp dụng MFN.")
+    if co_info.get("warnings"):
+        warnings.extend(co_info["warnings"])
+    if fta and co_valid and duty_rate == profile.get("mfn"):
         warnings.append("C/O chưa làm thay đổi thuế suất (hoặc FTA không áp dụng cho mã này).")
     value = max(0.0, float(customs_value_vnd or 0))
     other = max(0.0, float(other_fees_vnd or 0))
     duty = value * float(duty_rate or 0) / 100.0
+    anti_dumping = value * max(0.0, float(ad_rate or 0)) / 100.0
+    safeguard = value * max(0.0, float(safeguard_rate or 0)) / 100.0
     excise_rate = float(profile.get("excise") or 0)
-    excise = (value + duty) * excise_rate / 100.0 if excise_rate else 0.0
+    excise = (value + duty + anti_dumping + safeguard) * excise_rate / 100.0 if excise_rate else 0.0
     vat_rate = float(profile.get("vat") or 0)
-    vat = (value + duty + excise + other) * vat_rate / 100.0
-    tax_total = duty + excise + vat
+    vat = (value + other + duty + anti_dumping + safeguard + excise) * vat_rate / 100.0
+    tax_total = duty + anti_dumping + safeguard + excise + vat
     total = value + other + tax_total
+    remedy_notes = [note for prefix, note in AD_SAFEGUARD_NOTES.items() if profile["code"].replace(".", "").startswith(prefix)]
     return {
         "hs_code": profile["code"],
         "profile_found": bool(profile.get("found")),
         "origin": origin,
         "destination": destination,
         "co_form": (co_form or "").upper(),
-        "fta_applied": fta or "mfn",
+        "co_valid": co_valid,
+        "co_reason": co_info.get("reason", ""),
+        "origin_criteria": co_info.get("origin_criteria", ""),
+        "fta_applied": (fta if co_valid else "mfn") or "mfn",
         "duty_rate": duty_rate,
+        "ad_rate": max(0.0, float(ad_rate or 0)),
+        "safeguard_rate": max(0.0, float(safeguard_rate or 0)),
         "excise_rate": excise_rate,
         "vat_rate": vat_rate,
         "customs_value_vnd": round(value, 2),
         "other_fees_vnd": round(other, 2),
         "import_duty_vnd": round(duty, 2),
+        "ad_duty_vnd": round(anti_dumping, 2),
+        "safeguard_duty_vnd": round(safeguard, 2),
         "excise_tax_vnd": round(excise, 2),
         "vat_vnd": round(vat, 2),
         "total_tax_vnd": round(tax_total, 2),
@@ -106,6 +176,7 @@ def calculate_landed_tax(
         "unit_landed_vnd": round(total / quantity, 2) if quantity and quantity > 0 else round(total, 2),
         "quantity": quantity,
         "warnings": warnings,
+        "trade_remedy_notes": remedy_notes,
         "source": profile.get("source", hs_catalog.SOURCE_URL),
         "disclaimer": "Kết quả tham khảo, không phải kết luận pháp lý; đối chiếu biểu thuế và chính sách hiện hành trước khi khai báo.",
     }

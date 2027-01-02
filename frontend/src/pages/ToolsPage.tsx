@@ -14,6 +14,9 @@ export function ToolsPage() {
   const [value, setValue] = useState(1000000);
   const [origin, setOrigin] = useState("Trung Quốc");
   const [coForm, setCoForm] = useState("E");
+  const [originCriteria, setOriginCriteria] = useState("RVC40");
+  const [adRate, setAdRate] = useState(0);
+  const [safeguardRate, setSafeguardRate] = useState(0);
   const [taxResult, setTaxResult] = useState<LandedTaxResult | null>(null);
   const [productName, setProductName] = useState("Dây cáp điện có đầu nối");
   const [providedDocs, setProvidedDocs] = useState("");
@@ -25,7 +28,7 @@ export function ToolsPage() {
 
   const runTax = async () => {
     setError(null); setBusy(true);
-    try { setTaxResult(await landedTax.mutateAsync({ hsCode: hs, customsValueVnd: value, origin, destination: "Việt Nam", coForm, quantity: 1 })); }
+    try { setTaxResult(await landedTax.mutateAsync({ hsCode: hs, customsValueVnd: value, origin, destination: "Việt Nam", coForm, quantity: 1, originCriteria, adRate, safeguardRate })); }
     catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
   const runCompliance = async () => {
@@ -52,17 +55,24 @@ export function ToolsPage() {
             <label className="field"><span>{t("Trị giá tính thuế (VND)", "Customs value (VND)")}</span><input className="input" aria-label="Customs value" type="number" min={0} value={value} onChange={(e) => setValue(Number(e.target.value))} /></label>
             <label className="field"><span>{t("Xuất xứ", "Origin")}</span><input className="input" aria-label="Origin" value={origin} onChange={(e) => setOrigin(e.target.value)} /></label>
             <label className="field"><span>C/O</span><select className="input" aria-label="C/O form" value={coForm} onChange={(e) => setCoForm(e.target.value)}><option value="">MFN</option><option value="D">Form D (ATIGA)</option><option value="E">Form E (ACFTA)</option><option value="RCEP">RCEP</option></select></label>
+            <label className="field"><span>{t("Tiêu chí xuất xứ", "Origin criteria")}</span><input className="input" aria-label="Origin criteria" value={originCriteria} onChange={(e) => setOriginCriteria(e.target.value)} placeholder="RVC40" /></label>
+            <label className="field"><span>AD %</span><input className="input" aria-label="Anti-dumping rate" type="number" min={0} value={adRate} onChange={(e) => setAdRate(Number(e.target.value))} /></label>
+            <label className="field"><span>Safeguard %</span><input className="input" aria-label="Safeguard rate" type="number" min={0} value={safeguardRate} onChange={(e) => setSafeguardRate(Number(e.target.value))} /></label>
           </div>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void runTax()}>{t("Tính thuế", "Calculate")}</button>
           {taxResult && (
             <div className="tool-result">
               <div className="mini-stats">
                 <div><span>{t("Thuế NK", "Import duty")} ({taxResult.dutyRate}%)</span><strong>{formatVnd(taxResult.importDutyVnd)}</strong></div>
+                <div><span>AD ({taxResult.adRate}%)</span><strong>{formatVnd(taxResult.adDutyVnd)}</strong></div>
+                <div><span>Safeguard ({taxResult.safeguardRate}%)</span><strong>{formatVnd(taxResult.safeguardDutyVnd)}</strong></div>
                 <div><span>{t("Thuế TTĐB", "Excise")}</span><strong>{formatVnd(taxResult.exciseTaxVnd)}</strong></div>
                 <div><span>VAT ({taxResult.vatRate}%)</span><strong>{formatVnd(taxResult.vatVnd)}</strong></div>
                 <div><span>{t("Tổng landed", "Total landed")}</span><strong>{formatVnd(taxResult.totalLandedVnd)}</strong></div>
               </div>
-              <p className="cell-sub">{taxResult.ftaApplied.toUpperCase()} · {taxResult.disclaimer}</p>
+              <p className="cell-sub">{taxResult.ftaApplied.toUpperCase()} · C/O valid: {taxResult.coValid ? "yes" : "no"} · {taxResult.coReason}</p>
+              {taxResult.tradeRemedyNotes.map((n) => <div key={n} className="banner banner-warn">{n}</div>)}
+              <p className="cell-sub">{taxResult.disclaimer}</p>
               {taxResult.warnings.map((w) => <div key={w} className="banner banner-warn">{w}</div>)}
             </div>
           )}

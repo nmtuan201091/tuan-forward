@@ -35,3 +35,33 @@ def test_ai_parse_inquiry_local(client, staff):
     assert fields["origin"] == "Việt Nam" and fields["destination"] == "Trung Quốc"
     assert fields["mode"] == "FCL" and fields["incoterm"] == "FOB" and fields["grossWeight"] == 1000 and fields["cbm"] == 2
     assert r.json()["warnings"] == []
+
+
+def test_customs_rule_engine_co_eligibility_and_trade_remedies(client, staff):
+    # Form E cho Trung Quốc -> Việt Nam hợp lệ; Form D không hợp lệ -> fallback MFN
+    e = client.post("/customs/landed-tax", json={"hsCode": "8544.42.00", "customsValueVnd": 1000000, "origin": "Trung Quốc", "destination": "Việt Nam", "coForm": "E", "originCriteria": "RVC40"}, headers=staff).json()
+    assert e["coValid"] is True and e["dutyRate"] == 0 and e["ftaApplied"] == "acfta"
+    bad = client.post("/customs/landed-tax", json={"hsCode": "8544.42.00", "customsValueVnd": 1000000, "origin": "Trung Quốc", "destination": "Việt Nam", "coForm": "D"}, headers=staff).json()
+    assert bad["coValid"] is False and bad["dutyRate"] == 10 and bad["warnings"]
+    # AD + safeguard + VAT
+    ad = client.post("/customs/landed-tax", json={"hsCode": "8544.42.00", "customsValueVnd": 1000000, "origin": "Trung Quốc", "destination": "Việt Nam", "coForm": "E", "originCriteria": "RVC40", "adRate": 5, "safeguardRate": 2}, headers=staff).json()
+    assert ad["coValid"] is True and ad["adDutyVnd"] == 50000 and ad["safeguardDutyVnd"] == 20000
+    assert ad["vatVnd"] == 107000 and ad["totalLandedVnd"] == 1177000
+    el = client.post("/customs/co-eligibility", json={"origin": "Việt Nam", "destination": "Singapore", "coForm": "D", "originCriteria": "RVC40"}, headers=staff).json()
+    assert el["valid"] is True and "D" in el["suggestedForms"] and el["reason"]
+    assert client.post("/customs/co-eligibility", json={"origin": "Việt Nam", "destination": "Hoa Kỳ", "coForm": "E"}, headers=staff).json()["valid"] is False
+
+
+def test_hs_catalog_import_admin_and_lookup(client, admin, staff, monkeypatch, tmp_path):
+    from app.config import settings
+    path = tmp_path / "ecus_hs.json"
+    monkeypatch.setattr(settings, "rag_ecus_file", str(path))
+    csv_data = "code,description_vi,description_en\n9999.99.00,Mã HS nhập thử,Imported HS test\n"
+    assert client.post("/hs-codes/import", files={"file": ("ecus.csv", csv_data, "text/csv")}, headers=staff).status_code == 403
+    res = client.post("/hs-codes/import", files={"file": ("ecus.csv", csv_data, "text/csv")}, headers=admin)
+    assert res.status_code == 200, res.text
+    assert res.json()["imported"] == 1 and res.json()["total"] >= 1
+    assert path.exists()
+    got = client.get("/hs-codes/9999.99.00", headers=staff)
+    assert got.status_code == 200 and got.json()["found"] is True
+    assert client.post("/hs-codes/import", files={"file": ("bad.csv", "abc\n", "text/csv")}, headers=admin).status_code == 422

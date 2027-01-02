@@ -3937,6 +3937,19 @@ def list_hs_codes(_user=Depends(auth.get_current_user)):
     return hs_catalog.list_entries()
 
 
+@app.post("/hs-codes/import")
+async def import_hs_codes(file: UploadFile = File(...), db: Session = Depends(get_db), admin=Depends(auth.require_admin)):
+    data = await file.read()
+    try:
+        result = hs_catalog.ingest_ecus_bytes(file.filename or "upload.csv", data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    audit_id = str(result.get("file", "")).rsplit("/", 1)[-1][:78]
+    log_audit(db, admin, "Nhập danh mục HS", "hs_catalog", audit_id, {"imported": result.get("imported"), "updated": result.get("updated")})
+    db.commit()
+    return result
+
+
 @app.get("/hs-codes/{hs_code}/tax", response_model=schemas.HsTaxProfileOut)
 def get_hs_tax_profile(hs_code: str, _user=Depends(auth.get_current_user)):
     if not hs_catalog.is_valid_hs_code(hs_code):
@@ -3948,7 +3961,12 @@ def get_hs_tax_profile(hs_code: str, _user=Depends(auth.get_current_user)):
 def calculate_landed_tax(payload: schemas.LandedTaxIn, _user=Depends(auth.get_current_user)):
     if not hs_catalog.is_valid_hs_code(payload.hs_code):
         raise HTTPException(422, "Mã HS phải gồm 6–8 chữ số (vd 8544.42.00).")
-    return customs.calculate_landed_tax(payload.hs_code, payload.customs_value_vnd, payload.origin, payload.destination, payload.co_form, payload.other_fees_vnd, payload.quantity)
+    return customs.calculate_landed_tax(payload.hs_code, payload.customs_value_vnd, payload.origin, payload.destination, payload.co_form, payload.other_fees_vnd, payload.quantity, payload.origin_criteria, payload.ad_rate, payload.safeguard_rate)
+
+
+@app.post("/customs/co-eligibility", response_model=schemas.CoEligibilityOut)
+def customs_co_eligibility(payload: schemas.CoEligibilityIn, _user=Depends(auth.get_current_user)):
+    return customs.co_eligibility(payload.origin, payload.destination, payload.co_form, payload.origin_criteria)
 
 
 @app.post("/customs/compliance-check", response_model=schemas.ComplianceCheckOut)

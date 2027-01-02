@@ -1063,6 +1063,9 @@ export interface LandedTaxInput {
   coForm?: string;
   otherFeesVnd?: number;
   quantity?: number;
+  originCriteria?: string;
+  adRate?: number;
+  safeguardRate?: number;
 }
 export interface LandedTaxResult {
   hsCode: string;
@@ -1071,12 +1074,19 @@ export interface LandedTaxResult {
   destination: string;
   coForm: string;
   ftaApplied: string;
+  coValid: boolean;
+  coReason: string;
+  originCriteria: string;
   dutyRate: number;
+  adRate: number;
+  safeguardRate: number;
   exciseRate: number;
   vatRate: number;
   customsValueVnd: number;
   otherFeesVnd: number;
   importDutyVnd: number;
+  adDutyVnd: number;
+  safeguardDutyVnd: number;
   exciseTaxVnd: number;
   vatVnd: number;
   totalTaxVnd: number;
@@ -1084,6 +1094,7 @@ export interface LandedTaxResult {
   unitLandedVnd: number;
   quantity: number;
   warnings: string[];
+  tradeRemedyNotes: string[];
   source: string;
   disclaimer: string;
 }

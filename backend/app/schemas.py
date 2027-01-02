@@ -655,6 +655,26 @@ class LandedTaxIn(CamelModel):
     co_form: str = ""
     other_fees_vnd: float = Field(default=0, ge=0)
     quantity: float = Field(default=1, gt=0)
+    origin_criteria: str = ""
+    ad_rate: float = Field(default=0, ge=0, le=1000)
+    safeguard_rate: float = Field(default=0, ge=0, le=1000)
+
+
+class CoEligibilityIn(CamelModel):
+    origin: str = ""
+    destination: str = ""
+    co_form: str = ""
+    origin_criteria: str = ""
+
+
+class CoEligibilityOut(CamelModel):
+    origin: str = ""
+    destination: str = ""
+    suggested_forms: list[str] = []
+    valid: bool = False
+    reason: str = ""
+    warnings: list[str] = []
+    origin_criteria: str = ""
 
 
 class LandedTaxOut(CamelModel):
@@ -664,12 +684,19 @@ class LandedTaxOut(CamelModel):
     destination: str = ""
     co_form: str = ""
     fta_applied: str = "mfn"
+    co_valid: bool = False
+    co_reason: str = ""
+    origin_criteria: str = ""
     duty_rate: float = 0
+    ad_rate: float = 0
+    safeguard_rate: float = 0
     excise_rate: float = 0
     vat_rate: float = 0
     customs_value_vnd: float = 0
     other_fees_vnd: float = 0
     import_duty_vnd: float = 0
+    ad_duty_vnd: float = 0
+    safeguard_duty_vnd: float = 0
     excise_tax_vnd: float = 0
     vat_vnd: float = 0
     total_tax_vnd: float = 0
@@ -677,6 +704,7 @@ class LandedTaxOut(CamelModel):
     unit_landed_vnd: float = 0
     quantity: float = 1
     warnings: list[str] = []
+    trade_remedy_notes: list[str] = []
     source: str = ""
     disclaimer: str = ""
 
