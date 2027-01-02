@@ -455,3 +455,8 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 ## P1 — OCR RHF edit + HS import UI đợt 9 (02/01/2027)
 
 - OcrApproveModal RHF/Zod sửa từng trường OCR; ToolsPage admin import HS ECUS; frontend build PASS (backend 191 passed).
+
+## ECUS full HS dataset (02/01/2027)
+
+- Đã tải file ECUS 2026 và import local: ~11.882 mã HS (file Excel 31 MB + JSON generated được gitignore); adapter đọc sheet BT2026 (MFN/VAT/ACFTA/ATIGA/RCEP/TTĐB/policy).
+- Test isolated khỏi dataset local; backend **191 passed** SQLite/PostgreSQL. Cách tải/import lại xem `docs/VIEC-CON-TON.md`.

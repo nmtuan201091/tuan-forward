@@ -25,6 +25,11 @@ os.environ.setdefault("TRAQO_USE_SANDBOX", "false")
 os.environ.setdefault("OCR_PROVIDER", "tesseract")
 os.environ.setdefault("STORAGE_BACKEND", "local")
 os.environ.setdefault("STORAGE_DIR", str(pathlib.Path(__file__).resolve().parent / "_storage"))
+# Test suite dùng catalog curated cô lập; dữ liệu ECUS đầy đủ là dependency local/production.
+_ECUS_TEST_FILE = pathlib.Path(__file__).resolve().parent / "_ecus_hs_test.json"
+if _ECUS_TEST_FILE.exists():
+    _ECUS_TEST_FILE.unlink()
+os.environ["RAG_ECUS_FILE"] = str(_ECUS_TEST_FILE)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

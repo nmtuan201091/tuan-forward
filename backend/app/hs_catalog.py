@@ -247,6 +247,23 @@ def _document_list(raw) -> list[dict]:
     return docs or _docs()
 
 
+def _rate_value(value) -> float | None:
+    if value is None:
+        return None
+    text = str(value).strip().replace(",", ".")
+    if not text:
+        return None
+    if text == "*":
+        return None
+    nums = re.findall(r"\d+(?:\.\d+)?", text)
+    if not nums:
+        return None
+    try:
+        return float(nums[0])
+    except ValueError:
+        return None
+
+
 def normalize_import_entry(row: dict) -> dict | None:
     """Chuẩn hoá 1 dòng ECUS/CSV/JSON thành entry catalog; trả None nếu mã HS không hợp lệ."""
     if not isinstance(row, dict):
@@ -258,7 +275,7 @@ def normalize_import_entry(row: dict) -> dict | None:
     description_en = str(row.get("description_en") or row.get("descriptionEn") or "").strip()
     if not description_vi and not description_en:
         return None
-    return {
+    entry = {
         "code": code,
         "description_vi": description_vi,
         "description_en": description_en,
@@ -270,6 +287,15 @@ def normalize_import_entry(row: dict) -> dict | None:
         "source": str(row.get("source") or "ECUS import").strip(),
         "source_url": str(row.get("source_url") or SOURCE_URL).strip(),
     }
+    # Trường thuế từ ECUS (MFN/VAT/ACFTA/ATIGA/RCEP/TTĐB) — giữ nếu file có.
+    for key in ("mfn", "vat", "acfta", "atiga", "rcep", "excise"):
+        value = _rate_value(row.get(key))
+        if value is not None:
+            entry[key] = value
+    unit = str(row.get("unit") or row.get("unit_vi") or "").strip()
+    if unit:
+        entry["unit"] = unit
+    return entry
 
 
 def _extra_entries() -> list[dict]:
@@ -367,6 +393,35 @@ def _parse_ecus_rows(filename: str, data: bytes) -> list[dict]:
             raise ValueError("Cần cài openpyxl để nhập ECUS XLSX (hoặc xuất CSV/JSON).") from exc
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         try:
+            # Bản ECUS chính thức có sheet BT2026, header dòng 3, dữ liệu từ dòng 8.
+            if "BT2026" in wb.sheetnames:
+                ws = wb["BT2026"]
+                out_ecus: list[dict] = []
+                for values in ws.iter_rows(min_row=8, values_only=True):
+                    if not values or len(values) < 8:
+                        continue
+                    code = values[5] if len(values) > 5 else None
+                    desc_vi = values[6] if len(values) > 6 else None
+                    desc_en = values[7] if len(values) > 7 else None
+                    if code is None or not str(code).strip():
+                        continue
+                    if not re.fullmatch(r"\d{8}", re.sub(r"[^0-9]", "", str(code))):
+                        continue
+                    if not desc_vi and not desc_en:
+                        continue
+                    def col(idx: int):
+                        return values[idx] if len(values) > idx else None
+                    out_ecus.append({
+                        "code": str(code).strip(),
+                        "description_vi": str(desc_vi or "").strip(),
+                        "description_en": str(desc_en or "").strip(),
+                        "unit": str(col(8) or "").strip(),
+                        "nktt": col(10), "mfn": col(13), "vat": col(16), "acfta": col(19), "atiga": col(22),
+                        "rcep": col(70), "excise": col(81), "policy_vi": str(col(99) or "").strip(),
+                        "source": "ECUS Biểu thuế XNK 2026", "source_url": SOURCE_URL,
+                    })
+                if out_ecus:
+                    return out_ecus
             sheet = wb.active
             rows = list(sheet.iter_rows(values_only=True))
         finally:

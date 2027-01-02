@@ -457,3 +457,21 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
 - **Còn lại P1**:
   - File dữ liệu ECUS/Biểu thuế thật để import đủ ~12k mã (dependency dữ liệu ngoài repo; endpoint + UI đã sẵn).
   - Zalo/SMS/zh bỏ qua theo yêu cầu; Vitest/RTL tùy chọn.
+
+## ECUS full HS dataset — import local (02/01/2027)
+
+- Nguồn chính thức: [help.ecus.net.vn/BieuThueXNK](http://help.ecus.net.vn/BieuThueXNK) — file **BIEU THUE XNK 2026.xlsx** (link “Tải file đầy đủ”, dữ liệu cập nhật 07/01/2026, tác giả Vũ Quý Hưng).
+- Đã tải và import local:
+  - `backend/knowledge/ecus_hs_2026.xlsx` (31 MB, **gitignored**)
+  - `backend/knowledge/ecus_hs.json` (~11.882 mã, **gitignored**)
+  - Kết quả import: 11.871 mã imported, 129 updated, 0 invalid; catalog cuối 11.882 entries (12 curated + ECUS).
+- Adapter `_parse_ecus_rows` đọc sheet `BT2026`: mã hàng, mô tả VI/EN, đơn vị, NK thường/MFN, VAT, ACFTA, ATIGA, RCEP, TTĐB, chính sách mặt hàng. `customs.tax_profile` dùng thuế suất từ ECUS khi mã có dữ liệu.
+- Test isolation: `backend/tests/conftest.py` trỏ `RAG_ECUS_FILE` sang file test riêng để bộ test curated không phụ thuộc dataset local; full **191 passed** SQLite & PostgreSQL.
+- Cách import lại (local/production):
+  ```bash
+  curl -L -o backend/knowledge/ecus_hs_2026.xlsx \
+    'http://help.ecus.net.vn/BieuThueXNK/BIEU%20THUE%20XNK%202026.xlsx'
+  cd backend && .venv/bin/python -c "from app import hs_catalog; print(hs_catalog.ingest_ecus_file('knowledge/ecus_hs_2026.xlsx'))"
+  ```
+  Hoặc admin dùng `/tools` → **Import danh mục HS (ECUS)** / API `POST /hs-codes/import`.
+- Lưu ý: file dữ liệu không commit (dependency ngoài repo, 31 MB, dữ liệu tham khảo có thể thay đổi); cần copy file/import khi deploy máy mới. Chính sách/mô tả EN của mã ECUS có thể trống — cần đối chiếu văn bản hiện hành.

@@ -524,3 +524,7 @@ cd backend
 ## 32. OCR RHF edit + HS import UI đợt 9 (02/01/2027)
 
 - Frontend OcrApproveModal + admin HS import card; frontend build/prerender PASS.
+
+## 33. ECUS full HS dataset local (02/01/2027)
+
+- Import `knowledge/ecus_hs_2026.xlsx` (gitignored) → `knowledge/ecus_hs.json` (~11.882 mã); test isolation via RAG_ECUS_FILE; full 191 passed.

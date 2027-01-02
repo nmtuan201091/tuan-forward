@@ -38,6 +38,16 @@ def normalize_hs(raw: str) -> str:
 
 def tax_profile(raw: str) -> dict[str, Any]:
     code = normalize_hs(raw)
+    entry = hs_catalog.lookup(code)
+    if entry.get("found") and any(k in entry for k in ("mfn", "vat", "acfta", "atiga", "rcep", "excise")):
+        return {
+            "code": code, "found": True,
+            "mfn": float(entry.get("mfn") or 0), "vat": float(entry.get("vat") or 0),
+            "acfta": entry.get("acfta"), "atiga": entry.get("atiga"), "rcep": entry.get("rcep"),
+            "excise": float(entry.get("excise") or 0),
+            "source": entry.get("source", hs_catalog.SOURCE_URL),
+            "note": "Thuế suất lấy từ danh mục ECUS đã import; cần đối chiếu văn bản hiện hành.",
+        }
     if code in TAX_PROFILES:
         return {"code": code, "found": True, **TAX_PROFILES[code], "source": hs_catalog.SOURCE_URL}
     # prefix 4/6 số fallback
