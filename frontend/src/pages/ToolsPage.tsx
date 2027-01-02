@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useComplianceCheck, useExtractInvoice, useLandedTax } from "../api/hooks";
+import { useComplianceCheck, useExtractInvoice, useImportHsCodes, useLandedTax } from "../api/hooks";
+import { useAuth } from "../auth/AuthContext";
 import type { ComplianceCheckResult, InvoiceExtractResult, LandedTaxResult } from "../api/types";
 import { errorText } from "../components/ui";
 import { formatVnd } from "../lib/format";
@@ -7,6 +8,11 @@ import { useI18n } from "../lib/i18n";
 
 export function ToolsPage() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const importHs = useImportHsCodes();
+  const [hsFile, setHsFile] = useState<File | null>(null);
+  const [hsImportMsg, setHsImportMsg] = useState<string | null>(null);
   const landedTax = useLandedTax();
   const compliance = useComplianceCheck();
   const extract = useExtractInvoice();
@@ -104,6 +110,17 @@ export function ToolsPage() {
               <div className="cell-sub">{extractResult.warning}</div>
             </div>
           )}
+        </div>
+        <div className="card">
+          <h2 className="sub-title">{t("Import danh mục HS (ECUS)", "Import HS catalog (ECUS)")}</h2>
+          <p className="cell-sub">{t("Chỉ admin. Nhập CSV/TSV/JSON/XLSX xuất từ ECUS/Biểu thuế để mở rộng danh mục HS; repo không kèm dữ liệu 12k mã.", "Admin only. Import CSV/TSV/JSON/XLSX from ECUS/Tariff to extend HS catalog; repo does not bundle the 12k-code dataset.")}</p>
+          {isAdmin ? (
+            <>
+              <input type="file" aria-label="HS import file" accept=".csv,.tsv,.json,.xlsx" onChange={(e) => setHsFile(e.target.files?.[0] ?? null)} />
+              <div className="page-actions"><button type="button" className="btn btn-primary" disabled={!hsFile || importHs.isPending} onClick={() => { if (hsFile) void importHs.mutateAsync(hsFile).then((r) => setHsImportMsg(t("Đã nhập {n} mã mới, cập nhật {u}; tổng {total}.", "Imported {n} new, updated {u}; total {total}.", { n: r.imported, u: r.updated, total: r.total }))).catch((err) => setHsImportMsg(errorText(err))); }}>{t("Import HS", "Import HS")}</button></div>
+              {hsImportMsg && <div className="banner banner-info">{hsImportMsg}</div>}
+            </>
+          ) : <div className="banner banner-info">{t("Chỉ Quản trị được import danh mục HS.", "Only admins can import the HS catalog.")}</div>}
         </div>
       </div>
     </div>

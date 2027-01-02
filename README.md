@@ -451,3 +451,7 @@ docker-compose.yml    web (nginx + React) · api (FastAPI) · db (postgres:16) �
 
 - C/O eligibility rules (D/E/RCEP + origin criteria), AD/safeguard rates & trade-remedy warnings, `/customs/co-eligibility`, admin `/hs-codes/import` CSV/TSV/JSON/XLSX.
 - Backend **191 passed** SQLite/PostgreSQL; frontend typecheck/build PASS.
+
+## P1 — OCR RHF edit + HS import UI đợt 9 (02/01/2027)
+
+- OcrApproveModal RHF/Zod sửa từng trường OCR; ToolsPage admin import HS ECUS; frontend build PASS (backend 191 passed).

@@ -520,3 +520,7 @@ cd backend
 ## 31. HS import + rule engine đợt 8 (02/01/2027)
 
 - HS import admin endpoint; C/O eligibility; AD/safeguard; tests; full 191 passed.
+
+## 32. OCR RHF edit + HS import UI đợt 9 (02/01/2027)
+
+- Frontend OcrApproveModal + admin HS import card; frontend build/prerender PASS.

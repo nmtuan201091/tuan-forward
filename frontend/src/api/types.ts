@@ -1178,6 +1178,15 @@ export interface QuoteRequestUpdate {
   notes?: string;
 }
 
+export interface HsImportResult {
+  imported: number;
+  updated: number;
+  total: number;
+  received: number;
+  invalid: number;
+  file: string;
+}
+
 export interface InquiryParseResult {
   fields: Record<string, unknown>;
   warnings: string[];

@@ -447,3 +447,13 @@ Theo tham chiếu goskyvn.com/vnhscode.com và yêu cầu bổ sung chứng từ
   - Bộ HS 12 mã bundled vẫn là curated; muốn “đầy đủ” cần import file ECUS/Biểu thuế thật qua endpoint (repo không kèm dữ liệu 12k mã).
   - UI duyệt OCR sửa từng trường bằng RHF (API đã hỗ trợ payload fields).
   - Zalo/SMS/zh bỏ qua theo yêu cầu; Vitest/RTL tùy chọn.
+
+## P1 — OCR RHF edit UI + HS import UI đợt 9 (02/01/2027)
+
+- **Đã xong**:
+  - `OcrApproveModal` (React Hook Form + Zod): sửa label/value/confidence từng trường OCR, thêm/xoá trường, chọn áp dụng vào lô, ghi chú; gọi `POST /documents/{docId}/approve-ocr`; ShipmentDetailPanel dùng nút **Sửa & duyệt OCR** + modal thay vì duyệt nguyên fields.
+  - ToolsPage (admin): card **Import danh mục HS (ECUS)** upload CSV/TSV/JSON/XLSX gọi `/hs-codes/import`, hiển thị số imported/updated/total; nhắc repo không bundle 12k mã.
+  - Frontend typecheck/build (gồm prerender SEO) PASS; backend giữ **191 passed** SQLite/PostgreSQL.
+- **Còn lại P1**:
+  - File dữ liệu ECUS/Biểu thuế thật để import đủ ~12k mã (dependency dữ liệu ngoài repo; endpoint + UI đã sẵn).
+  - Zalo/SMS/zh bỏ qua theo yêu cầu; Vitest/RTL tùy chọn.

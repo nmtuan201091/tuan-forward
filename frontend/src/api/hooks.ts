@@ -42,6 +42,7 @@ import type {
   QuoteRequestInput,
   QuoteRequestUpdate,
   InquiryParseResult,
+  HsImportResult,
   PublicLink,
   PublicPortal,
   GmailSyncResult,
@@ -1315,5 +1316,17 @@ export function usePublicPortal(token: string | null) {
     queryFn: ({ signal }) => apiGet<PublicPortal>(`/public/portal/${encodeURIComponent(token ?? "")}`, signal),
     enabled: Boolean(token),
     retry: false,
+  });
+}
+
+export function useImportHsCodes() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return apiUpload<HsImportResult>("/hs-codes/import", form);
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.hsCodes }),
   });
 }

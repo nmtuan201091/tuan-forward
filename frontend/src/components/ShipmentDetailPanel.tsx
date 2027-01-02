@@ -17,7 +17,6 @@ import {
   useUpdateTask,
   useUploadDocument,
   useVerifyPod,
-  useApproveDocumentOcr,
 } from "../api/hooks";
 import type { Approval, ApprovalStatus, QuoteItem, Shipment, ShipmentDocument, ShipmentInput } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -25,6 +24,7 @@ import { formatVnd } from "../lib/format";
 import { t as globalT, useI18n } from "../lib/i18n";
 import { STAGE_OPTIONS, stageBadgeClass, stageIndex, stageLabel } from "../lib/shipment";
 import { HsCodeCard } from "./HsCodeCard";
+import { OcrApproveModal } from "./OcrApproveModal";
 import { ShipmentDeadlineCard } from "./ShipmentDeadlineCard";
 import { RagAskCard } from "./RagAskCard";
 import { Banner, errorText } from "./ui";
@@ -198,7 +198,7 @@ export function ShipmentDetailPanel({
   const isAdmin = user?.role === "admin";
   const detailQuery = useShipmentDetail(shipmentId);
   const documentSuggestionsQuery = useShipmentDocumentSuggestions(shipmentId);
-  const approveOcr = useApproveDocumentOcr(shipmentId);
+  const [ocrEditDoc, setOcrEditDoc] = useState<ShipmentDocument | null>(null);
   const createPublicLink = useCreatePublicLink();
   const addPayment = useAddPayment(shipmentId);
   const createTask = useCreateTask(shipmentId);
@@ -471,14 +471,6 @@ export function ShipmentDetailPanel({
       try { await navigator.clipboard.writeText(url); setMessage(t("Đã tạo link khách (72h) và copy: {url}", "Customer link created (72h) and copied: {url}", { url })); }
       catch { setMessage(t("Đã tạo link khách (72h): {url}", "Customer link created (72h): {url}", { url })); }
     } catch (err) { setError(errorText(err)); }
-  };
-
-  const handleApproveOcr = async (doc: ShipmentDocument) => {
-    setError(null); setMessage(null); setOcrBusyId(doc.id);
-    try {
-      await approveOcr.mutateAsync({ docId: doc.id, fields: doc.ocrFields, applyToShipment: true });
-      setMessage(t("Đã duyệt OCR tài liệu \"{name}\" và điền thông tin vào lô.", "Approved OCR for \"{name}\" and applied fields to the shipment.", { name: doc.name }));
-    } catch (err) { setError(errorText(err)); } finally { setOcrBusyId(null); }
   };
 
   const handleUpload = async () => {
@@ -1019,7 +1011,7 @@ export function ShipmentDetailPanel({
                           <div className="ocr-head">
                             <span className="badge badge-info">{ocrProviderLabel(doc.ocrProvider ?? "mock", doc.ocrConfidence)}</span>
                             <span className="cell-sub">{t("Cần người kiểm tra trước khi dùng", "Requires human review before use")}</span>
-                            {doc.ocrApproved ? <span className="badge badge-ok">{t("Đã duyệt OCR", "OCR approved")} · {doc.ocrApprovedBy}</span> : <button type="button" className="btn btn-sm" disabled={busy || ocrBusyId === doc.id} onClick={() => void handleApproveOcr(doc)}>{t("Duyệt OCR & điền lô", "Approve OCR & apply")}</button>}
+                            {doc.ocrApproved ? <span className="badge badge-ok">{t("Đã duyệt OCR", "OCR approved")} · {doc.ocrApprovedBy}</span> : <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setOcrEditDoc(doc)}>{t("Sửa & duyệt OCR", "Edit & approve OCR")}</button>}
                           </div>
                           <ul className="ocr-fields">
                             {doc.ocrFields.map((f, idx) => (
@@ -1101,6 +1093,12 @@ export function ShipmentDetailPanel({
           </>
         )}
       </div>
+      <OcrApproveModal
+        shipmentId={shipmentId}
+        doc={ocrEditDoc}
+        onClose={() => setOcrEditDoc(null)}
+        onDone={(name) => { setOcrEditDoc(null); setMessage(t("Đã duyệt OCR tài liệu \"{name}\" và điền thông tin vào lô.", "Approved OCR for \"{name}\" and applied fields to the shipment.", { name })); }}
+      />
     </section>,
   );
 }
